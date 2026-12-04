@@ -28,6 +28,8 @@ interface DigestPauseDialogProperties {
   onPause: (resumeOn: string | null) => void;
   /** The day the presets and bounds count from; the browser's today unless pinned (stories). */
   today?: string | undefined;
+  /** Where focus goes when the dialog closes (Radix's `onCloseAutoFocus`). */
+  onCloseAutoFocus?: ((event: Event) => void) | undefined;
 }
 
 /** Both screens' heading: the title, the × dismiss, and what a pause leaves on. */
@@ -196,9 +198,19 @@ function DigestPauseForm({
  * out), or — two deliberate steps away, behind a quiet link and a confirm screen — pause it with
  * no end date. Escape or the overlay dismisses without saving from either screen.
  */
-export function DigestPauseDialog({ open, onOpenChange, ...rest }: DigestPauseDialogProperties) {
+export function DigestPauseDialog({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  ...rest
+}: DigestPauseDialogProperties) {
   return (
-    <FormDialog open={open} onOpenChange={onOpenChange} maxWidth="lg">
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      maxWidth="lg"
+      onCloseAutoFocus={onCloseAutoFocus}
+    >
       <DigestPauseForm onOpenChange={onOpenChange} {...rest} />
     </FormDialog>
   );

@@ -13,8 +13,10 @@ import {
 import { IconButton } from '@/components/atoms/icon-button';
 import { DigestPauseDialog } from '@/components/shell/digest-pause-dialog';
 import { signOut } from '@/lib/auth/actions';
-import { todayISODate } from '@/lib/date-utils';
+import { localISODate } from '@/lib/date-utils';
 import { earliestResumeOn, formatResumeShort, isDigestPaused } from '@/lib/digest-pause';
+import { useHydrated } from '@/lib/hooks/use-hydrated';
+import { useNow } from '@/lib/hooks/use-now';
 import { useDigestPause, useDigestPauseActions } from '@/lib/stores/digest-pause-store';
 
 export interface AccountMenuProperties {
@@ -43,8 +45,12 @@ function settle(write: Promise<unknown>): void {
 export function AccountMenu({ email }: AccountMenuProperties) {
   const pause = useDigestPause();
   const { pause: savePause, resume } = useDigestPauseActions();
-  const today = todayISODate();
-  const paused = isDigestPaused(pause, today);
+  // The browser's today, re-read on a tick so a pause that runs out overnight drops its dot.
+  // Gated on hydration: the server's (UTC) date can be a day off the browser's, so the server and
+  // the hydrating render both draw "not paused" and the browser's answer follows straight after.
+  const today = localISODate(useNow(60_000));
+  const paused = useHydrated() && isDigestPaused(pause, today);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   // The dialog opens once the menu has closed — from `onCloseAutoFocus`, which is then kept from
@@ -56,6 +62,7 @@ export function AccountMenu({ email }: AccountMenuProperties) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <IconButton
+            ref={triggerRef}
             size="lg"
             aria-label={paused ? 'Account menu — morning digest paused' : 'Account menu'}
             className="relative rounded-full"
@@ -145,6 +152,12 @@ export function AccountMenu({ email }: AccountMenuProperties) {
       <DigestPauseDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
+        // The menu was kept from refocusing its trigger so the dialog could open; hand focus back
+        // to it when the dialog closes.
+        onCloseAutoFocus={(event_) => {
+          event_.preventDefault();
+          triggerRef.current?.focus();
+        }}
         // A new pause starts on Tomorrow; a change starts on the stored date (none when indefinite).
         initialResumeOn={paused ? (pause?.resume_on ?? null) : earliestResumeOn(today)}
         onPause={(resumeOn) => {

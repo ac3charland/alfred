@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 
 import * as apiClient from '@/lib/api-client';
 import { pinClock } from '@/lib/pin-clock';
@@ -218,5 +219,29 @@ describe('AccountMenu — pausing the morning digest', () => {
 
     expect(await screen.findByRole('button', { name: 'Account menu' })).toBeInTheDocument();
     expect(screen.queryByTestId('digest-paused-dot')).not.toBeInTheDocument();
+  });
+
+  it('the server markup never claims a pause — its UTC date can disagree with the browser’s', () => {
+    const html = renderToString(
+      <ToastProvider>
+        <DigestPauseProvider initialPause={INDEFINITE}>
+          <AccountMenu email="ac3charland@gmail.com" />
+        </DigestPauseProvider>
+      </ToastProvider>,
+    );
+    expect(html).toContain('aria-label="Account menu"');
+    expect(html).not.toContain('digest-paused-dot');
+  });
+
+  it('closing the dialog hands focus back to the account trigger', async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    await openMenu(user);
+    await user.click(screen.getByRole('menuitem', { name: 'Pause morning digest…' }));
+    await screen.findByRole('dialog');
+    await user.keyboard('[Escape]');
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Account menu' })).toHaveFocus();
   });
 });
