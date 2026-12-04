@@ -96,3 +96,21 @@ https://alfred-six-gamma.vercel.app/reader
 **The Storybook baseline** (`Comms/CommsQueueView › ThreadedQueue`) pins the cases the live seed doesn't: Mom's iMessage chat split into two threads at its overnight quiet gap, and a Whenever thread whose rolled-up markers keep a single, soonest expiry chip.
 
 ![](threads-in-the-queue-image-7.png)
+
+**The header hotkeys.** With the thread header selected by keyboard (`j`), `t` opens the thread's tier menu with its current tier checked (`o`, `i` and `x` act on the header the same way):
+
+![](threads-in-the-queue-image-8.png)
+
+**The write behind Change tier.** After picking Today from that menu, Comms → Examples holds exactly one correction for the whole three-message thread — the lead's, ASAP → Today:
+
+![](threads-in-the-queue-image-9.png)
+
+**The write behind Not replying** (fresh seed). The thread's three messages leave the queue together and land on the FYI shelf as one three-message conversation, and Examples stays empty — declining to reply records no correction:
+
+![](threads-in-the-queue-image-10.png)
+
+![](threads-in-the-queue-image-11.png)
+
+**The exit animates the whole thread as one row.** Selecting the header and pressing `x` collapses the three-message thread with the queue's existing row-exit motion, rather than three rows leaving one by one:
+
+![a three-message thread collapsing as one row on x](threads-in-the-queue-video-12.gif)
