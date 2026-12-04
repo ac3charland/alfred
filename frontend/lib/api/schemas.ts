@@ -789,6 +789,20 @@ export const habitsQuerySchema = z
 export type HabitsQuery = z.infer<typeof habitsQuerySchema>;
 
 // ---------------------------------------------------------------------------
+// Morning digest pause
+// ---------------------------------------------------------------------------
+
+/**
+ * PUT /api/digest-pause — `resume_on` is the first date the digest arrives again, or null for no
+ * end date. Only the shape is checked here; the route checks the range against its own today.
+ */
+export const digestPauseSchema = z.strictObject({
+  resume_on: z.iso.date().nullable(),
+});
+
+export type DigestPauseInput = z.infer<typeof digestPauseSchema>;
+
+// ---------------------------------------------------------------------------
 // The coding-session ledger (`code_sessions`)
 // ---------------------------------------------------------------------------
 

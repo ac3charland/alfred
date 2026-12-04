@@ -89,4 +89,33 @@ describe('Calendar', () => {
     expect(lastDay.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(slot.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  describe('bounds (min / max) and the optional footer', () => {
+    it('disables days before min and after max, and keeps the rest pickable', async () => {
+      const onSelect = jest.fn();
+      const user = userEvent.setup();
+      render(<Calendar selected={null} min="2026-07-29" max="2026-07-31" onSelect={onSelect} />);
+
+      expect(screen.getByRole('button', { name: 'July 28, 2026' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'August 1, 2026' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'July 29, 2026' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'July 31, 2026' })).toBeEnabled();
+
+      await user.click(screen.getByRole('button', { name: 'July 28, 2026' }));
+      await user.click(screen.getByRole('button', { name: 'July 30, 2026' }));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect).toHaveBeenCalledWith('2026-07-30');
+    });
+
+    it('renders no Clear / Today footer without onClear', () => {
+      render(<Calendar selected={null} onSelect={jest.fn()} />);
+      expect(screen.queryByRole('button', { name: /^clear$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^today$/i })).not.toBeInTheDocument();
+    });
+
+    it('leaves every day enabled when unbounded — past dates stay pickable', () => {
+      render(<Calendar selected={null} onSelect={jest.fn()} onClear={jest.fn()} />);
+      expect(screen.getByRole('button', { name: 'July 1, 2026' })).toBeEnabled();
+    });
+  });
 });

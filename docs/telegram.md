@@ -39,7 +39,10 @@ calls `claim_notifications` (migration `0054_notifications.sql`), sends each cla
   deploy after 8 AM starts tomorrow. Only the opener comes from the model (`DIGEST_MODEL`, with
   today's week-plan lines and theme as context); if the call fails or the key is missing, the
   digest still goes out on time with today's plan lines listed instead. `DIGEST_TIME = ""` turns
-  it off; `GET /` says which.
+  it off (a redeploy); `GET /` says which. For a break, pause it from the app's account menu
+  instead: until a chosen date (it resumes that morning by itself) or, two steps further, with no
+  end date. The pause lives in `digest_pause` and only stops new digest claims — ASAP and due pings
+  keep coming, and skipped mornings are not sent later.
 - **Off switch:** until `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `ALFRED_APP_URL` are all set,
   the tick logs `notify: telegram unconfigured` and claims nothing.
 

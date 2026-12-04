@@ -7,6 +7,7 @@
  */
 import {
   createReaderPublication,
+  deleteDigestPause,
   fetchCommsSnapshot,
   fetchReaderCandidates,
   fetchReaderHealth,
@@ -15,6 +16,7 @@ import {
   fetchWikiPages,
   moveCode,
   moveCodeInProject,
+  putDigestPause,
   reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
@@ -322,5 +324,33 @@ describe('fetchCommsSnapshot', () => {
     await expect(read).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
+  });
+});
+
+describe('the morning digest pause', () => {
+  it('puts the resume date and hands back the stored row', async () => {
+    const row = { paused_at: '2026-12-04T12:00:00.000Z', resume_on: '2026-12-07' };
+    const spy = stubFetch(row);
+
+    await expect(putDigestPause('2026-12-07')).resolves.toEqual(row);
+    expect(requested(spy)).toEqual({
+      path: '/api/digest-pause',
+      method: 'PUT',
+      body: { resume_on: '2026-12-07' },
+    });
+  });
+
+  it('deletes the pause, reading the empty 204 as success', async () => {
+    const spy = jest.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    globalThis.fetch = spy;
+
+    await expect(deleteDigestPause()).resolves.toBeUndefined();
+    expect(requested(spy)).toMatchObject({ path: '/api/digest-pause', method: 'DELETE' });
+  });
+
+  it('throws when the delete fails', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue(Response.json({ error: 'no' }, { status: 500 }));
+
+    await expect(deleteDigestPause()).rejects.toThrow(/500/);
   });
 });

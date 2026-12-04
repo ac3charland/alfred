@@ -139,6 +139,8 @@ export interface SeedState {
   githubInbox?: string[];
   /** Session-ledger rows (`code_sessions`); the story detail links those naming a ticket. */
   codeSessions?: (CodeSessionLink & { prompt?: string | null })[];
+  /** The morning digest's pause: the single row, or absent for not paused. */
+  digestPause?: { resume_on: string | null; paused_at?: string };
 }
 
 let sequence = 0;

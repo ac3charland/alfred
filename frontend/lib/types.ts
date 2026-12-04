@@ -398,3 +398,12 @@ export interface WikiPageBody {
   blob_oid: string;
   body: string;
 }
+
+/**
+ * The morning digest's pause, as the route returns it: present = a pause was stored (it may have
+ * expired — see `isDigestPaused`), `resume_on` null = no end date.
+ */
+export type DigestPause = Pick<
+  Database['public']['Tables']['digest_pause']['Row'],
+  'paused_at' | 'resume_on'
+>;

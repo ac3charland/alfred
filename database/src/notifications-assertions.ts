@@ -99,6 +99,21 @@ async function digestRows(client: Client): Promise<DigestRow[]> {
 /** Start a check from an empty table, so no earlier check's claims are retried into it. */
 async function reset(client: Client): Promise<void> {
   await client.query('delete from notifications');
+  await client.query('delete from digest_pause');
+}
+
+/** Pause the digest as the route does: one row, upserted. No date = no end date (SQL NULL). */
+async function pause(client: Client, resumeOn?: string): Promise<void> {
+  await client.query(
+    `insert into digest_pause (resume_on) values ($1::date)
+       on conflict (id) do update set resume_on = excluded.resume_on, paused_at = now()`,
+    [resumeOn],
+  );
+}
+
+/** Resume now: the row goes. */
+async function unpause(client: Client): Promise<void> {
+  await client.query('delete from digest_pause');
 }
 
 let accountCounter = 0;
@@ -646,6 +661,7 @@ export async function runNotificationAssertions(client: Client): Promise<Asserti
       return 'RLS: the owner sees the stream; anon sees nothing';
     }),
     ...(await runDigestClaimChecks(client)),
+    ...(await runDigestPauseChecks(client)),
     await runDigestFactsCheck(client),
   ];
 
@@ -807,6 +823,133 @@ async function runDigestClaimChecks(client: Client): Promise<AssertionResult[]> 
         return 'one claim each, at 12:00Z (CDT) and 13:00Z (CST)';
       },
     ),
+  ];
+}
+
+/** The date after `date`, as `YYYY-MM-DD`. */
+function dayAfter(date: string): string {
+  return ymd(new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000));
+}
+
+async function runDigestPauseChecks(client: Client): Promise<AssertionResult[]> {
+  return [
+    await attempt('a pause with no end date claims no digest, on any date', async () => {
+      await reset(client);
+      await pause(client);
+      const date = ymd(nextDay());
+      for (const day of [date, dayAfter(date)]) {
+        for (const now of minutes(
+          chicago(day, '06:30').toISOString(),
+          chicago(day, '08:30').toISOString(),
+        )) {
+          expectCount(await claimDigest(client, now), 0, now);
+        }
+      }
+      return 'two whole windows, nothing claimed';
+    }),
+    await attempt(
+      'a dated pause skips every date before resume_on and claims on resume_on itself',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        const resumeOn = dayAfter(date);
+        await pause(client, resumeOn);
+        expectCount(await claimDigest(client, chicago(date, '07:00').toISOString()), 0, date);
+        expectCount(await claimDigest(client, chicago(date, '07:59').toISOString()), 0, date);
+        expectCount(
+          await claimDigest(client, chicago(resumeOn, '07:00').toISOString()),
+          1,
+          resumeOn,
+        );
+        await expectOneDigest(client, resumeOn, 'on resume_on');
+        return `paused through ${date}; claimed on ${resumeOn} with the row still stored`;
+      },
+    ),
+    await attempt('the pause compares resume_on with the local date, not the UTC one', async () => {
+      await reset(client);
+      const date = ymd(nextDay());
+      const late = chicago(date, '23:30');
+      if (ymd(late) === date) throw new Error('fixture should cross the UTC day');
+      // The UTC date is already resume_on; the Chicago date is not, so it stays paused.
+      await pause(client, ymd(late));
+      expectCount(await claim(client, late.toISOString(), { digestTime: '23:15' }), 0, 'paused');
+      return `${late.toISOString()} is ${date} in Chicago: still paused`;
+    }),
+    await attempt(
+      'resuming inside the window, before the claim, sends that day’s digest',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        await pause(client);
+        expectCount(await claimDigest(client, chicago(date, '07:10').toISOString()), 0, '07:10');
+        await unpause(client);
+        expectCount(await claimDigest(client, chicago(date, '07:11').toISOString()), 1, '07:11');
+        await expectOneDigest(client, date, 'after resuming');
+        return 'paused at 07:10, resumed, claimed at 07:11';
+      },
+    ),
+    await attempt(
+      'pausing after the day’s digest was claimed recalls nothing and duplicates nothing',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        const [claimed] = await claimDigest(client, chicago(date, '07:10').toISOString());
+        if (claimed === undefined) throw new Error('nothing claimed');
+        await pause(client);
+        // A failed send is still retried: the pause stops new claims, not ones in hand.
+        await fail(client, claimed.id, 1);
+        const retried = await claimDigest(client, chicago(date, '07:11').toISOString());
+        expectIds(retried, [claimed.id], 'the retry');
+        await markSent(client, claimed.id);
+        expectCount(await claimDigest(client, chicago(date, '07:12').toISOString()), 0, '07:12');
+        const row = await expectOneDigest(client, date, 'after pausing');
+        if (row.sent_at === null || row.abandoned_at !== null) {
+          throw new Error(`the claimed digest changed: ${JSON.stringify(row)}`);
+        }
+        return 'the claim in hand is retried and sent; no second row';
+      },
+    ),
+    await attempt('ASAP and due-time pings are claimed while the digest is paused', async () => {
+      await reset(client);
+      await pause(client);
+      const date = ymd(nextDay());
+      const now = chicago(date, '07:00');
+      await message(client, { verdictAt: at(now, -2) });
+      await task(client, date, '07:00');
+      const claims = await claimDigest(client, now.toISOString());
+      const kinds = claims.map((row) => row.kind);
+      if (JSON.stringify(kinds) !== JSON.stringify(['comms_asap', 'task_due'])) {
+        throw new Error(`claimed ${JSON.stringify(kinds)}`);
+      }
+      return 'both pings, no digest';
+    }),
+    await attempt('digest_pause holds at most one row, and only the owner reads it', async () => {
+      await reset(client);
+      await pause(client, '2031-06-01');
+      await pause(client);
+      const { rows } = await client.query<{ resume_on: string | null }>(
+        `select resume_on::text from digest_pause`,
+      );
+      if (rows.length !== 1 || rows[0]?.resume_on !== null) {
+        throw new Error(`after two upserts: ${JSON.stringify(rows)}`);
+      }
+      const second = await client
+        .query(`insert into digest_pause (id, resume_on) values (false, null)`)
+        .then(ignore, (error_: unknown) => error_);
+      if (!(second instanceof Error)) throw new Error('a second row was accepted');
+      const owner = await asRole(client, 'authenticated', () =>
+        client.query(`select resume_on from digest_pause`),
+      );
+      const anon = await asRole(client, 'anon', () =>
+        client.query(`select resume_on from digest_pause`),
+      );
+      if (owner.rows.length !== 1 || anon.rows.length > 0) {
+        throw new Error(
+          `authenticated ${String(owner.rows.length)}, anon ${String(anon.rows.length)}`,
+        );
+      }
+      return 'the upsert replaces; a second id is refused; RLS hides it from anon';
+    }),
   ];
 }
 

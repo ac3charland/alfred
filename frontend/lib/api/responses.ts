@@ -17,3 +17,8 @@ export function jsonError(status: number, message: string, details?: unknown): R
   }
   return Response.json(body, { status });
 }
+
+/** Return an empty 204 — a delete with nothing to hand back. */
+export function noContent(): Response {
+  return new Response(null, { status: 204 });
+}
