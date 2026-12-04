@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-373 — Thread messages in the ASAP / Today / Whenever queue</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+/* The switcher: one per plate, in the document's chrome above the mount, never inside the canvas. */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=b]:checked) [data-opt=a],#p1:has([value=c]:checked) [data-opt=a],
+#p1:has([value=a]:checked) [data-opt=b],#p1:has([value=c]:checked) [data-opt=b],
+#p1:has([value=a]:checked) [data-opt=c],#p1:has([value=b]:checked) [data-opt=c],
+#p2:has([value=b]:checked) [data-opt=a],#p2:has([value=a]:checked) [data-opt=b]{display:none}
+
+/* alfred's tokens: frontend/app/globals.css (dark theme, the app's only one). Tier section shell:
+   components/comms/message-row.styles.ts sectionShellClass (ASAP: accent-blue/40 border, /[0.04] wash,
+   glow-blue). Eyebrow: lib/ui/section-heading-class.ts. Count pill: components/atoms/badge.tsx (`due` on
+   ASAP, `secondary` elsewhere). Row shell / sender / meta / ask / conversation kids: message-row.styles.ts.
+   Chips: badge.tsx (accent, alert, overdue). Verbs: button.tsx outline sm. Queue badge on the module
+   switcher: components/shell/view-switcher.tsx queueBadgeClass + FolderCountBadge `attention`.
+   A dashed blue outline marks what this spec adds or changes. */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+.app{--background:#0a0e17;--foreground:#e8edf5;--surface:#0f1626;--border:#1e2a3f;--muted-foreground:#8a96a8;
+  --secondary:#1e2a3f;--blue:#60a5fa;--red:#f87171;--teal:#4fd1e0;--amber:#f0b429;--amber-400:#fbbf24;
+  background:var(--background);color:var(--foreground);padding:16px;overflow:hidden;
+  font:14px/1.45 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.app p{margin:0}
+.app code{font:inherit;color:inherit;background:none;padding:0}
+.app .queue{display:flex;flex-direction:column;gap:16px}
+.app .tsec{display:flex;flex-direction:column;gap:4px;border:1px solid rgb(30 42 63/.6);border-radius:12px;padding:12px}
+.app .tsec.loud{border-color:rgb(96 165 250/.4);background:rgb(96 165 250/.04);box-shadow:0 0 16px 2px rgba(96,165,250,.15)}
+.app .eh{display:flex;align-items:center;gap:8px;padding:0 4px}
+.app .eh h3{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--muted-foreground)}
+.app .cnt{border-radius:9999px;padding:2px 8px;font-size:12px;line-height:16px;background:var(--secondary);color:var(--muted-foreground)}
+.app .cnt.due{background:none;border:1px solid rgb(96 165 250/.5);color:var(--blue)}
+.app .rows{display:flex;flex-direction:column}
+.app .row{border:1px solid transparent;border-radius:8px;padding:8px 12px}
+.app .row.sel{border-color:rgb(96 165 250/.6);background:rgb(30 42 63/.4)}
+.app .l1{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}
+.app .who{font-weight:500;color:var(--foreground)}
+.app .mt{font-size:12px;color:var(--muted-foreground)}
+.app .ask{font-size:13px;line-height:1.375;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .row.sel>.ask{color:var(--foreground);white-space:normal}
+.app .ask .by{color:var(--foreground)}
+.app .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.app .bdg{border-radius:9999px;padding:2px 8px;font-size:12px;line-height:16px;font-weight:500}
+.app .bdg.alert{background:rgb(245 158 11/.15);color:var(--amber-400)}
+.app .bdg.acc{background:rgb(79 209 224/.15);color:var(--teal)}
+.app .bdg.over{border:1px solid rgb(248 113 113/.5);color:var(--red)}
+.app .verbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid rgb(30 42 63/.6)}
+.app .btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-weight:500;color:var(--foreground);white-space:nowrap}
+.app .kids{display:flex;flex-direction:column;margin:8px 0 0 12px;padding-left:8px;border-left:1px solid rgb(30 42 63/.6)}
+.app .kids .row{padding:6px 10px}
+.app .body{margin-top:8px;max-height:6em;overflow:hidden;border-radius:6px;background:rgb(30 42 63/.6);padding:8px;font-size:12.5px;line-height:1.6;color:var(--muted-foreground)}
+.app .sw{display:flex;align-items:center;gap:2px;width:220px;margin:0 0 16px auto;border:1px solid var(--border);border-radius:8px;background:rgb(10 14 23/.6);padding:4px}
+.app .seg{position:relative;flex:1;display:flex;justify-content:center;padding:6px 0;border-radius:6px;color:var(--muted-foreground);font-size:14px}
+.app .seg.on{background:var(--surface);color:var(--blue);box-shadow:0 1px 2px 0 rgba(0,0,0,.4)}
+.app .qb{position:absolute;right:-4px;top:-4px;min-width:14px;height:14px;padding:0 2px;display:flex;align-items:center;justify-content:center;border-radius:9999px;background:var(--surface);border:1px solid rgb(240 180 41/.5);color:var(--amber);font-size:9px;line-height:1;font-weight:500}
+.app .nw{outline:1px dashed rgb(96 165 250/.55);outline-offset:2px;border-radius:3px}
+/* Plate II: the digest is Telegram text, drawn as a plain message bubble. */
+.app.tg{background:#0e1621;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf5}
+.app .bub{max-width:30rem;background:#182533;border-radius:12px;padding:10px 12px;white-space:pre-wrap}
+.app .bub b{font-weight:600}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<!-- ════════════════════════════ ABOVE THE FOLD ════════════════════════════ -->
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>Comms · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>373</span><span class="sep"> — </span><span class="ttl">Thread messages in the ASAP / Today / Whenever queue</span></h1>
+  <p class="change" id="change">The queue shows one row per conversation, not per message; each row sits in one tier, its verbs act on the whole thread, and every count counts threads.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>Which ask a collapsed thread shows</h3>
+      <p class="pick">The ask of the message that set its tier, prefixed "Name:" when several people wrote</p>
+      <p class="why">The row claims a tier; its line should say why. A trailing "thanks!" can't hide the ask.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>Corrections a thread re-tier records</h3>
+      <p class="pick">One, on that same lead message; the rest just move with it</p>
+      <p class="why">One judgment, one example. Five copies of one thread would swamp the example set.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>Make an Inbox item on a thread</h3>
+      <p class="pick">One Inbox item from the lead message; every message in the thread clears to it</p>
+      <p class="why">One obligation, one task — the same reason the verb exists.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d4">D4</a>Which tier a mixed thread sits in</h3>
+      <p class="pick">The highest tier any of its queued messages has</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d5">D5</a>What a thread row's verbs act on</h3>
+      <p class="pick">Every queued message drawn in the thread; open it to act on one message</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d6">D6</a>Is an iMessage chat one thread?</h3>
+      <p class="pick">No — split after 6 hours of quiet, the FYI shelf's rule</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d7">D7</a>What counts threads</h3>
+      <p class="pick">Tier counts, the module badge and the morning digest. Telegram ASAP pings stay per message.</p></li>
+  </ol>
+  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="a" checked>Thread selected</label>
+      <label><input type="radio" name="p1" value="b">Collapsed</label>
+      <label><input type="radio" name="p1" value="c">A message inside selected</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The Comms queue drawn as threads: the module badge reads 5, ASAP holds one three-message email thread, Today holds three rows including a two-message iMessage burst and an earlier burst from the same chat, Whenever holds one two-message thread with a deletion warning">
+        <div class="sw"><span class="seg">☐</span><span class="seg">▤</span><span class="seg on">✉<span class="qb nw">5</span></span><span class="seg">❐</span><span class="seg">☰</span></div>
+        <div class="queue">
+
+          <section class="tsec loud">
+            <div class="eh"><h3>ASAP</h3><span class="cnt due nw">1</span></div>
+
+            <!-- a: thread header selected — thread verbs + its messages -->
+            <div class="rows" data-opt="a">
+              <div class="row sel">
+                <div class="l1"><span class="who">Dana Whitfield, Marco Ruiz</span><span class="mt">· RealPlay · 10:02 <span class="nw">· 3 messages</span></span></div>
+                <p class="ask nw"><span class="by">Dana Whitfield:</span> Needs the Q3 invoice approved before the 5pm billing run.</p>
+                <div class="chips nw"><span class="bdg acc">Priority person</span><span class="bdg alert">Attachment · not read</span></div>
+                <div class="verbs nw"><span class="btn">↗ Open in Mail</span><span class="btn">Make an Inbox item</span><span class="btn">Not replying</span><span class="btn">Change tier ⌄</span></div>
+                <div class="kids nw">
+                  <div class="row"><div class="l1"><span class="who">Dana Whitfield</span><span class="mt">· RealPlay · 10:02 <span class="nw">· Today</span></span></div><p class="ask">Sent the revised invoice — see attached.</p><div class="chips"><span class="bdg acc">Priority person</span><span class="bdg alert">Attachment · not read</span></div></div>
+                  <div class="row"><div class="l1"><span class="who">Marco Ruiz</span><span class="mt">· RealPlay · 09:40 <span class="nw">· Today</span></span></div><p class="ask">Wants the PO number confirmed too.</p></div>
+                  <div class="row"><div class="l1"><span class="who">Dana Whitfield</span><span class="mt">· RealPlay · 09:14</span></div><p class="ask">Needs the Q3 invoice approved before the 5pm billing run.</p><div class="chips"><span class="bdg acc">Priority person</span></div></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- b: collapsed -->
+            <div class="rows" data-opt="b">
+              <div class="row">
+                <div class="l1"><span class="who">Dana Whitfield, Marco Ruiz</span><span class="mt">· RealPlay · 10:02 <span class="nw">· 3 messages</span></span></div>
+                <p class="ask nw"><span class="by">Dana Whitfield:</span> Needs the Q3 invoice approved before the 5pm billing run.</p>
+                <div class="chips nw"><span class="bdg acc">Priority person</span><span class="bdg alert">Attachment · not read</span></div>
+              </div>
+            </div>
+
+            <!-- c: a message inside selected — thread stays open, header has no verbs -->
+            <div class="rows" data-opt="c">
+              <div class="row">
+                <div class="l1"><span class="who">Dana Whitfield, Marco Ruiz</span><span class="mt">· RealPlay · 10:02 <span class="nw">· 3 messages</span></span></div>
+                <p class="ask nw"><span class="by">Dana Whitfield:</span> Needs the Q3 invoice approved before the 5pm billing run.</p>
+                <div class="chips nw"><span class="bdg acc">Priority person</span><span class="bdg alert">Attachment · not read</span></div>
+                <div class="kids nw">
+                  <div class="row"><div class="l1"><span class="who">Dana Whitfield</span><span class="mt">· RealPlay · 10:02 · Today</span></div><p class="ask">Sent the revised invoice — see attached.</p><div class="chips"><span class="bdg acc">Priority person</span><span class="bdg alert">Attachment · not read</span></div></div>
+                  <div class="row sel"><div class="l1"><span class="who">Marco Ruiz</span><span class="mt">· RealPlay · 09:40 · Today</span></div><p class="ask">Wants the PO number confirmed too.</p>
+                    <div class="body">Dana — while you're in there, can you confirm the PO number on the Q3 invoice? Finance flagged it.</div>
+                    <div class="verbs"><span class="btn">↗ Open in Mail</span><span class="btn">Make an Inbox item</span><span class="btn">Not replying</span><span class="btn">Change tier ⌄</span></div></div>
+                  <div class="row"><div class="l1"><span class="who">Dana Whitfield</span><span class="mt">· RealPlay · 09:14</span></div><p class="ask">Needs the Q3 invoice approved before the 5pm billing run.</p><div class="chips"><span class="bdg acc">Priority person</span></div></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="tsec">
+            <div class="eh"><h3>Today</h3><span class="cnt nw">3</span></div>
+            <div class="rows">
+              <div class="row">
+                <div class="l1"><span class="who">Mom</span><span class="mt">· iMessage · 08:02 <span class="nw">· 2 messages</span></span></div>
+                <p class="ask">Asking whether you're coming Sunday — wants a yes or no.</p>
+                <div class="chips"><span class="bdg acc">Priority person</span></div>
+              </div>
+              <div class="row">
+                <div class="l1"><span class="who">Priya Raghavan</span><span class="mt">· personal · Yesterday</span></div>
+                <p class="ask">Waiting on your availability for the Thursday walkthrough.</p>
+              </div>
+              <div class="row">
+                <div class="l1"><span class="who">Mom</span><span class="mt">· iMessage · Yesterday</span></div>
+                <p class="ask">Can you pick up the cake on your way?</p>
+                <div class="chips"><span class="bdg acc">Priority person</span></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="tsec">
+            <div class="eh"><h3>Whenever</h3><span class="cnt nw">1</span></div>
+            <div class="rows">
+              <div class="row">
+                <div class="l1"><span class="who">Jae-won Sohn</span><span class="mt">· personal · Jul 16 <span class="nw">· 2 messages</span></span></div>
+                <p class="ask">Wants your notes on the draft before he circulates it.</p>
+                <div class="chips nw"><span class="bdg over">Deleted in 5 days</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>The queue as threads; dashed outlines are new. Dana's thread is in ASAP because one of its three messages is (D4), and its line is that message's ask (D1). Selected, the thread's verbs act on all three (D5). Open it and each message keeps its own verbs; a message whose tier differs from the thread's says so ("· Today"). Mom's two Today rows are one chat split by an overnight gap (D6). Counts and the badge count rows: 5, where they counted 9 messages (D7). Whenever's chip is its soonest-expiring message.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>Morning digest</legend>
+      <label><input type="radio" name="p2" value="a" checked>After</label>
+      <label><input type="radio" name="p2" value="b">Before</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app tg" role="img" aria-label="The comms section of the morning digest Telegram message, counting threads">
+        <div class="bub" data-opt="a"><b>Comms · 1 ASAP · 3 today · 1 whenever</b>
+• ASAP · Dana Whitfield — Needs the Q3 invoice approved before the 5pm billing run.
+• Today · Mom — Asking whether you're coming Sunday — wants a yes or no.
+• Today · Priya Raghavan — Waiting on your availability for the Thursday walkthrough.
+• Today · Mom — Can you pick up the cake on your way?</div>
+        <div class="bub" data-opt="b"><b>Comms · 1 ASAP · 6 today · 2 whenever</b>
+• ASAP · Dana Whitfield — Needs the Q3 invoice approved before the 5pm billing run.
+• Today · Dana Whitfield — Sent the revised invoice — see attached.
+• Today · Marco Ruiz — Wants the PO number confirmed too.
+• Today · Mom — Asking whether you're coming Sunday — wants a yes or no.
+• Today · Mom — Sunday? Let me know.</div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>The digest's comms section over the Plate I queue: counts are threads, and each listed ask is one thread's, in the queue's order (D7).</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>One Telegram ASAP ping per thread. Threading the FYI shelf (ALF-307 did). Asking the classifier to judge a thread rather than a message.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul><li>One migration: it replaces <code>digest_facts</code> and <code>comm_create_inbox_item</code>; applies on merge.</li></ul>
+</section>
+
+</section>
+
+<!-- ════════════════════════════ THE FOLD ════════════════════════════ -->
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<!-- ════════════════════════════ BELOW THE FOLD ════════════════════════════ -->
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p><strong>The problem.</strong> The queue (<code>components/comms/comms-queue-view.tsx</code>) draws one
+  <code>MessageRow</code> per queued message: <code>groupByTier</code> in <code>lib/comms/queue.ts</code> splits
+  <code>isQueued</code> messages into three tiers, newest first, and <code>queueCount</code> (the module badge via
+  <code>useQueueCount</code> → <code>components/shell/view-switcher.tsx</code>) counts messages. A three-message
+  email thread is three rows and three in the badge, though the owner owes one reply. The ticket: the thread is the
+  unit of prioritization.</p>
+  <p><strong>What already treats threads as the unit.</strong> The drain: <code>comm_record_reply</code>
+  (<code>0034_comms.sql</code>) clears every queued row in the reply's <code>(account_id, thread_key)</code> that
+  arrived before it, so one reply already clears a whole thread. The classifier sees prior thread messages as context
+  (<code>comm_thread_context</code>, 0037). The FYI shelf groups conversations (ALF-307):
+  <code>groupConversations</code> in <code>lib/comms/conversations.ts</code> groups by
+  <code>(account_id, thread_key)</code> and splits an iMessage account's chat wherever two consecutive grouped
+  messages are more than <code>CONVERSATION_GAP_MS</code> (6 h) apart; <code>ShelfConversation</code> draws a
+  collapsed header (who, meta "· N messages", line, rolled-up chips) that opens when it or a child is the selected
+  row; <code>rollUpMarkers</code> in <code>lib/comms/markers.ts</code> unions chips.</p>
+  <p><strong>Epic.</strong> ALF-7 §8 "What is the unit of the queue" proposed the message as the stored unit, with
+  "rolling up to one row per thread … a query and a view — a change to C and O, not a migration". This story does
+  that for the queue: storage, verdicts, corrections and the drain stay per message. Its unanswered sub-questions
+  (which ask is shown; what a later message does to the tier; does that re-open something cleared) are answered by
+  D1, D4 and the behaviour table (a cleared message never re-enters a thread). ALF-7 D20's verbs and D27's expiry
+  marker carry over unchanged in meaning.</p>
+  <p><strong>Owner's answers in refinement:</strong> highest tier wins (D4); thread verbs act on the whole thread
+  (D5); iMessage splits on the 6 h gap (D6); tier counts, badge and digest count threads, Telegram pings do not
+  (D7).</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>Which ask a collapsed thread shows · proposed</h3>
+    <p>The thread's <em>lead</em> is the newest of its messages whose tier equals the thread's tier (D4). Line 2 is
+    <code>askLine(lead)</code>, prefixed with <code>senderLabel(lead)</code> + ": " when the thread has more than one
+    distinct sender (the ALF-307 attribution rule). Line 1 is unchanged from the shelf header:
+    <code>conversationWho</code>, then account, the <em>newest</em> message's time, "· N messages".
+    Considered: the newest message's ask (ALF-307's shelf rule) — on the queue it lets a trailing "thanks!" stand
+    where the ASAP ask should, the exact failure D4 exists to prevent.</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>Corrections a thread re-tier records · proposed</h3>
+    <p>"Change tier" on a thread header: if the chosen tier equals the thread's tier, nothing happens (the row rule:
+    re-picking is not a correction). Otherwise one <code>comm_corrections</code> row, <code>kind:
+    'tier_change'</code>, for the lead (model's tier = lead's tier, owner's = chosen), and every message drawn in the
+    thread is set to the chosen tier with <code>judged_by: 'owner'</code> (a demotion must move all of them, or D4
+    puts the thread straight back). Choosing FYI shelves them all. Considered: one correction per message — a
+    five-message thread becomes five near-identical examples in the few-shot set (ALF-7 D11), skewing it toward
+    whatever thread the owner happened to correct; and lead-only re-tier — breaks demotion under D4.</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>Make an Inbox item on a thread · proposed</h3>
+    <p>One item, built exactly as the message route builds it today, from the lead (title from its ask, notes from its
+    body, <code>source_url</code> from its deep link). Every other message drawn in the thread is cleared in the same
+    transaction with <code>cleared_by = 'inbox_item'</code> and the same <code>inbox_item_id</code>. Idempotency stays
+    in the RPC: a lead already linked to a live item reuses it and still clears the others. Considered: one item per
+    message — the duplicated-inbox failure the verb was written to prevent.</p>
+  </section>
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>Which tier a mixed thread sits in · settled</h3>
+    <p>Rank <code>asap &gt; today &gt; whenever</code>; the thread's tier is the max over its queued messages.
+    Consequence: a new lower-tier message never demotes a thread; a new higher-tier one promotes it, and the row moves
+    sections. Considered: the newest message's tier.</p>
+  </section>
+  <section class="rec" id="d5">
+    <h3><span class="tag">D5</span>What a thread row's verbs act on · settled</h3>
+    <p>Open in Mail (the lead's deep link), Make an Inbox item (D3), Not replying (clears all, records nothing — as
+    today), Change tier (D2). Re-run classifier and Add sender stay per message: they are about one message's text or
+    sender. Per-message verbs inside an opened thread are unchanged. Considered: no verbs on the header (the shelf's
+    rule).</p>
+  </section>
+  <section class="rec" id="d6">
+    <h3><span class="tag">D6</span>Is an iMessage chat one thread? · settled</h3>
+    <p>Reuse <code>groupConversations</code> and <code>CONVERSATION_GAP_MS</code> unchanged, over the queued messages
+    only, so the gap is measured between consecutive <em>queued</em> messages of the chat (a pure function of the rows
+    the queue holds; the shelf's own rule, D1 of ALF-307). Known consequence, accepted: two rows from one chat are still
+    one <code>thread_key</code> to the drain, so a single reply in Messages clears both rows at once. Considered: the
+    whole chat as one row, which would have matched the drain.</p>
+  </section>
+  <section class="rec" id="d7">
+    <h3><span class="tag">D7</span>What counts threads · settled</h3>
+    <p>The three tier pills, the module badge (<code>useQueueCount</code>, label "N waiting for a reply" unchanged),
+    and the morning digest's counts and asks (D10). Telegram <code>comms_asap</code> pings stay keyed on the message
+    (<code>claim_notifications</code>, 0054/0055): a second ASAP message in a thread still pings. Considered: per-thread
+    ping dedupe — the owner chose to leave it.</p>
+  </section>
+
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d8">
+    <h4>D8 · A thread verb acts on the messages drawn, never on the thread key</h4>
+    <p>The client sends the explicit ids it drew (<code>message_ids</code>) plus <code>lead_id</code>. The server checks
+    they all exist and share one <code>account_id</code> and <code>thread_key</code> (else 400), then writes only those
+    ids that are still uncleared (<code>cleared_at is null</code>) — a row a reply drained meanwhile keeps its
+    <code>'reply'</code> exit. A message that arrived after the view rendered is never in the list, so it stays queued
+    and appears as the thread's (new) row on the next read. Considered: server resolves the thread by key — silently
+    clears an ASAP that landed a second before the click.</p>
+  </section>
+  <section class="rec" id="d9">
+    <h4>D9 · One header component for shelf and queue</h4>
+    <p>Generalise <code>ShelfConversation</code> into <code>ConversationRow</code> (<code>conversation-row.tsx</code>)
+    with a <code>shelved</code> flag (dim shell, as today), an optional <code>line</code> (D1 for the queue; shelf keeps
+    <code>conversationLine</code>), an optional <code>detail</code> slot rendered under the header only while the header
+    is selected (the queue's thread verbs), and the row exit animation (<code>useAnimatedRowExit</code>) so a thread
+    verb collapses the whole thread the way a row verb collapses a row. Thread ids keep ALF-307's
+    <code>'conv:' + oldest.id</code>; a message is never both queued and shelved, so ids can't collide.</p>
+  </section>
+  <section class="rec" id="d10">
+    <h4>D10 · The digest groups in the Worker, from an additive RPC field</h4>
+    <p>The gap rule lives in TypeScript; the digest gets a Worker twin, not a SQL copy — the precedent is
+    <code>workers/src/digest/due.ts</code> (twin of <code>rankDueToday</code> with a parity table). The new migration
+    replaces <code>digest_facts</code> so <code>comms</code> also returns <code>queue</code>: every queued row (id,
+    tier, account_id, account kind, thread_key, received_at, sender, account label, ask), capped at 500. It keeps
+    <code>counts</code> and <code>asks</code> so a Worker deployed before or after the migration both work; the Worker
+    uses <code>queue</code> when present and falls back to the old fields otherwise. Removing the old fields is a later
+    clean-up, not this story. Considered: window functions over <code>lag(received_at)</code> in SQL — a second copy of
+    the gap rule in a second language (ALF-307 D7 rejected the same).</p>
+  </section>
+  <section class="rec" id="d11">
+    <h4>D11 · Thread routes, not a batch flag on the message routes</h4>
+    <p><code>POST /api/comms/threads/{clear,tier,inbox-item}</code> each take <code>{ message_ids, lead_id, … }</code>.
+    The single-message routes stay as they are (inner rows, and one-message threads, still use them). A one-message
+    thread renders as today's <code>MessageRow</code> and so never calls a thread route.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <div class="scroll"><table>
+    <tr><th>Situation</th><th>Result</th></tr>
+    <tr><td>Thread of one queued message</td><td>Today's <code>MessageRow</code>, unchanged; its verbs use the message routes.</td></tr>
+    <tr><td>Thread of 2+</td><td>One <code>ConversationRow</code> in its tier (D4), line per D1, chips rolled up (below), newest message's time. Ordered within the tier by newest message, descending; ties by that message's id ascending.</td></tr>
+    <tr><td>Rolled-up chips</td><td><code>rollUpMarkers</code> with the queue's own marker kinds (<code>shelved: false</code>), plus the expiry chip of the soonest-expiring message when any carries one (P1, Whenever). The shelf keeps dropping expiry.</td></tr>
+    <tr><td>Message inside a thread, tier ≠ thread's</td><td>Its meta line gains "· <i>Tier</i>" (P1). Same tier: nothing added.</td></tr>
+    <tr><td>Selection / open</td><td>As ALF-307 D6: open while the header or a child is selected; one open at a time. Header selected → header's verbs (D5) between header and children (P1 state A). Child selected → the child's own detail and verbs; header shows none (state C).</td></tr>
+    <tr><td><kbd>j</kbd>/<kbd>k</kbd></td><td>Walk each tier's rows/headers in drawn order; an open thread's children follow its header. Then the shelf, as today.</td></tr>
+    <tr><td>Verb hotkeys on a selected header</td><td><kbd>o</kbd> opens the lead's link, <kbd>i</kbd> Inbox item, <kbd>x</kbd> Not replying, <kbd>t</kbd> opens the thread's tier menu. (Shelf headers: still no-ops.)</td></tr>
+    <tr><td>Thread verb succeeds</td><td>Whole thread row exits with the row animation; count and badge drop by one. Store patches every drawn id optimistically, reconciles from the returned rows.</td></tr>
+    <tr><td>Thread verb fails</td><td>Every patched id rolls back (selective, per field, as <code>writeMessage</code>), one toast, thread reappears.</td></tr>
+    <tr><td>Per-message verb inside a thread</td><td>As today on that message. Count inside drops; at one message the thread renders as a plain row; if it changed the max, the thread moves tier. If the oldest left, the thread id changes and it closes (ALF-307 D9).</td></tr>
+    <tr><td>New message arrives (live re-read)</td><td>Joins its thread if it shares key (and, iMessage, within 6 h of the nearest queued one); a higher tier promotes the thread (D4). An open thread stays open.</td></tr>
+    <tr><td>Message promoted from FYI into a tier</td><td>Joins any queued thread it belongs to.</td></tr>
+    <tr><td>Cleared messages</td><td>Never part of a queue thread; a new message in a fully-cleared thread starts a fresh row (nothing re-opens).</td></tr>
+    <tr><td>Same <code>thread_key</code>, different accounts</td><td>Different threads.</td></tr>
+    <tr><td>Account row missing</td><td>Treated as non-iMessage: no gap split (the shelf's rule).</td></tr>
+    <tr><td>Empty tiers / empty module</td><td>Unchanged: Today's "Nothing to answer today.", the module empty state.</td></tr>
+    <tr><td>Digest</td><td>Counts = threads per tier. Asks = up to five threads, ASAP then Today, each by newest message desc; each shows the lead's sender and ask (P2). "Nothing waiting on you" when all three are zero.</td></tr>
+  </table></div>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <pre>// lib/comms/queue.ts
+export interface QueueThread extends ShelfConversation {   // id, messages (newest first), newest
+  tier: QueuedTier;      // D4
+  lead: CommMessage;     // D1: newest message whose tier === tier
+}
+export type ThreadsByTier = Record&lt;QueuedTier, QueueThread[]&gt;;
+export function groupThreadsByTier(messages: CommMessage[], accounts: Pick&lt;CommAccount,'id'|'kind'&gt;[]): ThreadsByTier;
+export function queueCount(messages, accounts): number;   // now counts threads (signature gains accounts)
+
+// lib/api/comms-schemas.ts
+threadTargetSchema = z.object({ message_ids: z.array(uuid).min(1).max(200), lead_id: uuid })
+  .refine(lead_id ∈ message_ids)
+clearThreadSchema  = threadTargetSchema.extend({ exit: z.literal('not_replying') })
+changeThreadTierSchema = threadTargetSchema.extend({ tier: CommTier })
+
+// routes — all return { messages: CommMessage[] } (the rows written), inbox-item adds { item, created }
+POST /api/comms/threads/clear        400 mixed thread · 404 any id missing
+POST /api/comms/threads/tier
+POST /api/comms/threads/inbox-item
+
+// database/migrations/&lt;next&gt;_comm_threads.sql
+drop function comm_create_inbox_item(&lt;current signature&gt;);
+create function comm_create_inbox_item(…same args…, p_also_clear uuid[] default '{}')
+  -- after the existing item insert/reuse on the lead:
+  -- update comm_messages set inbox_item_id = v_item.id, cleared_at = now(), cleared_by = 'inbox_item'
+  --  where id = any(p_also_clear) and cleared_at is null
+  --    and account_id = lead.account_id and thread_key = lead.thread_key;
+  -- returns json { item, message (lead), cleared: CommMessage[] }
+create or replace function digest_facts(…)   -- comms gains 'queue' (D10); counts/asks kept
+grants re-issued for both (migration-lint).
+
+// workers/src/digest
+threads.ts   — twin of groupConversations + D4 + D1 lead; header comment names the frontend source
+facts.ts     — `queue` optional and validated when present</pre>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <ol>
+    <li><strong>Pure rule (red → green).</strong> <code>groupThreadsByTier</code> + thread-counting
+    <code>queueCount</code> in <code>lib/comms/queue.ts</code>, built on <code>groupConversations</code> over
+    <code>messages.filter(isQueued)</code>; <code>threadLine</code> (D1) in <code>components/comms/comms-format.ts</code>;
+    <code>rollUpMarkers</code> gains <code>{ shelved, keepSoonestExpiry }</code> options in
+    <code>lib/comms/markers.ts</code>. Keep <code>groupByTier</code> only if something else still reads it; otherwise
+    delete.</li>
+    <li><strong>Store.</strong> <code>useQueuedByTier</code> → threads (reads <code>accounts</code>);
+    <code>useQueueCount</code> passes accounts. New actions <code>clearThread(ids, leadId)</code>,
+    <code>changeThreadTier(ids, leadId, tier)</code>, <code>makeThreadInboxItem(ids, leadId)</code>: one optimistic
+    patch over all ids, selective per-id rollback, one toast (reuse <code>runOptimisticMutation</code>; don't hand-roll
+    a loop of <code>writeAndReconcile</code>).</li>
+    <li><strong>Migration + types.</strong> <code>&lt;next&gt;_comm_threads.sql</code> (the next free number at build
+    time); regenerate <code>lib/database.types.ts</code>. Read the <code>supabase</code> and
+    <code>migration-lint</code> skills first.</li>
+    <li><strong>Routes.</strong> <code>app/api/comms/threads/{clear,tier,inbox-item}/route.ts</code> over shared
+    helpers in <code>lib/data/comms.ts</code> (one "load and validate a thread target" helper); the inbox route reuses
+    the message route's title/notes/link builder — extract it rather than copy it. Wrappers in
+    <code>lib/api-client.ts</code>.</li>
+    <li><strong>UI.</strong> <code>ConversationRow</code> (D9) replacing <code>ShelfConversation</code>;
+    <code>RowVerbs</code> gains a <code>thread</code> mode (first line only); <code>MessageRow</code> gains optional
+    <code>threadTier</code> for the "· Tier" meta; <code>CommsQueueView</code> renders threads per tier,
+    <code>orderedIds</code> includes queue headers/children, header hotkeys per the behaviour table. Read the
+    <code>frontend-architecture</code>, <code>data-flow</code> and <code>react</code> skills first.</li>
+    <li><strong>Worker digest.</strong> <code>workers/src/digest/threads.ts</code> twin + parity table;
+    <code>facts.ts</code> validation; <code>format.ts</code> <code>prepareDigest</code> derives counts/asks from
+    threads when <code>queue</code> is present.</li>
+    <li><strong>Stories, e2e, demo.</strong> See Tests / Demo evidence.</li>
+  </ol>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="P1">Two or more queued messages sharing account + thread_key render as one row with "· N messages"; one message renders exactly as before.</li>
+    <li data-trace="D4 P1">A thread sits in the highest tier among its queued messages and moves when that changes.</li>
+    <li data-trace="D1 P1">The collapsed line is the lead's ask, "Name:"-prefixed when the thread has several senders.</li>
+    <li data-trace="D6 P1">Two queued messages in one iMessage chat more than 6 h apart are two rows; exactly 6 h is one.</li>
+    <li data-trace="D7 P1">Tier count pills and the module badge count threads.</li>
+    <li data-trace="P1">Rolled-up chips appear on the header, including the soonest "Deleted in N days".</li>
+    <li data-trace="P1">Inside an opened thread, a message whose tier differs from the thread's shows "· Tier".</li>
+    <li data-trace="D5 P1">Selecting a header shows Open in Mail, Make an Inbox item, Not replying, Change tier; each acts on every drawn message; <kbd>o</kbd>/<kbd>i</kbd>/<kbd>x</kbd>/<kbd>t</kbd> work on the header.</li>
+    <li data-trace="D5 P1">Selecting a message inside shows that message's own verbs, acting on it alone.</li>
+    <li data-trace="D2">A thread re-tier writes exactly one correction (the lead's) and sets every drawn message to the chosen tier; re-picking the thread's tier writes nothing.</li>
+    <li data-trace="D3">A thread Inbox item creates one item from the lead and clears every drawn message with that item's id; a retry creates no second item.</li>
+    <li data-trace="D5">Not replying on a thread clears every drawn message with <code>not_replying</code> and records no correction.</li>
+    <li data-trace="D7 P2">The morning digest's counts and asks count threads, one ask per thread, lead's sender and ask.</li>
+    <li data-trace="D7">A second ASAP message in an already-pinged thread still produces its own Telegram ping.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D8">A new message lands in the thread between render and a thread verb → it stays queued and appears as a row on the next read.</li>
+    <li data-trace="D8">One of the drawn messages was drained by a reply meanwhile → it keeps <code>cleared_by = 'reply'</code>; the others clear; no error.</li>
+    <li data-trace="D8">Thread route given ids from two threads, a missing id, or a <code>lead_id</code> not in the list → 400/404, nothing written.</li>
+    <li data-trace="D5">Thread verb request fails → every message rolls back, thread reappears, one toast (not N).</li>
+    <li data-trace="D10">Digest runs against the old RPC shape (no <code>queue</code>) → falls back to the message counts without failing.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><strong>Jest, frontend</strong>: <code>queue.test.ts</code> (grouping, D4 max, lead pick, ordering, 6 h boundary, cross-account, missing account, cleared excluded, thread counting); <code>markers.test.ts</code> (soonest expiry kept for the queue, still dropped for the shelf); <code>comms-format.test.ts</code> (<code>threadLine</code>); store tests for the three thread actions incl. rollback; route tests for each thread route (D2 single correction, D3 single item + idempotent retry, D8 validation and already-cleared skip).</li>
+    <li><strong>RTL</strong>: <code>comms-queue-view.test.tsx</code> — header verbs only on a selected header, child verbs on a child, <kbd>j</kbd>/<kbd>k</kbd> order, header hotkeys; <code>message-row.test.tsx</code> — "· Tier" meta.</li>
+    <li><strong>Storybook snapshots</strong>: new <code>ThreadedQueue</code> story on <code>comms-queue-view.stories.tsx</code> with P1's three states (play function selects header / child); <code>BadDay</code> and <code>Resting</code> baselines move if their fixtures hold same-thread messages — approve the regenerated PNGs (see the <code>storybook</code> skill).</li>
+    <li><strong>Playwright</strong>: <code>comms-queue.spec.ts</code> — a mocked thread: Not replying on the header clears all its rows and the badge drops by one; Change tier → Today writes one correction and moves the thread.</li>
+    <li><strong>Jest, workers</strong>: <code>digest/threads.test.ts</code> parity table copying the frontend grouping cases; <code>facts.test.ts</code> (queue optional); <code>format.test.ts</code> (P2 text from a threaded fixture, and the fallback).</li>
+    <li><strong>Database</strong>: assertions for the new <code>comm_create_inbox_item</code> argument and <code>digest_facts.comms.queue</code>, following the existing <code>database/src/assertions.ts</code> pattern.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>showboat</code> skill's evidence rules: the queue change is visual, so screenshots of the
+  threaded queue in P1's three states, plus the Storybook diff images for any moved baseline; the digest change is
+  text, so an <code>exec</code> of the digest format test or a fixture render showing P2's output.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><strong>Per-thread Telegram pings</strong> — owner's choice (D7). If a busy ASAP thread proves noisy, that is a follow-up on <code>claim_notifications</code>.</li>
+    <li><strong>FYI shelf</strong> — already threaded by ALF-307; unchanged except that it now shares <code>ConversationRow</code>.</li>
+    <li><strong>Classifier per thread</strong> — the classifier keeps judging messages with thread context; threading is a view over its verdicts.</li>
+    <li><strong>Risk: D6 split vs the drain.</strong> One reply clears every row of a chat, however it was split. Correct, but two rows vanishing at once may surprise; watch for it in use.</li>
+    <li><strong>Risk: badge drops on deploy.</strong> The number shrinks overnight for the same backlog. Expected, not a bug.</li>
+    <li><strong>Unknown:</strong> the exact current signature of <code>comm_create_inbox_item</code> to drop — read it from <code>0034_comms.sql</code> (and any later migration that replaced it) at build time.</li>
+  </ul>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
