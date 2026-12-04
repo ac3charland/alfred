@@ -5,6 +5,7 @@ import { threadInboxItemSchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { loadThreadTarget } from '@/lib/api/thread-target';
 import { inboxItemArgs } from '@/lib/comms/inbox-item';
+import { threadLead } from '@/lib/comms/queue';
 import { readCommAccount } from '@/lib/data/comms-messages';
 import type { CommMessage, Item } from '@/lib/types';
 
@@ -16,6 +17,10 @@ import type { CommMessage, Item } from '@/lib/types';
 // (`p_also_clear`), so the item and the clears commit together. Idempotency stays in the RPC: a
 // lead already linked to a live item reuses it and still clears the others, so a retry mints no
 // second item. The RPC re-checks the thread and skips rows already cleared.
+//
+// The drawn lead builds the item only while it is still queued, or already cleared to an item (a
+// retry). One a reply drained keeps its `reply` exit: the item is built from the lead of what is
+// still open instead, and with nothing open there is nothing to make an item of — 409.
 // ---------------------------------------------------------------------------
 
 /** What `comm_create_inbox_item` returns. */
@@ -51,7 +56,10 @@ export const POST = withSession(async (session, request) => {
 
   const target = await loadThreadTarget(supabase, input);
   if (target instanceof Response) return target;
-  const { lead, open } = target;
+  const { open } = target;
+  const keepsLead = open.includes(target.lead) || target.lead.inbox_item_id !== null;
+  const lead = keepsLead ? target.lead : threadLead(open);
+  if (lead === undefined) return jsonError(409, 'Nothing in this thread is waiting for a reply');
 
   const { data: account, error: accountError } = await readCommAccount(supabase, lead.account_id);
   if (accountError) {

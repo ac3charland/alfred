@@ -99,6 +99,47 @@ describe('POST /api/comms/threads/inbox-item', () => {
     );
   });
 
+  it('keeps a lead a reply drained as it is and builds the item from the newest loudest open message', async () => {
+    const drainedLead = { ...LEAD, cleared_at: DRAINED.cleared_at, cleared_by: 'reply' };
+    const supabase = signedIn([drainedLead, SIBLING]);
+
+    await makeItem({ message_ids: [LEAD_ID, SIBLING_ID], lead_id: LEAD_ID });
+
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'comm_create_inbox_item',
+      expect.objectContaining({ p_message: SIBLING_ID, p_also_clear: [] }),
+    );
+  });
+
+  it('answers 409 and creates nothing when no drawn message is still waiting', async () => {
+    const supabase = signedIn([
+      { ...LEAD, cleared_at: DRAINED.cleared_at, cleared_by: 'reply' },
+      DRAINED,
+    ]);
+
+    const response = await makeItem({ message_ids: [LEAD_ID, DRAINED_ID], lead_id: LEAD_ID });
+
+    expect(response.status).toBe(409);
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it('retries through a lead already cleared to an item, so the RPC reuses it', async () => {
+    const linkedLead = {
+      ...LEAD,
+      cleared_at: DRAINED.cleared_at,
+      cleared_by: 'inbox_item',
+      inbox_item_id: ITEM.id,
+    };
+    const supabase = signedIn([linkedLead, SIBLING], rpcResult(false));
+
+    await makeItem({ message_ids: [LEAD_ID, SIBLING_ID], lead_id: LEAD_ID });
+
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      'comm_create_inbox_item',
+      expect.objectContaining({ p_message: LEAD_ID, p_also_clear: [SIBLING_ID] }),
+    );
+  });
+
   it('refuses ids from two threads with 400 and creates nothing', async () => {
     const supabase = signedIn([LEAD, STRANGER]);
 

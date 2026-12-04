@@ -31,6 +31,14 @@ const clear = (body: unknown) =>
   POST(threadRequest('clear', body), { params: Promise.resolve({}) });
 
 describe('POST /api/comms/threads/clear', () => {
+  it('leaves a drawn message that has left the queue since — e.g. a re-run moved it to FYI', async () => {
+    const supabase = signedIn([LEAD, { ...SIBLING, tier: 'fyi' }]);
+
+    await clear({ message_ids: [LEAD_ID, SIBLING_ID], lead_id: LEAD_ID, exit: 'not_replying' });
+
+    expect(supabase.table('comm_messages').in).toHaveBeenCalledWith('id', [LEAD_ID]);
+  });
+
   it('clears every drawn, still-open message as not_replying and returns the rows written', async () => {
     const cleared = [
       { ...LEAD, cleared_by: 'not_replying' },

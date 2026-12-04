@@ -15,6 +15,7 @@ export function threadRow(id: string, overrides: Record<string, unknown> = {}) {
   return {
     id,
     account_id: ACCOUNT_ID,
+    direction: 'inbound',
     thread_key: 'invoice-thread',
     rfc822_message_id: '<invoice-99@realplay.example>',
     sender_handle: 'dana@realplay.example',

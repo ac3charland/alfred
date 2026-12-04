@@ -135,6 +135,25 @@ function byArrivalDescending(messages: CommMessage[]): CommMessage[] {
 const TIER_RANK: Record<QueuedTier, number> = { asap: 0, today: 1, whenever: 2 };
 
 /**
+ * A thread's lead: the newest of its messages in the loudest tier among them, ties by id
+ * ascending; undefined for no messages. Every message must be queued.
+ */
+export function threadLead(messages: readonly CommMessage[]): CommMessage | undefined {
+  let lead: CommMessage | undefined;
+  for (const message of messages) {
+    if (lead === undefined || outranks(message, lead)) lead = message;
+  }
+  return lead;
+}
+
+function outranks(message: CommMessage, lead: CommMessage): boolean {
+  const rank = TIER_RANK[message.tier as QueuedTier] - TIER_RANK[lead.tier as QueuedTier];
+  if (rank !== 0) return rank < 0;
+  const newer = message.received_at.localeCompare(lead.received_at);
+  return newer === 0 ? message.id < lead.id : newer > 0;
+}
+
+/**
  * Split the queued messages into threads, each in the highest tier any of its messages has.
  * Within a tier, threads read newest message first, ties by that message's id ascending — the
  * order `groupConversations` already emits them in. Messages that are not queued (shelved,
@@ -147,14 +166,7 @@ export function groupThreadsByTier(
   const grouped: ThreadsByTier = { asap: [], today: [], whenever: [] };
   const queue = messages.filter((message) => isQueued(message));
   for (const conversation of groupConversations(queue, accounts)) {
-    // `isQueued` already proved every tier is one of the three, and messages run newest first,
-    // so the first message at the winning rank is the lead.
-    let lead = conversation.newest;
-    for (const message of conversation.messages) {
-      if (TIER_RANK[message.tier as QueuedTier] < TIER_RANK[lead.tier as QueuedTier]) {
-        lead = message;
-      }
-    }
+    const lead = threadLead(conversation.messages) ?? conversation.newest;
     const tier = lead.tier as QueuedTier;
     grouped[tier].push({ ...conversation, tier, lead });
   }

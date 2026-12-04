@@ -9,6 +9,7 @@ import {
   queueCount,
   readerClaimedCount,
   shelved,
+  threadLead,
 } from './queue';
 
 const ACCOUNT = '00000000-0000-4000-8000-00000000000a';
@@ -39,6 +40,24 @@ function queued(
 
 beforeEach(() => {
   resetCommFixtureClock();
+});
+
+describe('threadLead', () => {
+  it('picks the loudest tier, then the newest, then the lowest id — in any input order', () => {
+    const at = '2026-03-02T09:00:00.000Z';
+    const today = queued(ACCOUNT, 't', '2026-03-02T10:00:00.000Z', 'today');
+    const olderAsap = queued(ACCOUNT, 't', '2026-03-02T08:00:00.000Z', 'asap');
+    const b = queued(ACCOUNT, 't', at, 'asap', { id: 'b' });
+    const a = queued(ACCOUNT, 't', at, 'asap', { id: 'a' });
+
+    expect(threadLead([today, olderAsap, b, a])).toBe(a);
+    expect(threadLead([a, b, olderAsap, today])).toBe(a);
+    expect(threadLead([today, olderAsap])).toBe(olderAsap);
+  });
+
+  it('has no lead for no messages', () => {
+    expect(threadLead([])).toBeUndefined();
+  });
 });
 
 describe('isQueued', () => {
