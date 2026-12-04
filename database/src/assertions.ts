@@ -3775,6 +3775,85 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const commsThreadInboxItemResult = await attempt(
+    "comm_create_inbox_item: p_also_clear clears the rest of the lead's thread with the same item " +
+      '— skipping rows already drained and ids from another thread — and a retry mints no second ' +
+      'item (ALF-373)',
+    async () => {
+      const account = 'cccccccc-0000-4000-8000-000000000373';
+      await client.query(
+        `insert into comm_accounts (id, key, kind, label, home)
+           values ($1, 'gmail-thread-inbox-item', 'gmail', 'Thread Item Test', 'worker')`,
+        [account],
+      );
+      const seed = async (source: string, thread: string, cleared = false): Promise<string> => {
+        const { rows } = await client.query<{ id: string }>(
+          `insert into comm_messages (account_id, source_id, thread_key, sender_handle, received_at,
+                                      tier, judged_by, cleared_at, cleared_by)
+             values ($1, $2, $3, 'a@example.com', now(), 'today', 'model',
+                     case when $4 then now() end, case when $4 then 'reply' end)
+             returning id`,
+          [account, source, thread, cleared],
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('could not seed a message');
+        return id;
+      };
+      const lead = await seed('thread-lead', 'thread-373');
+      const sibling = await seed('thread-sibling', 'thread-373');
+      const drained = await seed('thread-drained', 'thread-373', true);
+      const stranger = await seed('thread-stranger', 'another-thread');
+
+      const call = () =>
+        asRole(client, 'authenticated', () =>
+          client.query<{
+            result: { item: { id: string }; created: boolean; cleared: { id: string }[] };
+          }>(`select comm_create_inbox_item($1, $2, $3, $4, $5::uuid[]) as result`, [
+            lead,
+            'Thread invoice',
+            'notes',
+            undefined,
+            [lead, sibling, drained, stranger],
+          ]),
+        );
+
+      const { rows: first } = await call();
+      const result = first[0]?.result;
+      if (result?.created !== true) throw new Error('the first call did not create an item');
+      const clearedIds = result.cleared.map((row) => row.id);
+      if (JSON.stringify(clearedIds) !== JSON.stringify([sibling]))
+        throw new Error(`cleared ${JSON.stringify(clearedIds)}, expected only the sibling`);
+
+      const { rows: states } = await client.query<{
+        id: string;
+        cleared_by: string | null;
+        inbox_item_id: string | null;
+      }>(`select id, cleared_by, inbox_item_id from comm_messages where id = any($1::uuid[])`, [
+        [lead, sibling, drained, stranger],
+      ]);
+      const state = (id: string) => states.find((row) => row.id === id);
+      for (const id of [lead, sibling]) {
+        if (state(id)?.cleared_by !== 'inbox_item' || state(id)?.inbox_item_id !== result.item.id)
+          throw new Error(`a thread row was not cleared to the item: ${JSON.stringify(state(id))}`);
+      }
+      if (state(drained)?.cleared_by !== 'reply' || state(drained)?.inbox_item_id !== null)
+        throw new Error('a row a reply drained lost its reply exit');
+      if (state(stranger)?.cleared_by !== null)
+        throw new Error('a row from another thread was cleared');
+
+      const { rows: second } = await call();
+      if (second[0]?.result.created !== false || second[0].result.item.id !== result.item.id)
+        throw new Error('a retry minted a second item');
+      const { rows: itemCount } = await client.query<{ n: string }>(
+        `select count(*)::text as n from items where title = 'Thread invoice'`,
+      );
+      if (itemCount[0]?.n !== '1')
+        throw new Error(`expected exactly one item, found ${String(itemCount[0]?.n)}`);
+
+      return 'the lead and its uncleared sibling share one item; the drained row and the stranger are untouched; a retry reuses it';
+    },
+  );
+
   const commsRealtimeResult = await attempt(
     'comms: comm_messages, comm_accounts, comm_classifier_health and comm_verdicts are published to supabase_realtime (ALF-7)',
     async () => {
@@ -6269,6 +6348,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     commsRetentionResult,
     commsInboxItemAtomicResult,
     commsInboxItemConcurrencyResult,
+    commsThreadInboxItemResult,
     commsRealtimeResult,
     commsRerunAbandonResult,
     readerGrantsResult,
