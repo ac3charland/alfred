@@ -46,6 +46,7 @@ import type {
   CommPersonWithHandles,
   CommRubric,
   CommsSeed,
+  DigestPause,
   Epic,
   Folder,
   FurtherReadingSendResult,
@@ -135,6 +136,9 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       parseErrorBody(text),
     );
   }
+
+  // A 204 carries no body to parse: the caller asked for `void`.
+  if (response.status === 204) return undefined as T;
 
   return response.json() as Promise<T>;
 }
@@ -966,3 +970,20 @@ export {
   type UpdateReaderPublicationInput,
   type UpsertHabitEntryInput,
 } from '@/lib/api/schemas';
+
+// ---------------------------------------------------------------------------
+// Morning digest pause
+// ---------------------------------------------------------------------------
+
+/** Pause the morning digest until `resumeOn` (the first day it arrives again), or with no end. */
+export function putDigestPause(resumeOn: string | null): Promise<DigestPause> {
+  return apiRequest<DigestPause>('/api/digest-pause', {
+    method: 'PUT',
+    body: JSON.stringify({ resume_on: resumeOn }),
+  });
+}
+
+/** Resume the morning digest now. */
+export function deleteDigestPause(): Promise<undefined> {
+  return apiRequest<undefined>('/api/digest-pause', { method: 'DELETE' });
+}
