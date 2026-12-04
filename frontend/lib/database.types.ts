@@ -709,6 +709,24 @@ export type Database = {
           },
         ]
       }
+      digest_pause: {
+        Row: {
+          id: boolean
+          paused_at: string
+          resume_on: string | null
+        }
+        Insert: {
+          id?: boolean
+          paused_at?: string
+          resume_on?: string | null
+        }
+        Update: {
+          id?: boolean
+          paused_at?: string
+          resume_on?: string | null
+        }
+        Relationships: []
+      }
       epics: {
         Row: {
           archived_at: string | null
