@@ -1667,10 +1667,37 @@ function handleRpc(req, res, fn, body) {
       return;
     }
 
+    // The rest of the lead's thread that this one item discharges (`p_also_clear`): only rows
+    // still uncleared and on the lead's own account + thread key — the migration's guard.
+    const alsoClear = new Set((body?.p_also_clear ?? []).map(String));
+    const clearRest = (itemId) => {
+      const cleared = [];
+      for (const row of commMessages) {
+        if (
+          alsoClear.has(String(row.id)) &&
+          String(row.id) !== String(message.id) &&
+          row.cleared_at == null &&
+          row.account_id === message.account_id &&
+          row.thread_key === message.thread_key
+        ) {
+          row.inbox_item_id = itemId;
+          row.cleared_at = new Date().toISOString();
+          row.cleared_by = 'inbox_item';
+          cleared.push(row);
+        }
+      }
+      return cleared;
+    };
+
     if (message.inbox_item_id != null) {
       const linked = items.find((row) => String(row.id) === String(message.inbox_item_id));
       if (linked !== undefined) {
-        sendJson(res, 200, { item: linked, message, created: false });
+        sendJson(res, 200, {
+          item: linked,
+          message,
+          cleared: clearRest(linked.id),
+          created: false,
+        });
         return;
       }
     }
@@ -1686,7 +1713,7 @@ function handleRpc(req, res, fn, body) {
     message.cleared_at = new Date().toISOString();
     message.cleared_by = 'inbox_item';
 
-    sendJson(res, 200, { item, message, created: true });
+    sendJson(res, 200, { item, message, cleared: clearRest(item.id), created: true });
     return;
   }
 

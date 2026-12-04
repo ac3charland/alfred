@@ -10,6 +10,7 @@
 // `@/lib/api-client` keep working without re-declaring the shapes here.
 import type {
   AddHandleInput,
+  ChangeThreadTierInput,
   ChangeTierInput,
   ClearMessageInput,
   CommMessagesQuery,
@@ -667,6 +668,44 @@ export function makeInboxItemFromMessage(
 ): Promise<{ message: CommMessage; item: Item }> {
   return apiRequest<{ message: CommMessage; item: Item }>(`/api/comms/messages/${id}/inbox-item`, {
     method: 'POST',
+  });
+}
+
+/**
+ * The thread verbs. Each names the ids the view DREW in the thread and its lead — never a thread
+ * key, so a message that landed after the view rendered is never cleared unseen — and each answers
+ * with the rows it actually wrote.
+ */
+export function clearCommThread(
+  messageIds: string[],
+  leadId: string,
+): Promise<{ messages: CommMessage[] }> {
+  return apiRequest<{ messages: CommMessage[] }>('/api/comms/threads/clear', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId, exit: 'not_replying' }),
+  });
+}
+
+/** Re-tier a whole thread: one correction (the lead's), every drawn message moved. */
+export function changeCommThreadTier(
+  messageIds: string[],
+  leadId: string,
+  tier: ChangeThreadTierInput['tier'],
+): Promise<{ messages: CommMessage[] }> {
+  return apiRequest<{ messages: CommMessage[] }>('/api/comms/threads/tier', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId, tier }),
+  });
+}
+
+/** One Inbox item from the thread's lead, every drawn message cleared to it. */
+export function makeInboxItemFromThread(
+  messageIds: string[],
+  leadId: string,
+): Promise<{ messages: CommMessage[]; item: Item }> {
+  return apiRequest<{ messages: CommMessage[]; item: Item }>('/api/comms/threads/inbox-item', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId }),
   });
 }
 
