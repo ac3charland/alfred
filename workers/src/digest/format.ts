@@ -14,6 +14,7 @@ import { type DueRow, rankDue } from './due';
 import type { DigestFacts } from './facts';
 import type { OpenerInput } from './opener';
 import { type PlanLine, type PlanToday, readPlan } from './plan';
+import { groupThreads } from './threads';
 
 /** The most due rows listed; the rest are "+N more on Today". */
 export const DUE_ROWS = 8;
@@ -53,6 +54,37 @@ export interface PreparedDigest {
   readerWaiting: number;
 }
 
+/** The most asks listed: ASAP then Today, newest first. */
+export const ASK_ROWS = 5;
+
+/** One ask as the comms section lists it, before capping. */
+interface RawAsk {
+  tier: 'asap' | 'today';
+  sender: string | null;
+  ask: string | null;
+}
+
+/**
+ * The comms section's counts and asks. With `queue`, both count THREADS, grouped exactly as the
+ * Comms view groups them — one ask per thread, its lead's sender and ask, ASAP then Today, each by
+ * newest message. Without it (an RPC from before threads), the per-message fields are used as-is.
+ */
+function commsFacts(comms: DigestFacts['comms']): {
+  counts: PreparedDigest['counts'];
+  asks: RawAsk[];
+} {
+  if (comms.queue === undefined) return { counts: comms.counts, asks: comms.asks };
+  const threads = groupThreads(comms.queue);
+  const counts = { asap: 0, today: 0, whenever: 0 };
+  for (const thread of threads) counts[thread.tier] += 1;
+  const asks = (['asap', 'today'] as const).flatMap((tier) =>
+    threads
+      .filter((thread) => thread.tier === tier)
+      .map(({ lead }) => ({ tier, sender: lead.sender, ask: lead.ask })),
+  );
+  return { counts, asks: asks.slice(0, ASK_ROWS) };
+}
+
 /** The local `YYYY-MM-DD` of `now` in `zone`. */
 export function localDate(now: Date, zone: string): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -89,12 +121,14 @@ export function prepareDigest(
   const ranked = rankDue(facts.tasks, today);
   const read = facts.plan === null ? 'none' : readPlan(facts.plan.html, today);
 
+  const comms = commsFacts(facts.comms);
+
   const digest: PreparedDigest = {
     date: headlineDate(now, zone),
     due: ranked.slice(0, DUE_ROWS).map((row) => ({ ...row, title: cap(row.title, TITLE_CAP) })),
     dueTotal: ranked.length,
-    counts: facts.comms.counts,
-    asks: facts.comms.asks.map((row) => {
+    counts: comms.counts,
+    asks: comms.asks.map((row) => {
       const sender = cap(row.sender ?? 'Someone', SENDER_CAP);
       const text = row.ask?.trim() ?? '';
       return text === ''

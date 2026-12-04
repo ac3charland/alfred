@@ -12,8 +12,11 @@ import {
   noPlanFacts,
   normalFacts as normalStateFacts,
   plan,
+  queueRow,
   quietFacts,
   task,
+  threadedFacts,
+  unthreadedFacts,
 } from './fixtures/states';
 import {
   ASK_CAP,
@@ -245,6 +248,79 @@ describe('buildDigest — escaping and caps', () => {
       // Telegram counts after entity parsing, so the tags don't count — but the entities do.
       expect(text.html.replaceAll(/<[^>]+>/g, '').length).toBeLessThan(4000);
     }
+  });
+});
+
+describe('the comms section in threads', () => {
+  it('counts threads, and lists one ask per thread — its lead’s sender and ask', () => {
+    const { plain } = buildDigest(prepared(threadedFacts(PLAN_HTML)), OPENER, APP);
+
+    expect(plain).toContain(
+      [
+        'Comms · 1 ASAP · 3 today · 1 whenever',
+        '• ASAP · Dana Whitfield — Needs the Q3 invoice approved before the 5pm billing run.',
+        '• Today · Mom — Asking whether you’re coming Sunday — wants a yes or no.',
+        '• Today · Priya Raghavan — Waiting on your availability for the Thursday walkthrough.',
+        '• Today · Mom — Can you pick up the cake on your way?',
+      ].join('\n'),
+    );
+  });
+
+  it('falls back to the per-message counts and asks when the RPC sends no queue', () => {
+    const { plain } = buildDigest(prepared(unthreadedFacts(PLAN_HTML)), OPENER, APP);
+
+    expect(plain).toContain(
+      [
+        'Comms · 1 ASAP · 6 today · 2 whenever',
+        '• ASAP · Dana Whitfield — Needs the Q3 invoice approved before the 5pm billing run.',
+        '• Today · Dana Whitfield — Sent the revised invoice — see attached.',
+      ].join('\n'),
+    );
+  });
+
+  it('lists at most five threads, ASAP first', () => {
+    const facts = threadedFacts(PLAN_HTML);
+    const queue = Array.from({ length: 7 }, (_, index) =>
+      queueRow(
+        'today',
+        `Sender ${String(index)}`,
+        `ask ${String(index)}`,
+        `2026-11-07T0${String(index)}:00:00Z`,
+        {
+          account: 'personal',
+          kind: 'gmail',
+          key: `t-${String(index)}`,
+        },
+      ),
+    );
+    queue.push(
+      queueRow('asap', 'Oldest', 'urgent', '2026-11-01T00:00:00Z', {
+        account: 'personal',
+        kind: 'gmail',
+        key: 'urgent',
+      }),
+    );
+    const digest = prepared({ ...facts, comms: { ...facts.comms, queue } });
+
+    expect(digest.counts).toEqual({ asap: 1, today: 7, whenever: 0 });
+    expect(digest.asks.map((row) => row.sender)).toEqual([
+      'Oldest',
+      'Sender 6',
+      'Sender 5',
+      'Sender 4',
+      'Sender 3',
+    ]);
+  });
+
+  it('says nothing is waiting when the queue is empty, whatever the old counts say', () => {
+    const facts = threadedFacts(PLAN_HTML);
+    const { plain } = buildDigest(
+      prepared({ ...facts, comms: { ...facts.comms, queue: [] } }),
+      OPENER,
+      APP,
+    );
+
+    expect(plain).toContain('Comms · nothing waiting on you');
   });
 });
 
