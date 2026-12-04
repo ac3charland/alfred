@@ -1,5 +1,7 @@
 import { stableSorted } from '@/lib/sort';
-import type { CommMessage, CommTier } from '@/lib/types';
+import type { CommAccount, CommMessage, CommTier } from '@/lib/types';
+
+import { type ShelfConversation, groupConversations } from './conversations';
 
 /**
  * The queue rules — which mirrored messages are asking something of the owner right now, and
@@ -34,8 +36,27 @@ export type QueuedTier = (typeof QUEUED_TIERS)[number];
 
 const QUEUED_TIER_SET = new Set<CommTier>(QUEUED_TIERS);
 
-/** The queue grouped into its three tiers, each newest-first. */
-export type QueueByTier = Record<QueuedTier, CommMessage[]>;
+/**
+ * One conversation in the response queue — the unit the queue is prioritised in, so a
+ * three-message thread is one row and one obligation rather than three.
+ *
+ * Grouped by the shelf's own rule (`groupConversations`): an account and `thread_key`, with an
+ * iMessage chat also split on a quiet gap — measured here between QUEUED messages only, so a
+ * cleared message never bridges two bursts or re-opens a thread.
+ */
+export interface QueueThread extends ShelfConversation {
+  /** The highest tier any of its queued messages has: a later, lower message never demotes it. */
+  tier: QueuedTier;
+  /**
+   * The newest message whose tier IS the thread's tier — the one that set it. The collapsed row
+   * says its ask, so a trailing "thanks!" can't stand where the ASAP ask should; a thread verb
+   * acts through it (its deep link, its Inbox item, its one correction).
+   */
+  lead: CommMessage;
+}
+
+/** The queue as threads, grouped into its three tiers. */
+export type ThreadsByTier = Record<QueuedTier, QueueThread[]>;
 
 /**
  * Is this message in the response queue? Three things have to hold: it arrived (outbound rows
@@ -110,22 +131,34 @@ function byArrivalDescending(messages: CommMessage[]): CommMessage[] {
   return stableSorted(messages, (a, b) => b.received_at.localeCompare(a.received_at));
 }
 
+/** Rank of a counted tier: lower is louder. */
+const TIER_RANK: Record<QueuedTier, number> = { asap: 0, today: 1, whenever: 2 };
+
 /**
- * Split the queued messages into the three counted tiers, each newest-first. Messages that are
- * not queued (shelved, cleared, outbound, unjudged) are dropped.
+ * Split the queued messages into threads, each in the highest tier any of its messages has.
+ * Within a tier, threads read newest message first, ties by that message's id ascending — the
+ * order `groupConversations` already emits them in. Messages that are not queued (shelved,
+ * cleared, outbound, unjudged) are dropped before grouping.
  */
-export function groupByTier(messages: CommMessage[]): QueueByTier {
-  const grouped: QueueByTier = { asap: [], today: [], whenever: [] };
-  for (const message of messages) {
-    if (!isQueued(message)) continue;
-    // `isQueued` already proved the tier is one of the three.
-    grouped[message.tier as QueuedTier].push(message);
+export function groupThreadsByTier(
+  messages: CommMessage[],
+  accounts: Pick<CommAccount, 'id' | 'kind'>[],
+): ThreadsByTier {
+  const grouped: ThreadsByTier = { asap: [], today: [], whenever: [] };
+  const queue = messages.filter((message) => isQueued(message));
+  for (const conversation of groupConversations(queue, accounts)) {
+    // `isQueued` already proved every tier is one of the three, and messages run newest first,
+    // so the first message at the winning rank is the lead.
+    let lead = conversation.newest;
+    for (const message of conversation.messages) {
+      if (TIER_RANK[message.tier as QueuedTier] < TIER_RANK[lead.tier as QueuedTier]) {
+        lead = message;
+      }
+    }
+    const tier = lead.tier as QueuedTier;
+    grouped[tier].push({ ...conversation, tier, lead });
   }
-  return {
-    asap: byArrivalDescending(grouped.asap),
-    today: byArrivalDescending(grouped.today),
-    whenever: byArrivalDescending(grouped.whenever),
-  };
+  return grouped;
 }
 
 /** The shelf: everything judged that owes no reply, newest first. */
@@ -134,9 +167,14 @@ export function shelved(messages: CommMessage[]): CommMessage[] {
 }
 
 /**
- * How many messages are waiting for an answer — the sidebar badge and the one number "check
- * comms" collapses to. The shelf is deliberately not counted.
+ * How many threads are waiting for an answer — the sidebar badge and the one number "check
+ * comms" collapses to. A thread is one obligation however many of its messages are queued. The
+ * shelf is deliberately not counted.
  */
-export function queueCount(messages: CommMessage[]): number {
-  return messages.filter((message) => isQueued(message)).length;
+export function queueCount(
+  messages: CommMessage[],
+  accounts: Pick<CommAccount, 'id' | 'kind'>[],
+): number {
+  const threads = groupThreadsByTier(messages, accounts);
+  return QUEUED_TIERS.reduce((total, tier) => total + threads[tier].length, 0);
 }

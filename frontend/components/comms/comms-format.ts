@@ -123,16 +123,36 @@ export function conversationWho(
 }
 
 /**
- * A collapsed conversation's second line: its newest message's line, prefixed with that sender
- * ("Sam: …") when the conversation has more than one, so a group chat's line is attributable.
+ * `lead`'s line, prefixed with its sender ("Sam: …") when `messages` has more than one, so a
+ * group conversation's line is attributable.
  */
+function attributedLine(
+  messages: CommMessage[],
+  lead: CommMessage,
+  people: CommPersonWithHandles[],
+): string {
+  const line = askLine(lead);
+  return distinctSenders(messages, people).length > 1
+    ? `${senderLabel(lead, people)}: ${line}`
+    : line;
+}
+
+/** A collapsed shelf conversation's second line: its newest message's, attributed. */
 export function conversationLine(messages: CommMessage[], people: CommPersonWithHandles[]): string {
   const newest = messages[0];
-  if (newest === undefined) return '';
-  const line = askLine(newest);
-  return distinctSenders(messages, people).length > 1
-    ? `${senderLabel(newest, people)}: ${line}`
-    : line;
+  return newest === undefined ? '' : attributedLine(messages, newest, people);
+}
+
+/**
+ * A collapsed queue thread's second line: the LEAD's ask — the message that set the thread's
+ * tier — attributed. The row claims a tier, so its line says why; the newest message may only be
+ * a "thanks!" sitting under the ask that put the thread in ASAP.
+ */
+export function threadLine(
+  { messages, lead }: { messages: CommMessage[]; lead: CommMessage },
+  people: CommPersonWithHandles[],
+): string {
+  return attributedLine(messages, lead, people);
 }
 
 /** The tier names as the owner reads them, section eyebrow and tier menu alike. */

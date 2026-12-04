@@ -1,9 +1,41 @@
 import type { CommMessage } from '@/lib/types';
 
+import { CONVERSATION_GAP_MS } from './conversations';
 import { makeCommMessage, resetCommFixtureClock } from './fixtures';
-import { groupByTier, isQueued, isShelved, queueCount, readerClaimedCount, shelved } from './queue';
+import {
+  groupThreadsByTier,
+  isQueued,
+  isShelved,
+  queueCount,
+  readerClaimedCount,
+  shelved,
+} from './queue';
 
 const ACCOUNT = '00000000-0000-4000-8000-00000000000a';
+const OTHER_ACCOUNT = '00000000-0000-4000-8000-00000000000b';
+const IMESSAGE = '00000000-0000-4000-8000-00000000000c';
+const ACCOUNTS = [
+  { id: ACCOUNT, kind: 'gmail' as const },
+  { id: OTHER_ACCOUNT, kind: 'gmail' as const },
+  { id: IMESSAGE, kind: 'imessage' as const },
+];
+
+/** A queued message on `account`'s `thread`, at `at`, in `tier`. */
+function queued(
+  account: string,
+  thread: string,
+  at: string,
+  tier: CommMessage['tier'],
+  overrides: Partial<CommMessage> = {},
+): CommMessage {
+  return makeCommMessage(account, {
+    thread_key: thread,
+    received_at: at,
+    tier,
+    judged_by: 'model',
+    ...overrides,
+  });
+}
 
 beforeEach(() => {
   resetCommFixtureClock();
@@ -85,7 +117,7 @@ describe('isShelved', () => {
       reader_claimed_at: '2026-02-01T09:05:00.000Z',
     });
     expect(isQueued(claimedButQueued)).toBe(true);
-    expect(queueCount([claimedButQueued])).toBe(1);
+    expect(queueCount([claimedButQueued], ACCOUNTS)).toBe(1);
   });
 
   it('does not shelve a queued message, or anything outbound', () => {
@@ -98,39 +130,132 @@ describe('isShelved', () => {
   });
 });
 
-describe('groupByTier', () => {
-  it('splits the queue into its three tiers, newest first', () => {
-    const older = makeCommMessage(ACCOUNT, {
-      tier: 'today',
-      judged_by: 'model',
-      received_at: '2026-02-01T08:00:00.000Z',
-    });
-    const newer = makeCommMessage(ACCOUNT, {
-      tier: 'today',
-      judged_by: 'model',
-      received_at: '2026-02-01T09:30:00.000Z',
-    });
-    const urgent = makeCommMessage(ACCOUNT, { tier: 'asap', judged_by: 'model' });
-    const undated = makeCommMessage(ACCOUNT, { tier: 'whenever', judged_by: 'model' });
+describe('groupThreadsByTier', () => {
+  it('puts each thread in the tier of its highest queued message, newest thread first', () => {
+    const older = queued(ACCOUNT, 'a', '2026-02-01T08:00:00.000Z', 'today');
+    const newer = queued(ACCOUNT, 'b', '2026-02-01T09:30:00.000Z', 'today');
+    const urgent = queued(ACCOUNT, 'c', '2026-02-01T07:00:00.000Z', 'asap');
+    const undated = queued(ACCOUNT, 'd', '2026-02-01T06:00:00.000Z', 'whenever');
 
-    const grouped = groupByTier([older, urgent, newer, undated]);
+    const grouped = groupThreadsByTier([older, urgent, newer, undated], ACCOUNTS);
 
-    expect(grouped.asap).toEqual([urgent]);
-    expect(grouped.today).toEqual([newer, older]);
-    expect(grouped.whenever).toEqual([undated]);
+    expect(grouped.asap.map((thread) => thread.messages)).toEqual([[urgent]]);
+    expect(grouped.today.map((thread) => thread.messages)).toEqual([[newer], [older]]);
+    expect(grouped.whenever.map((thread) => thread.messages)).toEqual([[undated]]);
+  });
+
+  it('collapses messages sharing an account and thread key into one thread, newest first', () => {
+    const first = queued(ACCOUNT, 'invoice', '2026-02-01T09:14:00.000Z', 'asap');
+    const second = queued(ACCOUNT, 'invoice', '2026-02-01T09:40:00.000Z', 'today');
+    const third = queued(ACCOUNT, 'invoice', '2026-02-01T10:02:00.000Z', 'today');
+
+    const grouped = groupThreadsByTier([second, first, third], ACCOUNTS);
+
+    expect(grouped.today).toEqual([]);
+    const [thread] = grouped.asap;
+    expect(grouped.asap).toHaveLength(1);
+    expect(thread?.messages).toEqual([third, second, first]);
+    expect(thread?.newest).toBe(third);
+    expect(thread?.id).toBe(`conv:${first.id}`);
+  });
+
+  it("sits a mixed thread in the highest tier any of its messages has — a later, lower one doesn't demote it", () => {
+    const whenever = queued(ACCOUNT, 't', '2026-02-01T08:00:00.000Z', 'whenever');
+    const today = queued(ACCOUNT, 't', '2026-02-01T09:00:00.000Z', 'today');
+    const laterWhenever = queued(ACCOUNT, 't', '2026-02-01T10:00:00.000Z', 'whenever');
+
+    const grouped = groupThreadsByTier([whenever, today, laterWhenever], ACCOUNTS);
+
+    expect(grouped.today).toHaveLength(1);
+    expect(grouped.whenever).toEqual([]);
+    expect(grouped.today[0]?.tier).toBe('today');
+  });
+
+  it("leads with the newest message in the thread's own tier, not the newest message", () => {
+    const ask = queued(ACCOUNT, 't', '2026-02-01T09:00:00.000Z', 'asap');
+    const olderAsk = queued(ACCOUNT, 't', '2026-02-01T08:00:00.000Z', 'asap');
+    const thanks = queued(ACCOUNT, 't', '2026-02-01T10:00:00.000Z', 'whenever');
+
+    const [thread] = groupThreadsByTier([olderAsk, ask, thanks], ACCOUNTS).asap;
+
+    expect(thread?.newest).toBe(thanks);
+    expect(thread?.lead).toBe(ask);
+  });
+
+  it('orders threads by newest message descending, ties by that message id ascending', () => {
+    const at = '2026-02-01T09:00:00.000Z';
+    const b = queued(ACCOUNT, 'x', at, 'today', { id: '00000000-0000-4000-8000-0000000000b0' });
+    const a = queued(ACCOUNT, 'y', at, 'today', { id: '00000000-0000-4000-8000-0000000000a0' });
+    const newest = queued(ACCOUNT, 'z', '2026-02-01T10:00:00.000Z', 'today');
+
+    const grouped = groupThreadsByTier([b, a, newest], ACCOUNTS);
+
+    expect(grouped.today.map((thread) => thread.newest)).toEqual([newest, a, b]);
+  });
+
+  it('keeps the same thread key on two accounts as two threads', () => {
+    const mine = queued(ACCOUNT, 'shared', '2026-02-01T09:00:00.000Z', 'today');
+    const theirs = queued(OTHER_ACCOUNT, 'shared', '2026-02-01T09:10:00.000Z', 'today');
+
+    expect(groupThreadsByTier([mine, theirs], ACCOUNTS).today).toHaveLength(2);
+  });
+
+  it('splits an iMessage chat past six quiet hours, and keeps exactly six hours together', () => {
+    const base = Date.parse('2026-02-01T08:00:00.000Z');
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const morning = queued(IMESSAGE, 'chat', iso(base), 'today');
+    const sixHoursOn = queued(IMESSAGE, 'chat', iso(base + CONVERSATION_GAP_MS), 'today');
+    const pastSix = queued(IMESSAGE, 'chat', iso(base + 2 * CONVERSATION_GAP_MS + 1), 'today');
+
+    const threads = groupThreadsByTier([morning, sixHoursOn, pastSix], ACCOUNTS).today;
+
+    expect(threads.map((thread) => thread.messages)).toEqual([[pastSix], [sixHoursOn, morning]]);
+  });
+
+  it('never splits email on time, and treats a missing account as email', () => {
+    const base = Date.parse('2026-02-01T08:00:00.000Z');
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const orphan = '00000000-0000-4000-8000-0000000000ff';
+    const messages = [
+      queued(ACCOUNT, 'e', iso(base), 'today'),
+      queued(ACCOUNT, 'e', iso(base + 3 * CONVERSATION_GAP_MS), 'today'),
+      queued(orphan, 'e', iso(base), 'today'),
+      queued(orphan, 'e', iso(base + 3 * CONVERSATION_GAP_MS), 'today'),
+    ];
+
+    expect(groupThreadsByTier(messages, ACCOUNTS).today).toHaveLength(2);
+  });
+
+  it('measures the gap between queued messages only — a cleared one never bridges or joins', () => {
+    const base = Date.parse('2026-02-01T08:00:00.000Z');
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const early = queued(IMESSAGE, 'chat', iso(base), 'today');
+    const bridge = queued(IMESSAGE, 'chat', iso(base + CONVERSATION_GAP_MS), 'asap', {
+      cleared_at: iso(base + CONVERSATION_GAP_MS + 1),
+      cleared_by: 'reply',
+    });
+    const late = queued(IMESSAGE, 'chat', iso(base + 2 * CONVERSATION_GAP_MS), 'today');
+
+    const grouped = groupThreadsByTier([early, bridge, late], ACCOUNTS);
+
+    expect(grouped.asap).toEqual([]);
+    expect(grouped.today.map((thread) => thread.messages)).toEqual([[late], [early]]);
   });
 
   it('drops everything the queue does not hold', () => {
-    const grouped = groupByTier([
-      makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
-      makeCommMessage(ACCOUNT),
-      makeCommMessage(ACCOUNT, {
-        tier: 'asap',
-        judged_by: 'model',
-        cleared_at: '2026-02-01T09:00:00.000Z',
-        cleared_by: 'reply',
-      }),
-    ]);
+    const grouped = groupThreadsByTier(
+      [
+        makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
+        makeCommMessage(ACCOUNT),
+        makeCommMessage(ACCOUNT, {
+          tier: 'asap',
+          judged_by: 'model',
+          cleared_at: '2026-02-01T09:00:00.000Z',
+          cleared_by: 'reply',
+        }),
+      ],
+      ACCOUNTS,
+    );
 
     expect(grouped).toEqual({ asap: [], today: [], whenever: [] });
   });
@@ -165,11 +290,22 @@ describe('queueCount', () => {
       makeCommMessage(ACCOUNT),
     ];
 
-    expect(queueCount(messages)).toBe(3);
+    expect(queueCount(messages, ACCOUNTS)).toBe(3);
+  });
+
+  it('counts a thread once, however many of its messages are queued', () => {
+    const messages = [
+      queued(ACCOUNT, 'invoice', '2026-02-01T09:14:00.000Z', 'asap'),
+      queued(ACCOUNT, 'invoice', '2026-02-01T09:40:00.000Z', 'today'),
+      queued(ACCOUNT, 'invoice', '2026-02-01T10:02:00.000Z', 'today'),
+      queued(ACCOUNT, 'other', '2026-02-01T10:05:00.000Z', 'whenever'),
+    ];
+
+    expect(queueCount(messages, ACCOUNTS)).toBe(2);
   });
 
   it('is zero for an empty module — the resting state', () => {
-    expect(queueCount([])).toBe(0);
+    expect(queueCount([], ACCOUNTS)).toBe(0);
   });
 });
 

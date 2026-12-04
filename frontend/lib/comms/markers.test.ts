@@ -156,6 +156,25 @@ describe('rollUpMarkers', () => {
     expect(rollUpMarkers(messages, [], NOW)).toEqual([]);
   });
 
+  it("keeps the queue's soonest-expiring message as one chip, with the days it has left", () => {
+    const messages = [aged(54), aged(56), aged(1)];
+
+    expect(rollUpMarkers(messages, [], NOW, { shelved: false, keepSoonestExpiry: true })).toEqual([
+      { kind: 'expiry', count: 1, daysUntilDeletion: 4 },
+    ]);
+  });
+
+  it("uses the queue's own marker kinds — a queued thread is never refused or filtered", () => {
+    const messages = [
+      makeCommMessage(ACCOUNT, { judged_by: 'refusal', filtered_reason: 'newsletter' }),
+      makeCommMessage(ACCOUNT, { has_attachments: true, body: '' }),
+    ];
+
+    expect(rollUpMarkers(messages, [], NOW, { shelved: false, keepSoonestExpiry: true })).toEqual([
+      { kind: 'attachment', count: 1 },
+    ]);
+  });
+
   it('never counts the priority marker, which describes a sender rather than messages', () => {
     const fromVip = { sender_handle: 'vip@example.com' };
     const messages = [makeCommMessage(ACCOUNT, fromVip), makeCommMessage(ACCOUNT, fromVip)];
