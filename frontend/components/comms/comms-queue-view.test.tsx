@@ -1115,6 +1115,19 @@ describe('CommsQueueView — threads in the queue', () => {
     );
   });
 
+  it("opens the lead's message in Mail with o on a selected header", () => {
+    renderView(invoiceDay());
+
+    fireEvent.keyDown(document, { key: 'j' });
+    const link = within(screen.getByTestId('comms-thread-verbs')).getByRole('link', {
+      name: /Open in Mail/,
+    });
+    const click = jest.spyOn(link, 'click').mockImplementation(() => {});
+    fireEvent.keyDown(document, { key: 'o' });
+
+    expect(click).toHaveBeenCalled();
+  });
+
   it("opens the thread's tier menu with t, the thread's tier checked, and re-tiers the whole thread", async () => {
     const user = userEvent.setup();
     const day = invoiceDay();
