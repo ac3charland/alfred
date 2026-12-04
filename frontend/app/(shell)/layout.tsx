@@ -5,6 +5,7 @@ import { TaskDndProvider } from '@/components/tasks/task-dnd-provider';
 import { requireUser } from '@/lib/auth/require-user';
 import { getCodeSessionLinks, getCodeStories, getEpics, getProjects } from '@/lib/data/code';
 import { getCommsSeed, getCommsSettingsSeed } from '@/lib/data/comms';
+import { getDigestPause } from '@/lib/data/digest-pause';
 import { getFolders } from '@/lib/data/folders';
 import { getHabitSeed } from '@/lib/data/habits';
 import { getAllItems } from '@/lib/data/items';
@@ -21,6 +22,7 @@ import { CodeProvider } from '@/lib/stores/code-store';
 import { CommsSettingsProvider } from '@/lib/stores/comms-settings-store';
 import { CommsProvider } from '@/lib/stores/comms-store';
 import { DepartingItemsProvider } from '@/lib/stores/departing-items-store';
+import { DigestPauseProvider } from '@/lib/stores/digest-pause-store';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
 import { FolderSortProvider } from '@/lib/stores/folder-sort-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
@@ -74,6 +76,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     readerSettingsSeed,
     readerHealthSeed,
     wikiSeed,
+    digestPause,
   ] = await Promise.all([
     getFolders(),
     getAllItems(),
@@ -100,6 +103,8 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     getReaderHealthSeed(),
     // The wiki's page index, without bodies: a body is fetched when its page opens.
     getWikiSeed(),
+    // The morning digest's pause, for the account menu: one row or none.
+    getDigestPause(),
   ]);
 
   return (
@@ -174,9 +179,11 @@ export default async function ShellLayout({ children }: { children: React.ReactN
                                             initialPublications={readerSettingsSeed.publications}
                                             initialCandidates={readerSettingsSeed.candidates}
                                           >
-                                            <AppShell email={user.email ?? null}>
-                                              {children}
-                                            </AppShell>
+                                            <DigestPauseProvider initialPause={digestPause}>
+                                              <AppShell email={user.email ?? null}>
+                                                {children}
+                                              </AppShell>
+                                            </DigestPauseProvider>
                                           </ReaderSettingsProvider>
                                         </ReaderProvider>
                                       </CommsSettingsProvider>
