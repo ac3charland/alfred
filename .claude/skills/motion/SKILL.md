@@ -304,7 +304,7 @@ Key points:
 - **`aria-hidden` + `inert`**: collapsed content stays in the DOM (for animation), but both attributes together remove it from the AT and prevent keyboard focus. `inert` alone would suffice for both, but `aria-hidden` is what RTL's `queryByRole` tests check.
 - **Opacity on the inner element**: stagger opacity slightly behind height (`delay-75` on open, `duration-100` on close) for a natural "slide open then reveal" feel.
 - **`motion-reduce:transition-none` on both elements**: disables all transitions for reduced-motion users (no height, no opacity).
-- **Content stays mounted**: unlike the reveal/collapse pattern, there's no mount/unmount — the element is always in the DOM when `hasChildren || showExtra` is true. This means no `animationend` logic needed.
+- **Content stays mounted**: unlike the reveal/collapse pattern, there's no mount/unmount — the element is always in the DOM when `hasChildren || showExtra` is true. This means no `animationend` logic needed. It also means `getByTestId` / `getByText` (which ignore `aria-hidden`) match every *closed* copy too — with several collapsible rows on screen, scope those queries to the open row's container (`within(region)`), or a story's play function throws "Found multiple elements" (`ThreadedQueueThreadSelected` in `comms-queue-view.stories.tsx`).
 
 ### Testing with RTL and Playwright
 
