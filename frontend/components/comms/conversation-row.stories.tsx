@@ -6,8 +6,8 @@ import { groupConversations } from '@/lib/comms';
 import { makeCommAccount, makeCommMessage } from '@/lib/comms/fixtures';
 import type { CommMessage } from '@/lib/types';
 
+import { ConversationRow } from './conversation-row';
 import { MessageRow } from './message-row';
-import { ShelfConversation } from './shelf-conversation';
 
 /**
  * A shelf conversation collapsed to one row, and opened onto its messages.
@@ -65,7 +65,7 @@ function Harness() {
   const open =
     selectedId === conversation.id || conversation.messages.some((row) => row.id === selectedId);
   return (
-    <ShelfConversation
+    <ConversationRow
       conversation={conversation}
       account={ACCOUNT}
       accountLabel={ACCOUNT.label}
@@ -92,7 +92,7 @@ function Harness() {
           shelved
         />
       ))}
-    </ShelfConversation>
+    </ConversationRow>
   );
 }
 

@@ -967,6 +967,17 @@ interface DigestFacts {
   comms: {
     counts: Record<'asap' | 'today' | 'whenever', number>;
     asks: { tier: string; sender: string; account: string; ask: string; received_at: string }[];
+    queue: {
+      id: string;
+      tier: string;
+      account_id: string;
+      account_kind: string;
+      thread_key: string;
+      received_at: string;
+      sender: string;
+      account: string;
+      ask: string;
+    }[];
   };
   reader_waiting: number;
   plan: { id: string; uploaded_at: string; html: string } | null;
@@ -1103,6 +1114,36 @@ function runDigestFactsCheck(client: Client): Promise<AssertionResult> {
         const [newest, older] = facts.comms.asks;
         if (newest?.sender !== 'Chad' || newest.account !== 'Gmail' || older?.sender !== 'Dana') {
           throw new Error(`sender/account: ${JSON.stringify(facts.comms.asks.slice(0, 2))}`);
+        }
+
+        // The raw queue the Worker threads: every queued row and nothing else, newest first, with
+        // what grouping needs (account, kind, thread key, time) and what a line shows.
+        if (before.comms.queue.length > 0) {
+          throw new Error(`queue not empty after clearing: ${String(before.comms.queue.length)}`);
+        }
+        const queue = facts.comms.queue.map((row) => `${row.tier}:${row.ask}`);
+        const wantQueue = [
+          'whenever:whenever',
+          'today:today 15',
+          'today:today 14',
+          'today:today 13',
+          'today:today 12',
+          'asap:asap new',
+          'asap:asap old',
+        ];
+        if (JSON.stringify(queue) !== JSON.stringify(wantQueue)) {
+          throw new Error(`queue: ${JSON.stringify(queue)}`);
+        }
+        const chad = facts.comms.queue.find((row) => row.ask === 'asap new');
+        if (
+          chad?.sender !== 'Chad' ||
+          chad.account !== 'Gmail' ||
+          chad.account_kind !== 'imessage' ||
+          typeof chad.account_id !== 'string' ||
+          typeof chad.thread_key !== 'string' ||
+          typeof chad.received_at !== 'string'
+        ) {
+          throw new Error(`queue row: ${JSON.stringify(chad)}`);
         }
 
         if (facts.reader_waiting - before.reader_waiting !== 2) {

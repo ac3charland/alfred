@@ -4,10 +4,9 @@ import * as React from 'react';
 
 import { AnimatedHeightCollapse } from '@/components/atoms/animated-height-collapse';
 import { ClickableCard } from '@/components/atoms/clickable-card';
+import type { QueuedTier } from '@/lib/comms';
 import { askLine } from '@/lib/comms/ask';
 import { messageDeepLink } from '@/lib/comms/deep-link';
-import { rowHotkeyAction } from '@/lib/comms/hotkeys';
-import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
 import { useCommsActions } from '@/lib/stores/comms-store';
 import type {
   CommAccount,
@@ -16,23 +15,20 @@ import type {
   CommTier,
   CommVerdict,
 } from '@/lib/types';
-import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion';
-import { cn } from '@/lib/utils';
 
-import { formatMessageTime, senderLabel } from './comms-format';
+import { TIER_LABEL, formatMessageTime, senderLabel } from './comms-format';
 import { MessageDetail } from './message-detail';
 import {
   rowAskClass,
   rowAskSelectedClass,
-  rowCollapseClass,
-  rowCollapseInnerClass,
-  rowFadeClass,
   rowMetaClass,
   rowSenderClass,
   rowShellClass,
 } from './message-row.styles';
+import { RowCollapse, useRowExit } from './row-exit';
 import { RowMarkers } from './row-markers';
 import type { RowVerbHandlers } from './row-verbs';
+import { useVerbHotkeys } from './use-verb-hotkeys';
 
 /**
  * One row of the queue: who, what they want, and — once selected — the message and the verbs.
@@ -63,6 +59,12 @@ export interface MessageRowProperties {
   onAddSender: (message: CommMessage) => void;
   /** A shelf row is muted and offers only the verbs that still mean something there. */
   shelved?: boolean;
+  /**
+   * The tier of the queue thread this row is drawn inside, if any. A message in a different tier
+   * from its thread says so in its meta line ("· Today"), since the header claims only the
+   * thread's loudest tier.
+   */
+  threadTier?: QueuedTier | undefined;
 }
 
 export function MessageRow({
@@ -76,33 +78,12 @@ export function MessageRow({
   onSelect,
   onAddSender,
   shelved = false,
+  threadTier,
 }: MessageRowProperties) {
   const actions = useCommsActions();
-  const prefersReducedMotion = usePrefersReducedMotion();
   const [tierMenuOpen, setTierMenuOpen] = React.useState(false);
   const linkRef = React.useRef<HTMLAnchorElement>(null);
-
-  // The mutation the exit is playing for. Held in a ref so the commit callback stays stable
-  // across renders while still running whichever verb started the exit.
-  const commitRef = React.useRef<(() => Promise<unknown>) | null>(null);
-  const commit = React.useCallback(async () => {
-    await commitRef.current?.();
-  }, []);
-  const exit = useAnimatedRowExit(commit, prefersReducedMotion);
-  const { begin } = exit;
-
-  const runExit = React.useCallback(
-    (mutation: () => Promise<unknown>) => {
-      // A second verb pressed inside the first one's 300ms exit window must be dropped, not
-      // silently retarget the pending commit — `begin()` is a no-op once already exiting, so
-      // without this guard `commitRef` would be overwritten while the original animation kept
-      // playing and the first mutation would never run.
-      if (exit.isExiting) return;
-      commitRef.current = mutation;
-      begin();
-    },
-    [begin, exit.isExiting],
-  );
+  const { exit, runExit } = useRowExit();
 
   const link = messageDeepLink(message, account);
   const messageId = message.id;
@@ -140,99 +121,64 @@ export function MessageRow({
     [actions, message, messageId, onAddSender, people, runExit],
   );
 
-  // The verb hotkeys, live only while this row is the selected one — so exactly one listener is
-  // attached at a time however long the queue is. Navigation and Escape are the view's, since
-  // they have to work when nothing is selected at all.
-  React.useEffect(() => {
-    if (!selected) return;
+  const openTierMenu = React.useCallback(() => {
+    setTierMenuOpen(true);
+  }, []);
+  useVerbHotkeys(selected, shelved, {
+    linkRef,
+    makeInboxItem: handlers.makeInboxItem,
+    notReplying: handlers.notReplying,
+    openTierMenu,
+  });
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = rowHotkeyAction(event);
-      if (action === undefined) return;
-      switch (action) {
-        case 'open': {
-          event.preventDefault();
-          linkRef.current?.click();
-          break;
-        }
-        case 'inbox': {
-          if (shelved) break;
-          event.preventDefault();
-          handlers.makeInboxItem();
-          break;
-        }
-        case 'not_replying': {
-          if (shelved) break;
-          event.preventDefault();
-          handlers.notReplying();
-          break;
-        }
-        case 'tier': {
-          event.preventDefault();
-          setTierMenuOpen(true);
-          break;
-        }
-        default: {
-          // `next` / `previous` / `deselect` belong to the view.
-          break;
-        }
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [selected, shelved, handlers]);
+  // Only a message whose tier differs from its thread's names its own: the header already says
+  // the thread's.
+  const ownTier =
+    threadTier !== undefined && message.tier !== null && message.tier !== threadTier
+      ? ` · ${TIER_LABEL[message.tier]}`
+      : '';
 
   return (
-    <div
-      data-testid="comms-row-collapse"
-      className={cn(rowCollapseClass, exit.isExiting ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]')}
-      onTransitionEnd={exit.onCollapseEnd}
-    >
-      <div className={cn('overflow-hidden', rowCollapseInnerClass)}>
-        <div className={cn(rowFadeClass, exit.isExiting && 'opacity-0')}>
-          <div className={rowShellClass(selected, shelved)} data-testid="comms-row">
-            <ClickableCard
-              aria-expanded={selected}
-              onClick={() => {
-                // A click toggles: the same gesture opens the row and closes it again. Focus
-                // deliberately does NOT select — a click focuses before it clicks, so selecting
-                // on focus would make every first click select and then immediately deselect.
-                onSelect(selected ? null : messageId);
-              }}
-            >
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className={rowSenderClass}>{senderLabel(message, people)}</span>
-                <span className={rowMetaClass}>
-                  · {accountLabel} · {formatMessageTime(message.received_at, now)}
-                </span>
-              </div>
-              <p className={selected ? rowAskSelectedClass : rowAskClass}>{askLine(message)}</p>
-              <div className="mt-1.5">
-                <RowMarkers message={message} people={people} now={now} shelved={shelved} />
-              </div>
-            </ClickableCard>
-
-            <AnimatedHeightCollapse open={selected} testId="comms-row-detail">
-              <MessageDetail
-                message={message}
-                accountLabel={accountLabel}
-                verdict={verdict}
-                now={now}
-                link={link}
-                linkRef={linkRef}
-                currentTier={message.tier}
-                handlers={handlers}
-                tierMenuOpen={tierMenuOpen}
-                onTierMenuOpenChange={setTierMenuOpen}
-                shelved={shelved}
-              />
-            </AnimatedHeightCollapse>
+    <RowCollapse exit={exit}>
+      <div className={rowShellClass(selected, shelved)} data-testid="comms-row">
+        <ClickableCard
+          aria-expanded={selected}
+          onClick={() => {
+            // A click toggles: the same gesture opens the row and closes it again. Focus
+            // deliberately does NOT select — a click focuses before it clicks, so selecting
+            // on focus would make every first click select and then immediately deselect.
+            onSelect(selected ? null : messageId);
+          }}
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className={rowSenderClass}>{senderLabel(message, people)}</span>
+            <span className={rowMetaClass}>
+              · {accountLabel} · {formatMessageTime(message.received_at, now)}
+              {ownTier}
+            </span>
           </div>
-        </div>
+          <p className={selected ? rowAskSelectedClass : rowAskClass}>{askLine(message)}</p>
+          <div className="mt-1.5">
+            <RowMarkers message={message} people={people} now={now} shelved={shelved} />
+          </div>
+        </ClickableCard>
+
+        <AnimatedHeightCollapse open={selected} testId="comms-row-detail">
+          <MessageDetail
+            message={message}
+            accountLabel={accountLabel}
+            verdict={verdict}
+            now={now}
+            link={link}
+            linkRef={linkRef}
+            currentTier={message.tier}
+            handlers={handlers}
+            tierMenuOpen={tierMenuOpen}
+            onTierMenuOpenChange={setTierMenuOpen}
+            shelved={shelved}
+          />
+        </AnimatedHeightCollapse>
       </div>
-    </div>
+    </RowCollapse>
   );
 }

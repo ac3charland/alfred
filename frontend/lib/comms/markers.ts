@@ -127,28 +127,59 @@ const KIND_ORDER: RowMarkerKind[] = [
   'filtered',
 ];
 
+/** One rolled-up chip: a marker kind and how many of the messages carry it. */
+export interface RolledUpMarker {
+  kind: RowMarkerKind;
+  count: number;
+  /** On a kept expiry chip only: the soonest-expiring message's days left. */
+  daysUntilDeletion?: number;
+}
+
+/** How a rollup reads its messages — the shelf's rules unless the queue says otherwise. */
+export interface RollUpOptions {
+  /** Whether the messages are shelved, which decides whether refused/filtered can appear. */
+  shelved?: boolean;
+  /**
+   * Keep ONE expiry chip, for the soonest-expiring message. The queue wants it: a thread there
+   * is an obligation, and the message about to be swept is the one the owner still owes.
+   */
+  keepSoonestExpiry?: boolean;
+}
+
 /**
- * The markers a collapsed shelf conversation carries: every marker any of its messages does,
- * counted, so collapsing a refused or unreadable message never hides that it is there.
+ * The markers a collapsed conversation carries: every marker any of its messages does, counted,
+ * so collapsing a refused or unreadable message never hides that it is there.
  *
- * Expiry does not roll up — in any conversation old enough, its oldest message always carries
- * one, so it would sit on most old conversations and say nothing; it stays on the message rows,
- * where it says which one is about to go. Priority is counted once: it describes the sender.
+ * On the shelf, expiry does not roll up — in any conversation old enough, its oldest message
+ * always carries one, so it would sit on most old conversations and say nothing; it stays on the
+ * message rows, where it says which one is about to go. A queue thread keeps it as one chip, for
+ * its soonest-expiring message. Priority is counted once: it describes the sender.
  */
 export function rollUpMarkers(
   messages: CommMessage[],
   people: CommPersonWithHandles[],
   now: Date,
-): { kind: RowMarkerKind; count: number }[] {
+  { shelved = true, keepSoonestExpiry = false }: RollUpOptions = {},
+): RolledUpMarker[] {
   const counts = new Map<RowMarkerKind, number>();
+  let soonest: number | undefined;
   for (const message of messages) {
-    for (const kind of rowMarkerKinds(message, people, now, true)) {
+    for (const kind of rowMarkerKinds(message, people, now, shelved)) {
       counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      if (kind === 'expiry') {
+        const { daysUntilDeletion } = expiresSoon(message, now);
+        soonest = soonest === undefined ? daysUntilDeletion : Math.min(soonest, daysUntilDeletion);
+      }
     }
   }
-  return KIND_ORDER.flatMap((kind) => {
+  return KIND_ORDER.flatMap((kind): RolledUpMarker[] => {
     const count = counts.get(kind);
-    if (count === undefined || kind === 'expiry') return [];
+    if (count === undefined) return [];
+    if (kind === 'expiry') {
+      return keepSoonestExpiry && soonest !== undefined
+        ? [{ kind, count: 1, daysUntilDeletion: soonest }]
+        : [];
+    }
     return [{ kind, count: kind === 'priority' ? 1 : count }];
   });
 }

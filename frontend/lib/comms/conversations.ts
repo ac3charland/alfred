@@ -2,18 +2,19 @@ import { stableSorted } from '@/lib/sort';
 import type { CommAccount, CommMessage } from '@/lib/types';
 
 /**
- * How the FYI shelf collapses into conversations — the unit it is read in, so a busy chat or a
- * long email thread is one row rather than one row per message.
+ * How a list of messages collapses into conversations — the unit both halves of the module are
+ * read in, so a busy chat or a long email thread is one row rather than one row per message. The
+ * FYI shelf groups its rows with it, and the response queue its queued rows (`groupThreadsByTier`).
  *
- * A conversation is the shelved messages that share an account and a `thread_key`. Email is
- * never split further: a thread is already a bounded unit. An iMessage chat's key never changes,
- * though, so grouping on it alone would merge two months of texting one person into one row —
- * a chat is also split wherever two consecutive SHELVED messages are more than
- * {@link CONVERSATION_GAP_MS} apart.
+ * A conversation is the given messages that share an account and a `thread_key`. Email is never
+ * split further: a thread is already a bounded unit. An iMessage chat's key never changes, though,
+ * so grouping on it alone would merge two months of texting one person into one row — a chat is
+ * also split wherever two consecutive GIVEN messages are more than {@link CONVERSATION_GAP_MS}
+ * apart.
  *
- * The gap is measured between shelved messages only, never queued or outbound ones, so the rule
- * is a pure function of the rows the shelf holds: the server's page completion and the view
- * group with this one function and can never disagree.
+ * The gap is measured between the messages passed in only — shelved ones for the shelf, queued
+ * ones for the queue — so the rule is a pure function of the rows that side holds: the server's
+ * page completion and the view group with this one function and can never disagree.
  */
 
 /**
@@ -43,7 +44,7 @@ function byArrival(a: CommMessage, b: CommMessage): number {
   return a.id < b.id ? -1 : 1;
 }
 
-/** Group shelf rows into conversations, newest conversation first. */
+/** Group messages into conversations, newest conversation first. */
 export function groupConversations(
   shelf: CommMessage[],
   accounts: Pick<CommAccount, 'id' | 'kind'>[],

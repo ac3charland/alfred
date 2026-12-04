@@ -2026,6 +2026,7 @@ export type Database = {
       comm_canonicalise_handles: { Args: never; Returns: number }
       comm_create_inbox_item: {
         Args: {
+          p_also_clear?: string[]
           p_message: string
           p_notes: string
           p_source_url?: string

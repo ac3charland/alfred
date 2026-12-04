@@ -4,7 +4,8 @@ import * as React from 'react';
 
 import { AnimatedHeightCollapse } from '@/components/atoms/animated-height-collapse';
 import { ClickableCard } from '@/components/atoms/clickable-card';
-import type { ShelfConversation as Conversation } from '@/lib/comms';
+import type { ShelfConversation as Conversation, RollUpOptions } from '@/lib/comms';
+import type { AnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
 import type { CommAccount, CommPersonWithHandles } from '@/lib/types';
 
 import { conversationLine, conversationWho, formatMessageTime } from './comms-format';
@@ -15,12 +16,13 @@ import {
   rowSenderClass,
   rowShellClass,
 } from './message-row.styles';
+import { RowCollapse } from './row-exit';
 import { RolledUpMarkers } from './row-markers';
 
 /**
- * A shelf conversation of two or more messages, collapsed to one row: who it is with, the newest
- * message's line, and how many messages it holds — a sentence in the meta line rather than a
- * badge, since the shelf is unbadged so that nothing on it reads as debt.
+ * A conversation of two or more messages collapsed to one row — an FYI shelf conversation, or a
+ * thread in the response queue: who it is with, one line, and how many messages it holds as a
+ * sentence in the meta line rather than a badge.
  *
  * Collapsing must never hide a warning, so the header carries every chip its messages do,
  * rolled up and counted.
@@ -28,11 +30,14 @@ import { RolledUpMarkers } from './row-markers';
  * It holds no open state of its own. A conversation is open exactly while it, or one of its
  * messages, is the view's selected row — the same gesture that opens a message row's detail — so
  * only one is ever open and `j`/`k` need no second notion of "open". Its messages arrive as
- * `children`, so the view keeps owning how a row renders. A header has no verbs: those belong to
- * messages, and the view attaches none to it.
+ * `children`, so the view keeps owning how a row renders.
+ *
+ * A shelf header has no verbs; a queue thread's are passed in as `detail`, drawn between the
+ * header and its messages while the header itself is selected, and a thread verb plays `exit` so
+ * the whole thread collapses the way a row does.
  */
 
-interface ShelfConversationProperties {
+interface ConversationRowProperties {
   conversation: Conversation;
   /** The account it arrived on; `undefined` only if the account row has gone missing. */
   account: CommAccount | undefined;
@@ -45,11 +50,21 @@ interface ShelfConversationProperties {
   open: boolean;
   /** Select the header, or clear the selection entirely. */
   onSelect: (id: string | null) => void;
+  /** An FYI shelf conversation: the dim shell. A queue thread is an obligation and is not dimmed. */
+  shelved?: boolean;
+  /** The collapsed line; the shelf's (the newest message, attributed) unless given. */
+  line?: string | undefined;
+  /** How the chips roll up; the shelf's rules unless given. */
+  markerOptions?: RollUpOptions | undefined;
+  /** Drawn under the header while it is selected — a queue thread's verbs. */
+  detail?: React.ReactNode;
+  /** The exit a thread verb plays; a shelf conversation never leaves. */
+  exit?: AnimatedRowExit | undefined;
   /** The conversation's message rows, newest first. */
   children: React.ReactNode;
 }
 
-export function ShelfConversation({
+export function ConversationRow({
   conversation,
   account,
   accountLabel,
@@ -58,14 +73,19 @@ export function ShelfConversation({
   selected,
   open,
   onSelect,
+  shelved = true,
+  line,
+  markerOptions,
+  detail,
+  exit,
   children,
-}: ShelfConversationProperties) {
+}: ConversationRowProperties) {
   const listId = React.useId();
   const { messages, newest } = conversation;
 
-  return (
+  const body = (
     <div data-testid="comms-conversation">
-      <div className={rowShellClass(selected, true)}>
+      <div className={rowShellClass(selected, shelved)}>
         <ClickableCard
           aria-expanded={open}
           aria-controls={listId}
@@ -83,11 +103,21 @@ export function ShelfConversation({
               {String(messages.length)} messages
             </span>
           </div>
-          <p className={rowAskClass}>{conversationLine(messages, people)}</p>
+          <p className={rowAskClass}>{line ?? conversationLine(messages, people)}</p>
           <div className="mt-1.5">
-            <RolledUpMarkers messages={messages} people={people} now={now} />
+            <RolledUpMarkers
+              messages={messages}
+              people={people}
+              now={now}
+              options={markerOptions}
+            />
           </div>
         </ClickableCard>
+        {detail !== undefined && (
+          <AnimatedHeightCollapse open={selected} testId="comms-thread-detail">
+            {detail}
+          </AnimatedHeightCollapse>
+        )}
       </div>
 
       <AnimatedHeightCollapse open={open} testId="comms-conversation-messages">
@@ -97,4 +127,6 @@ export function ShelfConversation({
       </AnimatedHeightCollapse>
     </div>
   );
+
+  return exit === undefined ? body : <RowCollapse exit={exit}>{body}</RowCollapse>;
 }

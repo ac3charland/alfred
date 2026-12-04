@@ -14,6 +14,7 @@ import {
   formatElapsed,
   formatMessageTime,
   senderLabel,
+  threadLine,
 } from './comms-format';
 
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a1';
@@ -173,6 +174,32 @@ describe('conversationWho', () => {
     const messages = [from('mom@example.com', 'Mom', cc), from('mom@example.com', 'Mom', cc)];
 
     expect(conversationWho(messages, 'gmail', [])).toBe('Mom');
+  });
+});
+
+describe('threadLine', () => {
+  it("is the lead's ask, not the newest message's, when one person sent everything", () => {
+    const thanks = makeCommMessage(ACCOUNT, { sender_name: 'Dana', ask: 'Says thanks' });
+    const lead = makeCommMessage(ACCOUNT, { sender_name: 'Dana', ask: 'Approve the Q3 invoice' });
+
+    expect(threadLine({ messages: [thanks, lead], lead }, [])).toBe('Approve the Q3 invoice');
+  });
+
+  it("prefixes the lead's sender when the thread has several", () => {
+    const marco = makeCommMessage(ACCOUNT, {
+      sender_handle: 'marco',
+      sender_name: 'Marco Ruiz',
+      ask: 'Wants the PO number confirmed too.',
+    });
+    const lead = makeCommMessage(ACCOUNT, {
+      sender_handle: 'dana',
+      sender_name: 'Dana Whitfield',
+      ask: 'Needs the Q3 invoice approved.',
+    });
+
+    expect(threadLine({ messages: [marco, lead], lead }, [])).toBe(
+      'Dana Whitfield: Needs the Q3 invoice approved.',
+    );
   });
 });
 
