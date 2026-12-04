@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/atoms/empty-state';
 import {
   type ShelfConversation as Conversation,
   QUEUED_TIERS,
+  type QueuedTier,
   groupConversations,
 } from '@/lib/comms';
 import { rowHotkeyAction } from '@/lib/comms/hotkeys';
@@ -29,9 +30,10 @@ import type { CommMessage } from '@/lib/types';
 import { AddSenderDialog } from './add-sender-dialog';
 import { accountLabel } from './comms-format';
 import { CommsHeader } from './comms-header';
+import { ConversationRow } from './conversation-row';
 import { FyiShelf } from './fyi-shelf';
 import { MessageRow } from './message-row';
-import { ShelfConversation } from './shelf-conversation';
+import { QueueThreadRow } from './queue-thread-row';
 import { TierSection } from './tier-section';
 
 /**
@@ -48,9 +50,11 @@ import { TierSection } from './tier-section';
  * rubric rather than to read — so the store holds it a page at a time and knows its size as a
  * count; "Show more" asks the store for the next page. Nothing here fetches directly.
  *
- * The shelf is drawn as conversations — an email thread, or an iMessage chat's burst — so a busy
- * chat is one row rather than one per text. A conversation is open while it or one of its
- * messages is the selected row, so the one selection still drives everything that opens.
+ * Both halves are drawn as conversations — an email thread, or an iMessage chat's burst — so a
+ * busy chat is one row rather than one per text. In the queue the thread is the unit of
+ * prioritisation: it sits in its loudest message's tier, its verbs act on all of it, and every
+ * count counts threads. A conversation is open while it or one of its messages is the selected
+ * row, so the one selection still drives everything that opens.
  */
 
 /** Shown when the queue is empty AND the shelf is too — a genuinely empty module. */
@@ -63,6 +67,16 @@ function isOpen(conversation: Conversation, selectedId: string | null): boolean 
     selectedId === conversation.id ||
     conversation.messages.some((message) => message.id === selectedId)
   );
+}
+
+/**
+ * The ids `j`/`k` walk for one conversation: a lone message is just itself; a larger one is its
+ * header, then — while open — its messages.
+ */
+function walkIds(conversation: Conversation, selectedId: string | null): string[] {
+  const ids = conversation.messages.map((message) => message.id);
+  if (ids.length === 1) return ids;
+  return isOpen(conversation, selectedId) ? [conversation.id, ...ids] : [conversation.id];
 }
 
 interface CommsQueueViewProperties {
@@ -105,13 +119,11 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
   // conversation's header, and an open one's messages after it. Built from the same lists the
   // sections render, so navigation can never disagree with the page.
   const orderedIds = React.useMemo(() => {
-    const queued = QUEUED_TIERS.flatMap((tier) => byTier[tier].map((message) => message.id));
+    const queued = QUEUED_TIERS.flatMap((tier) =>
+      byTier[tier].flatMap((thread) => walkIds(thread, selectedId)),
+    );
     if (!shelfOpen) return queued;
-    const shelfIds = conversations.flatMap((conversation) => {
-      const ids = conversation.messages.map((message) => message.id);
-      if (ids.length === 1) return ids;
-      return isOpen(conversation, selectedId) ? [conversation.id, ...ids] : [conversation.id];
-    });
+    const shelfIds = conversations.flatMap((conversation) => walkIds(conversation, selectedId));
     return [...queued, ...shelfIds];
   }, [byTier, conversations, shelfOpen, selectedId]);
 
@@ -152,6 +164,7 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
     message: CommMessage,
     shelved: boolean,
     onSelect: (id: string | null) => void = setSelectedId,
+    threadTier?: QueuedTier,
   ) => {
     const { account, label } = accountLabel(accounts, message.account_id);
     return (
@@ -167,6 +180,7 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
         onSelect={onSelect}
         onAddSender={setAddingSenderFor}
         shelved={shelved}
+        threadTier={threadTier}
       />
     );
   };
@@ -203,7 +217,36 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
                 // module is built to be able to show.
                 emptyLabel={tier === 'today' ? 'Nothing to answer today.' : undefined}
               >
-                {byTier[tier].map((message) => renderRow(message, false))}
+                {byTier[tier].map((thread) => {
+                  const [only] = thread.messages;
+                  if (only !== undefined && thread.messages.length === 1)
+                    return renderRow(only, false);
+                  const { account, label } = accountLabel(accounts, thread.newest.account_id);
+                  return (
+                    <QueueThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      account={account}
+                      accountLabel={label}
+                      people={people}
+                      now={now}
+                      selected={selectedId === thread.id}
+                      open={isOpen(thread, selectedId)}
+                      onSelect={setSelectedId}
+                    >
+                      {thread.messages.map((message) =>
+                        renderRow(
+                          message,
+                          false,
+                          (id) => {
+                            setSelectedId(id ?? thread.id);
+                          },
+                          thread.tier,
+                        ),
+                      )}
+                    </QueueThreadRow>
+                  );
+                })}
               </TierSection>
             ))}
 
@@ -218,7 +261,7 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
                   return renderRow(only, true);
                 const { account, label } = accountLabel(accounts, conversation.newest.account_id);
                 return (
-                  <ShelfConversation
+                  <ConversationRow
                     key={conversation.id}
                     conversation={conversation}
                     account={account}
@@ -236,7 +279,7 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
                         setSelectedId(id ?? conversation.id);
                       }),
                     )}
-                  </ShelfConversation>
+                  </ConversationRow>
                 );
               })}
               {shelfTotal > shelf.length && (

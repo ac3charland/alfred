@@ -64,7 +64,9 @@ function renderRow({
   shelved = false,
   onSelect = jest.fn(),
   account = GMAIL,
+  threadTier,
 }: {
+  threadTier?: 'asap' | 'today' | 'whenever';
   message?: CommMessage;
   people?: CommPersonWithHandles[];
   verdict?: CommVerdict;
@@ -85,6 +87,7 @@ function renderRow({
       onSelect={onSelect}
       onAddSender={jest.fn()}
       shelved={shelved}
+      threadTier={threadTier}
     />,
     { comms: { accounts: [GMAIL], messages: [message] } },
   );
@@ -118,6 +121,15 @@ describe('MessageRow — what a collapsed row says', () => {
     expect(screen.getByText('Dana Whitfield')).toBeInTheDocument();
     // The exact string, because the expanded detail carries the same account and time
     // prefixed by the sender's handle.
+    expect(screen.getByText('· RealPlay · 09:14')).toBeInTheDocument();
+  });
+
+  it('names its own tier inside a thread of another tier, and only then', () => {
+    const { unmount } = renderRow({ message: makeRow({ tier: 'today' }), threadTier: 'asap' });
+    expect(screen.getByText('· RealPlay · 09:14 · Today')).toBeInTheDocument();
+    unmount();
+
+    renderRow({ message: makeRow({ tier: 'today' }), threadTier: 'today' });
     expect(screen.getByText('· RealPlay · 09:14')).toBeInTheDocument();
   });
 

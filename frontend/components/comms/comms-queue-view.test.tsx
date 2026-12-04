@@ -925,3 +925,250 @@ describe('CommsQueueView — conversations on the shelf', () => {
     expect(remaining.closest('[data-testid="comms-row"]')).not.toBeNull();
   });
 });
+
+/**
+ * Dana's invoice thread: three queued messages on one key — the ASAP ask oldest, then two Today
+ * follow-ups from two senders — plus one unrelated Today row.
+ */
+function invoiceDay(): CommMessage[] {
+  const [newest, middle, ask] = [
+    row({
+      tier: 'today',
+      thread_key: 'invoice',
+      sender_handle: 'dana@realplay.example',
+      sender_name: 'Dana Whitfield',
+      ask: 'Sent the revised invoice — see attached.',
+      rfc822_message_id: '<revised@realplay.example>',
+    }),
+    row({
+      tier: 'today',
+      thread_key: 'invoice',
+      sender_handle: 'marco@realplay.example',
+      sender_name: 'Marco Ruiz',
+      ask: 'Wants the PO number confirmed too.',
+    }),
+    row({
+      tier: 'asap',
+      thread_key: 'invoice',
+      sender_handle: 'dana@realplay.example',
+      sender_name: 'Dana Whitfield',
+      ask: 'Needs the Q3 invoice approved before the 5pm billing run.',
+      rfc822_message_id: '<invoice-ask@realplay.example>',
+    }),
+  ] as [CommMessage, CommMessage, CommMessage];
+  return [newest, middle, ask, row({ tier: 'today', ask: 'Waiting on your availability.' })];
+}
+
+/** The collapse wrapping a conversation header — where a thread verb's exit ends. */
+function finishExit(element: HTMLElement) {
+  const collapse = element.closest<HTMLElement>('[data-testid="comms-row-collapse"]');
+  if (collapse === null) throw new Error('no collapse around that element');
+  const collapsed = new Event('transitionend', { bubbles: true });
+  Object.defineProperty(collapsed, 'propertyName', { value: 'grid-template-rows' });
+  fireEvent(collapse, collapsed);
+}
+
+describe('CommsQueueView — threads in the queue', () => {
+  it('draws a thread as one row in the tier of its loudest message, with that message as its line', () => {
+    renderView(invoiceDay());
+
+    const asap = screen.getByRole('region', { name: 'ASAP' });
+    const thread = header(/3 messages/);
+    expect(asap).toContainElement(thread);
+    expect(thread).toHaveTextContent('Dana Whitfield, Marco Ruiz');
+    expect(thread).toHaveTextContent(
+      'Dana Whitfield: Needs the Q3 invoice approved before the 5pm billing run.',
+    );
+  });
+
+  it('counts threads, not messages, in the tier pills', () => {
+    renderView(invoiceDay());
+
+    expect(screen.getByLabelText('1 in ASAP')).toBeInTheDocument();
+    expect(screen.getByLabelText('1 in Today')).toBeInTheDocument();
+  });
+
+  it('draws a one-message thread exactly as a row', () => {
+    renderView([row({ tier: 'today', ask: 'Waiting on your availability.' })]);
+
+    expect(screen.queryByTestId('comms-conversation')).not.toBeInTheDocument();
+    expect(
+      screen.getByText('Waiting on your availability.').closest('[data-testid="comms-row"]'),
+    ).not.toBeNull();
+  });
+
+  it("names a message's own tier inside the thread only where it differs from the thread's", async () => {
+    const user = userEvent.setup();
+    renderView(invoiceDay());
+
+    const thread = header(/3 messages/);
+    await user.click(thread);
+    const list = within(messageList(thread));
+
+    const metaOf = (ask: string) =>
+      list.getByText(ask, { selector: 'p' }).closest('[data-testid="comms-row"]');
+    expect(metaOf('Wants the PO number confirmed too.')).toHaveTextContent('· Today');
+    expect(
+      metaOf('Needs the Q3 invoice approved before the 5pm billing run.'),
+    ).not.toHaveTextContent('· ASAP');
+  });
+
+  it('gives a selected header the four thread verbs, and nothing per-message', async () => {
+    const user = userEvent.setup();
+    renderView(invoiceDay());
+
+    await user.click(header(/3 messages/));
+    const verbs = within(screen.getByTestId('comms-thread-verbs'));
+
+    // Opens the LEAD — the message that put the thread in its tier — not the newest one.
+    expect(verbs.getByRole('link', { name: /Open in Mail/ })).toHaveAttribute(
+      'href',
+      'message://%3Cinvoice-ask@realplay.example%3E',
+    );
+    expect(verbs.getByRole('button', { name: 'Make an Inbox item' })).toBeInTheDocument();
+    expect(verbs.getByRole('button', { name: 'Not replying' })).toBeInTheDocument();
+    expect(verbs.getByRole('button', { name: /Change tier/ })).toBeInTheDocument();
+    expect(verbs.queryByRole('button', { name: /Re-run classifier/ })).not.toBeInTheDocument();
+    expect(verbs.queryByRole('button', { name: /Add sender/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a child's own verbs on the child, acting on it alone, and none on the header", async () => {
+    const user = userEvent.setup();
+    const day = invoiceDay();
+    jest.mocked(api).clearCommMessage.mockReturnValue(new Promise(() => {}));
+    renderView(day);
+
+    const thread = header(/3 messages/);
+    await user.click(thread);
+    await user.click(
+      within(messageList(thread)).getByText('Wants the PO number confirmed too.', {
+        selector: 'p',
+      }),
+    );
+
+    // The header's verbs have left the accessibility tree; the child's own are the only ones.
+    expect(screen.getAllByRole('button', { name: 'Not replying' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Re-run classifier/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Not replying' }));
+    fireEvent(
+      selectedRowCollapse(),
+      Object.defineProperty(new Event('transitionend', { bubbles: true }), 'propertyName', {
+        value: 'grid-template-rows',
+      }),
+    );
+
+    expect(jest.mocked(api).clearCommMessage).toHaveBeenCalledWith(day[1]?.id, 'not_replying');
+    expect(jest.mocked(api).clearCommThread).not.toHaveBeenCalled();
+  });
+
+  it('walks onto the thread header with j, then through its messages, then on', () => {
+    renderView(invoiceDay());
+
+    fireEvent.keyDown(document, { key: 'j' });
+    expect(header(/3 messages/)).toHaveAttribute('aria-expanded', 'true');
+    for (const ask of [
+      'Sent the revised invoice — see attached.',
+      'Wants the PO number confirmed too.',
+      'Needs the Q3 invoice approved before the 5pm billing run.',
+      'Waiting on your availability.',
+    ]) {
+      fireEvent.keyDown(document, { key: 'j' });
+      expect(selectedRow()).toHaveTextContent(ask);
+    }
+  });
+
+  it('clears every drawn message with x on a selected header, collapsing the thread as one', async () => {
+    const day = invoiceDay();
+    jest.mocked(api).clearCommThread.mockResolvedValue({
+      messages: day.slice(0, 3).map((message) => ({
+        ...message,
+        cleared_at: NOW.toISOString(),
+        cleared_by: 'not_replying',
+      })),
+    });
+    renderView(day);
+
+    fireEvent.keyDown(document, { key: 'j' });
+    fireEvent.keyDown(document, { key: 'x' });
+    finishExit(header(/3 messages/));
+
+    expect(jest.mocked(api).clearCommThread).toHaveBeenCalledWith(
+      day.slice(0, 3).map((message) => message.id),
+      day[2]?.id,
+    );
+    expect(await screen.findByLabelText('0 in ASAP')).toBeInTheDocument();
+    expect(screen.getByLabelText('1 in Today')).toBeInTheDocument();
+  });
+
+  it('makes one Inbox item for the thread with i on a selected header', () => {
+    const day = invoiceDay();
+    jest.mocked(api).makeInboxItemFromThread.mockReturnValue(new Promise(() => {}));
+    renderView(day);
+
+    fireEvent.keyDown(document, { key: 'j' });
+    fireEvent.keyDown(document, { key: 'i' });
+    finishExit(header(/3 messages/));
+
+    expect(jest.mocked(api).makeInboxItemFromThread).toHaveBeenCalledWith(
+      day.slice(0, 3).map((message) => message.id),
+      day[2]?.id,
+    );
+  });
+
+  it("opens the thread's tier menu with t, the thread's tier checked, and re-tiers the whole thread", async () => {
+    const user = userEvent.setup();
+    const day = invoiceDay();
+    jest.mocked(api).changeCommThreadTier.mockReturnValue(new Promise(() => {}));
+    renderView(day);
+
+    fireEvent.keyDown(document, { key: 'j' });
+    fireEvent.keyDown(document, { key: 't' });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'ASAP' })).toHaveAttribute(
+      'data-current',
+      'true',
+    );
+    await user.click(within(menu).getByRole('menuitem', { name: 'Today' }));
+    finishExit(header(/3 messages/));
+
+    expect(jest.mocked(api).changeCommThreadTier).toHaveBeenCalledWith(
+      day.slice(0, 3).map((message) => message.id),
+      day[2]?.id,
+      'today',
+    );
+  });
+
+  it("writes nothing when the thread's own tier is re-picked", async () => {
+    const user = userEvent.setup();
+    renderView(invoiceDay());
+
+    fireEvent.keyDown(document, { key: 'j' });
+    fireEvent.keyDown(document, { key: 't' });
+    await user.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'ASAP' }),
+    );
+
+    expect(jest.mocked(api).changeCommThreadTier).not.toHaveBeenCalled();
+    expect(header(/3 messages/)).toBeInTheDocument();
+  });
+
+  it("carries the soonest-expiring message's warning on the header", () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    renderView([
+      row({
+        tier: 'whenever',
+        thread_key: 'notes',
+        received_at: new Date(NOW.getTime() - 55 * dayMs).toISOString(),
+      }),
+      row({
+        tier: 'whenever',
+        thread_key: 'notes',
+        received_at: new Date(NOW.getTime() - 57 * dayMs).toISOString(),
+      }),
+    ]);
+
+    expect(header(/2 messages/).closest('[data-testid="comms-conversation"]')).toHaveTextContent(
+      'Deleted in 3 days',
+    );
+  });
+});

@@ -50,6 +50,12 @@ interface RowVerbsProperties {
   shelved?: boolean;
   /** A re-run has been asked for and not yet answered: the button says so and is inert. */
   reclassifyPending?: boolean;
+  /**
+   * A queue thread's header: only the four verbs that act on the whole thread. Re-running the
+   * classifier and adding the sender are about one message's text or sender, so they stay on the
+   * messages inside.
+   */
+  thread?: boolean;
 }
 
 export function RowVerbs({
@@ -61,6 +67,7 @@ export function RowVerbs({
   onTierMenuOpenChange,
   shelved = false,
   reclassifyPending = false,
+  thread = false,
 }: RowVerbsProperties) {
   return (
     <div className="flex flex-col gap-2">
@@ -100,25 +107,27 @@ export function RowVerbs({
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handlers.reclassify}
-          disabled={reclassifyPending}
-        >
-          {reclassifyPending ? (
-            <Spinner size={12} label="Re-run pending" />
-          ) : (
-            <RefreshCw size={12} aria-hidden="true" />
-          )}
-          {reclassifyPending ? 'Re-run requested' : 'Re-run classifier'}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={handlers.addSender}>
-          <UserPlus size={12} aria-hidden="true" />
-          Add sender to people
-        </Button>
-      </div>
+      {!thread && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handlers.reclassify}
+            disabled={reclassifyPending}
+          >
+            {reclassifyPending ? (
+              <Spinner size={12} label="Re-run pending" />
+            ) : (
+              <RefreshCw size={12} aria-hidden="true" />
+            )}
+            {reclassifyPending ? 'Re-run requested' : 'Re-run classifier'}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handlers.addSender}>
+            <UserPlus size={12} aria-hidden="true" />
+            Add sender to people
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

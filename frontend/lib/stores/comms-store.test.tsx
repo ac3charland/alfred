@@ -458,6 +458,151 @@ describe('makeInboxItem', () => {
   });
 });
 
+describe('thread verbs', () => {
+  const ITEM = { id: 'item-1', title: 'Approve the invoice' } as unknown as Item;
+  const LEAD = makeCommMessage(ACCOUNT, {
+    id: '00000000-0000-4000-8000-0000000000a1',
+    thread_key: 'invoice',
+    tier: 'asap',
+    judged_by: 'model',
+    received_at: '2026-02-01T09:14:00.000Z',
+  });
+  const REPLY = makeCommMessage(ACCOUNT, {
+    id: '00000000-0000-4000-8000-0000000000a2',
+    thread_key: 'invoice',
+    tier: 'today',
+    judged_by: 'model',
+    received_at: '2026-02-01T10:02:00.000Z',
+  });
+  const IDS = [REPLY.id, LEAD.id];
+  const thread = () => makeWrapper([LEAD, REPLY, SHELVED]);
+
+  it('counts a thread once, and draws it in the tier of its loudest message', () => {
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    expect(result.current.count).toBe(1);
+    expect(result.current.byTier.asap.map((row) => row.lead.id)).toEqual([LEAD.id]);
+    expect(result.current.byTier.today).toEqual([]);
+  });
+
+  it('clears every drawn message at once and reconciles each from the rows the server wrote', async () => {
+    const written = [LEAD, REPLY].map((row) => ({
+      ...row,
+      cleared_at: '2026-02-01T11:00:00.000Z',
+      cleared_by: 'not_replying',
+    }));
+    mockApi.clearCommThread.mockResolvedValue({ messages: written });
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    await act(async () => {
+      await result.current.actions.clearThread(IDS, LEAD.id);
+    });
+
+    expect(mockApi.clearCommThread).toHaveBeenCalledWith(IDS, LEAD.id);
+    expect(result.current.count).toBe(0);
+    for (const id of IDS) {
+      expect(result.current.messages.find((m) => m.id === id)?.cleared_at).toBe(
+        '2026-02-01T11:00:00.000Z',
+      );
+    }
+  });
+
+  it('leaves the thread at once, before the server answers', () => {
+    mockApi.clearCommThread.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    act(() => {
+      void result.current.actions.clearThread(IDS, LEAD.id);
+    });
+
+    expect(result.current.count).toBe(0);
+  });
+
+  it('rolls every message back with ONE toast when the thread verb fails', async () => {
+    mockApi.clearCommThread.mockRejectedValue(new Error('boom'));
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    await act(async () => {
+      await expect(result.current.actions.clearThread(IDS, LEAD.id)).rejects.toThrow('boom');
+    });
+
+    expect(result.current.count).toBe(1);
+    for (const id of IDS) {
+      expect(result.current.messages.find((m) => m.id === id)?.cleared_at).toBeNull();
+    }
+    expect(mockShowToast).toHaveBeenCalledTimes(1);
+    expect(mockShowToast).toHaveBeenCalledWith("Couldn't clear that thread");
+  });
+
+  it('moves every drawn message to the chosen tier, owner-judged', () => {
+    mockApi.changeCommThreadTier.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    act(() => {
+      void result.current.actions.changeThreadTier(IDS, LEAD.id, 'whenever');
+    });
+
+    expect(mockApi.changeCommThreadTier).toHaveBeenCalledWith(IDS, LEAD.id, 'whenever');
+    expect(result.current.byTier.asap).toEqual([]);
+    expect(result.current.byTier.whenever.map((row) => row.messages.length)).toEqual([2]);
+    for (const id of IDS) {
+      expect(result.current.messages.find((m) => m.id === id)?.judged_by).toBe('owner');
+    }
+  });
+
+  it('puts each message back in its own tier when a re-tier fails', async () => {
+    mockApi.changeCommThreadTier.mockRejectedValue(new Error('boom'));
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    await act(async () => {
+      await expect(result.current.actions.changeThreadTier(IDS, LEAD.id, 'fyi')).rejects.toThrow(
+        'boom',
+      );
+    });
+
+    expect(result.current.messages.find((m) => m.id === LEAD.id)?.tier).toBe('asap');
+    expect(result.current.messages.find((m) => m.id === REPLY.id)?.tier).toBe('today');
+    expect(mockShowToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes one Inbox item for the thread and says where the obligation went', async () => {
+    const written = [LEAD, REPLY].map((row) => ({
+      ...row,
+      cleared_at: '2026-02-01T11:00:00.000Z',
+      cleared_by: 'inbox_item',
+      inbox_item_id: ITEM.id,
+    }));
+    mockApi.makeInboxItemFromThread.mockResolvedValue({ messages: written, item: ITEM });
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    await act(async () => {
+      await result.current.actions.makeThreadInboxItem(IDS, LEAD.id);
+    });
+
+    expect(mockApi.makeInboxItemFromThread).toHaveBeenCalledTimes(1);
+    expect(result.current.count).toBe(0);
+    for (const id of IDS) {
+      expect(result.current.messages.find((m) => m.id === id)?.inbox_item_id).toBe(ITEM.id);
+    }
+    expect(mockShowToast).toHaveBeenCalledWith('Added to Inbox');
+  });
+
+  it('restores the thread and says nothing about the Inbox when the create fails', async () => {
+    mockApi.makeInboxItemFromThread.mockRejectedValue(new Error('boom'));
+    const { result } = renderHook(() => useStore(), { wrapper: thread() });
+
+    await act(async () => {
+      await expect(result.current.actions.makeThreadInboxItem(IDS, LEAD.id)).rejects.toThrow(
+        'boom',
+      );
+    });
+
+    expect(result.current.count).toBe(1);
+    expect(mockShowToast).toHaveBeenCalledTimes(1);
+    expect(mockShowToast).not.toHaveBeenCalledWith('Added to Inbox');
+  });
+});
+
 describe('requestReclassify', () => {
   it('marks the row as asked-for and resets its attempt count', () => {
     mockApi.requestReclassify.mockReturnValue(new Promise(() => {}));
@@ -1022,7 +1167,7 @@ describe('CommsProvider — polling and recovery', () => {
     await fireOnline();
 
     await waitFor(() => {
-      expect(result.current.byTier.asap.map((message) => message.id)).toEqual([ARRIVED.id]);
+      expect(result.current.byTier.asap.map((thread) => thread.lead.id)).toEqual([ARRIVED.id]);
     });
     expect(result.current.shelf).toEqual([]);
   });
@@ -1070,7 +1215,7 @@ describe('CommsProvider — polling and recovery', () => {
     });
     await read.resolve(makeCommsSeed({ messages: [QUEUED, SHELVED] }));
 
-    expect(result.current.byTier.asap.map((message) => message.id)).toEqual([QUEUED.id]);
+    expect(result.current.byTier.asap.map((thread) => thread.lead.id)).toEqual([QUEUED.id]);
   });
 
   it('never reverts a row whose write is still in flight', async () => {
@@ -1121,7 +1266,7 @@ describe('CommsProvider — polling and recovery', () => {
 
     expect(mockApi.fetchCommsSnapshot).toHaveBeenCalledTimes(2);
     await waitFor(() => {
-      expect(result.current.byTier.asap.map((message) => message.id)).toEqual([QUEUED.id]);
+      expect(result.current.byTier.asap.map((thread) => thread.lead.id)).toEqual([QUEUED.id]);
     });
   });
 
@@ -1174,7 +1319,7 @@ describe('CommsProvider — polling and recovery', () => {
       expect(result.current.sync.loaded).toBe(true);
     });
 
-    expect(result.current.byTier.asap.map((message) => message.id)).toEqual([ARRIVED.id]);
+    expect(result.current.byTier.asap.map((thread) => thread.lead.id)).toEqual([ARRIVED.id]);
   });
 });
 
