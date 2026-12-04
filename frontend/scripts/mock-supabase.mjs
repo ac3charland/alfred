@@ -22,7 +22,7 @@
  *                                     comm_verdicts,comm_people,comm_handles,comm_rubrics,
  *                                     comm_corrections,comm_classifier_health,
  *                                     reader_publications,reader_posts,reader_health,
- *                                     wiki_pages,wiki_sync,code_sessions}
+ *                                     wiki_pages,wiki_sync,code_sessions,digest_pause}
  *                                                             → CRUD + filters
  *     GET  /rest/v1/{task_items,v_code_stories,v_reader_candidates,v_reader_publications}
  *                                                             → computed views
@@ -168,6 +168,9 @@ let wikiSync = [];
 // ── The session ledger (migration 0049): one row per coding session, keyed by session_id. ──
 /** @type {Record<string, unknown>[]} */
 let codeSessions = [];
+// The morning digest's pause (migration 0058): at most one row, `id` fixed to true.
+/** @type {Record<string, unknown>[]} */
+let digestPause = [];
 // The ledger's column ownership (migration 0050), shared by the two ledger RPCs below.
 const LEDGER_USAGE = [
   'input_tokens',
@@ -473,6 +476,7 @@ function tableFor(name) {
   if (name === 'wiki_pages') return wikiPages;
   if (name === 'wiki_sync') return wikiSync;
   if (name === 'code_sessions') return codeSessions;
+  if (name === 'digest_pause') return digestPause;
   return;
 }
 
@@ -1017,6 +1021,15 @@ function setPriority(target, value) {
   target.priority_rev = nextPriorityRev++;
 }
 
+/** A `digest_pause` row (migration 0058): the single row, keyed on `id = true`. */
+function newDigestPause(input) {
+  return {
+    id: true,
+    resume_on: input.resume_on ?? null,
+    paused_at: input.paused_at ?? new Date().toISOString(),
+  };
+}
+
 /** Build a function that picks the right row constructor for a real table. */
 function rowConstructorFor(name) {
   if (name === 'folders') return newFolder;
@@ -1040,6 +1053,7 @@ function rowConstructorFor(name) {
   if (name === 'wiki_pages') return newWikiPage;
   if (name === 'wiki_sync') return newWikiSync;
   if (name === 'reader_health') return newReaderHealth;
+  if (name === 'digest_pause') return newDigestPause;
   return;
 }
 
@@ -2309,6 +2323,11 @@ function deleteRows(rest, matched) {
     commMessages = commMessages.filter((message) => !removeIds.has(String(message.id)));
     return;
   }
+  if (rest === 'digest_pause') {
+    const removeRows = new Set(matched);
+    digestPause = digestPause.filter((row) => !removeRows.has(row));
+    return;
+  }
   if (rest === 'reader_publications') {
     const removeRows = new Set(matched);
     readerPublications = readerPublications.filter((publication) => !removeRows.has(publication));
@@ -2632,6 +2651,7 @@ function handleControl(req, res, url, body) {
     wikiPages = [];
     wikiSync = [];
     codeSessions = [];
+    digestPause = [];
     github = freshGithub();
     nextPriority = 1;
     sendJson(res, 200, { ok: true });
@@ -2706,6 +2726,8 @@ function handleControl(req, res, url, body) {
     codeSessions = Array.isArray(body?.codeSessions)
       ? body.codeSessions.map((r) => ({ ...r }))
       : [];
+    // At most one row, like the table's boolean key.
+    digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
     // already taken (so a send's folder-name suffixing can be exercised).
     github = freshGithub(Array.isArray(body?.githubInbox) ? body.githubInbox : []);
