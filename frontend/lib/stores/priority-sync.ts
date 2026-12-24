@@ -8,6 +8,26 @@
  * already moved past. Priority is therefore read back only when the queue is idle.
  */
 
+/**
+ * How long a write or a read may go unanswered before it is given up. The queue is shared by every
+ * row, so a request that hangs would otherwise hold back every re-rank after it, silently.
+ */
+export const SERVER_TIMEOUT_MS = 15_000;
+
+async function withTimeout<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The server did not answer'));
+    }, SERVER_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A story's rank as the server reports it. */
 export interface PriorityRow {
   item_id: string | null;
@@ -30,6 +50,11 @@ export interface PrioritySync {
   enqueue: (write: PriorityWrite) => void;
   /** Re-read every rank from the server — once the queue is idle. */
   refresh: () => Promise<void>;
+  /**
+   * For a caller already fetching the stories: call BEFORE the fetch, then hand the rows to the
+   * returned function, which applies their ranks unless a re-rank has overtaken them.
+   */
+  beginRead: () => (rows: PriorityRow[]) => void;
 }
 
 export function createPrioritySync({
@@ -43,10 +68,13 @@ export function createPrioritySync({
   let sending = false;
   let refreshing = false;
   let refreshWanted = false;
+  // Counts every write queued and re-read asked for, so a borrowed read can tell it is old.
+  let changes = 0;
   // A read is stale if a write started, or another refresh was asked for, while it was in flight.
   const overtaken = () => refreshWanted || sending;
 
   async function refresh(): Promise<void> {
+    changes += 1;
     refreshWanted = true;
     if (refreshing) return;
     refreshing = true;
@@ -54,7 +82,7 @@ export function createPrioritySync({
     while (refreshWanted && !sending) {
       refreshWanted = false;
       try {
-        const rows = await fetchRows();
+        const rows = await withTimeout(fetchRows());
         if (!overtaken()) applyRows(rows);
       } catch {
         // Silent: the screen keeps what it has, and the next write or echo asks again.
@@ -67,7 +95,7 @@ export function createPrioritySync({
     sending = true;
     for (let write = queue.shift(); write !== undefined; write = queue.shift()) {
       try {
-        await write.send();
+        await withTimeout(write.send());
       } catch {
         // Everything queued behind the failure was computed on top of it: undo them all, newest
         // first, so each undo cancels exactly its own change.
@@ -82,6 +110,7 @@ export function createPrioritySync({
 
   return {
     enqueue(write) {
+      changes += 1;
       const last = queue.at(-1);
       if (write.collapseKey !== undefined && last?.collapseKey === write.collapseKey) {
         // The older undo reaches back past both clicks.
@@ -92,5 +121,11 @@ export function createPrioritySync({
       if (!sending) void drain();
     },
     refresh,
+    beginRead() {
+      const startedAt = changes;
+      return (rows) => {
+        if (changes === startedAt && !sending) applyRows(rows);
+      };
+    },
   };
 }

@@ -32,6 +32,10 @@ export interface BacklogRowProperties {
   isProjectTop: boolean;
   /** True when this story already ranks worst within its own project — disables "to bottom of project". */
   isProjectBottom: boolean;
+  /** True when this story already leads the whole Backlog — disables "to top of list". */
+  isBacklogTop: boolean;
+  /** True when this story already trails the whole Backlog — disables "to bottom of list". */
+  isBacklogBottom: boolean;
   /** Swap with a visible neighbour (the store's `reorderStory`). */
   reorder: (ref: string, neighbourRef: string) => void;
   /** Jump to the top/bottom of this story's own project (ALF-110, `moveStoryInProject`). */
@@ -64,6 +68,8 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
     nextRef,
     isProjectTop,
     isProjectBottom,
+    isBacklogTop,
+    isBacklogBottom,
     reorder,
     moveInProject,
     move,
@@ -171,9 +177,9 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
             className={reorderButtonClass}
             aria-label={`Move ${storyRef ?? ''} to top of list`}
             title="Move to the top of the whole Backlog"
-            disabled={prevRef === null}
+            disabled={isBacklogTop}
             onClick={() => {
-              if (storyRef !== null && prevRef !== null) move(storyRef, true);
+              if (storyRef !== null) move(storyRef, true);
             }}
           >
             <ArrowUpToLine size={14} className={reorderIconClass} />
@@ -183,9 +189,9 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
             className={reorderButtonClass}
             aria-label={`Move ${storyRef ?? ''} to bottom of list`}
             title="Move to the bottom of the whole Backlog"
-            disabled={nextRef === null}
+            disabled={isBacklogBottom}
             onClick={() => {
-              if (storyRef !== null && nextRef !== null) move(storyRef, false);
+              if (storyRef !== null) move(storyRef, false);
             }}
           >
             <ArrowDownToLine size={14} className={reorderIconClass} />

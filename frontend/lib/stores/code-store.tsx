@@ -341,7 +341,7 @@ export interface CodeActions {
    * `item_id`. Fired on navigation to a project board or the Backlog (ALF-69) so a status that
    * drifted while this tab sat idle — a realtime UPDATE dropped by a stale connection, or a move
    * that landed while backgrounded — reconciles the moment the user lands on a code view. Patches
-   * only statuses (not title/priority/notes) and only rows present in the store (the race rule),
+   * only statuses and ranks (not title/notes) and only rows present in the store (the race rule),
    * mirroring the realtime UPDATE path; a failed fetch is swallowed, leaving the current data as-is.
    */
   refreshStatuses: () => Promise<void>;
@@ -541,7 +541,8 @@ export function CodeProvider({
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
   // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent).
+  // an echo of the user's own state write re-applies identical values; priority is the exception
+  // (see `handleUpdate`).
   React.useEffect(() => {
     const supabase = createClient();
 
@@ -1207,6 +1208,8 @@ export function CodeProvider({
         if (await copied) showToastRef.current('Prompt copied to clipboard');
       },
       reorderStory(ref, neighbourRef) {
+        // A story still being created has no ref yet, so there is nothing the server could swap.
+        if (ref === '' || neighbourRef === '') return;
         const { stories } = stateRef.current;
         const a = stories.find((s) => s.ref === ref);
         const b = stories.find((s) => s.ref === neighbourRef);
@@ -1231,6 +1234,7 @@ export function CodeProvider({
         });
       },
       moveStory(ref, toTop) {
+        if (ref === '') return;
         const { stories } = stateRef.current;
         const target = stories.find((s) => s.ref === ref);
         const itemId = target?.item_id ?? null;
@@ -1254,6 +1258,7 @@ export function CodeProvider({
         });
       },
       moveStoryInProject(ref, toTop) {
+        if (ref === '') return;
         const { stories } = stateRef.current;
         const target = stories.find((s) => s.ref === ref);
         const itemId = target?.item_id ?? null;
@@ -1272,6 +1277,7 @@ export function CodeProvider({
         });
       },
       async refreshStatuses() {
+        const adoptRanks = prioritySync.beginRead();
         let stories: CodeStory[];
         try {
           stories = await api.listCode();
@@ -1280,6 +1286,7 @@ export function CodeProvider({
           // data as-is and stay silent (no rollback, no toast); the next navigation retries.
           return;
         }
+        adoptRanks(stories);
         for (const story of stories) {
           // The view row is all-nullable; skip any without an `item_id` (the patch key). A row
           // absent from this tab's store is a no-op patch (the race rule), so a story created on
@@ -1620,39 +1627,58 @@ const ALL_SLOTS_HELD: StoryRankFlags = {
   isBacklogBottom: true,
 };
 
+/** The best and worst rank among some stories (empty: nothing ranks above or below anything). */
+interface RankSpan {
+  min: number;
+  max: number;
+}
+
+const EMPTY_SPAN: RankSpan = { min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY };
+
+function widen(span: RankSpan, rank: number): RankSpan {
+  return { min: Math.min(span.min, rank), max: Math.max(span.max, rank) };
+}
+
 /**
- * Where `story` already sits in the Backlog ranking, so a control offering the top/bottom jumps
- * can disable the ones that would do nothing (the Backlog rows derive the same flags from the
- * neighbours they render; a detail view has no list to read them off).
+ * Where a story already sits in the Backlog ranking, so a control offering the top/bottom jumps
+ * can disable the ones that would do nothing. The jumps act on the whole Backlog and the whole
+ * project, so this ranks against every story in the store, never against what a filtered list
+ * happens to show (ALF-250).
  *
  * Ranked against the stories the Backlog shows by DEFAULT — outstanding work only, since a
  * done/abandoned story keeps its priority but is hidden, and counting it would report a slot the
- * user can't see. `story` itself always counts, so a finished story still reads its position
+ * user can't see. The story itself always counts, so a finished story still reads its position
  * among the live work around it. A null priority sorts last, exactly like `byPriorityAsc`.
  */
-export function useStoryRankFlags(story: CodeStory | null): StoryRankFlags {
+export function useRankFlags(): (story: CodeStory) => StoryRankFlags {
   const stories = useCodeStories();
 
-  return React.useMemo<StoryRankFlags>(() => {
-    if (story === null) return ALL_SLOTS_HELD;
-    const peers = stories.filter(
-      (candidate) =>
-        isBacklogOutstanding(candidate.factory_state) ||
-        (story.item_id !== null && candidate.item_id === story.item_id),
-    );
-    const projectPeers = peers.filter((candidate) => candidate.project_id === story.project_id);
-    if (peers.length === 0 || projectPeers.length === 0) return ALL_SLOTS_HELD;
-
-    const own = priorityRank(story);
-    const all = peers.map((peer) => priorityRank(peer));
-    const project = projectPeers.map((peer) => priorityRank(peer));
-    return {
-      isProjectTop: own <= Math.min(...project),
-      isProjectBottom: own >= Math.max(...project),
-      isBacklogTop: own <= Math.min(...all),
-      isBacklogBottom: own >= Math.max(...all),
+  return React.useMemo(() => {
+    let backlog = EMPTY_SPAN;
+    const projects = new Map<string | null, RankSpan>();
+    for (const story of stories) {
+      if (!isBacklogOutstanding(story.factory_state)) continue;
+      const rank = priorityRank(story);
+      backlog = widen(backlog, rank);
+      projects.set(story.project_id, widen(projects.get(story.project_id) ?? EMPTY_SPAN, rank));
+    }
+    return (story: CodeStory) => {
+      const own = priorityRank(story);
+      const project = projects.get(story.project_id) ?? EMPTY_SPAN;
+      return {
+        isProjectTop: own <= project.min,
+        isProjectBottom: own >= project.max,
+        isBacklogTop: own <= backlog.min,
+        isBacklogBottom: own >= backlog.max,
+      };
     };
-  }, [stories, story]);
+  }, [stories]);
+}
+
+/** {@link useRankFlags} for one story; a missing story holds every slot. */
+export function useStoryRankFlags(story: CodeStory | null): StoryRankFlags {
+  const flagsOf = useRankFlags();
+  return React.useMemo(() => (story === null ? ALL_SLOTS_HELD : flagsOf(story)), [flagsOf, story]);
 }
 
 /** Read the code mutation actions (the gate / ProjectNav `+`). Throws outside a CodeProvider. */

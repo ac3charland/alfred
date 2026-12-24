@@ -1,4 +1,9 @@
-import { type PriorityRow, type PriorityWrite, createPrioritySync } from './priority-sync';
+import {
+  type PriorityRow,
+  type PriorityWrite,
+  SERVER_TIMEOUT_MS,
+  createPrioritySync,
+} from './priority-sync';
 
 /** A promise the test settles by hand. */
 function deferred<T>() {
@@ -148,5 +153,54 @@ describe('createPrioritySync', () => {
     await tick();
 
     expect(applyRows.mock.calls).toEqual([[[row(3)]]]);
+  });
+
+  it('ignores a borrowed read that a write overtook', async () => {
+    const { sync, write, applyRows, settle } = setup();
+    const adopt = sync.beginRead();
+    sync.enqueue(write('a'));
+    adopt([row(1)]);
+    await settle(0);
+    adopt([row(1)]);
+
+    expect(applyRows).not.toHaveBeenCalled();
+  });
+
+  it('applies a borrowed read nothing overtook', () => {
+    const { sync, applyRows } = setup();
+    sync.beginRead()([row(4)]);
+
+    expect(applyRows.mock.calls).toEqual([[[row(4)]]]);
+  });
+
+  describe('when the server never answers', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('gives a write up as failed, so later writes are not stuck behind it', async () => {
+      const { sync, write, sent, undone, onFailure } = setup();
+      sync.enqueue(write('a'));
+
+      await jest.advanceTimersByTimeAsync(SERVER_TIMEOUT_MS);
+      sync.enqueue(write('b'));
+
+      expect(undone).toEqual(['a']);
+      expect(onFailure.mock.calls).toEqual([['a']]);
+      expect(sent).toEqual(['a', 'b']);
+    });
+
+    it('gives a read up, so later reads still happen', async () => {
+      const { sync, reads } = setup();
+      void sync.refresh();
+
+      await jest.advanceTimersByTimeAsync(SERVER_TIMEOUT_MS);
+      void sync.refresh();
+
+      expect(reads).toHaveLength(2);
+    });
   });
 });

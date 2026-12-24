@@ -56,6 +56,8 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
         nextRef="ALF-2"
         isProjectTop={false}
         isProjectBottom={false}
+        isBacklogTop={false}
+        isBacklogBottom={false}
         reorder={reorder}
         moveInProject={moveInProject}
         move={move}
@@ -110,8 +112,8 @@ describe('BacklogRow', () => {
     );
   });
 
-  it('disables Up and to-top-of-list at the top, Down and to-bottom-of-list at the bottom', () => {
-    renderRow({ prevRef: null });
+  it('disables Up with no row above, and to-top-of-list once the story leads the Backlog', () => {
+    renderRow({ prevRef: null, isBacklogTop: true });
     expect(screen.getByRole('button', { name: 'Move ALF-1 up' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move ALF-1 to top of list' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Move ALF-1 down' })).toBeEnabled();

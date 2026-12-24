@@ -5,7 +5,7 @@ import * as React from 'react';
 import { BacklogRow } from '@/components/code/backlog/backlog-row';
 import { projectColorFor } from '@/lib/code/project-color';
 import { useFlipList } from '@/lib/hooks/use-flip-list';
-import { useCodeActions, useProjects } from '@/lib/stores/code-store';
+import { useCodeActions, useProjects, useRankFlags } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
 interface BacklogListProperties {
@@ -20,9 +20,9 @@ interface BacklogListProperties {
  * `BacklogRow` per story in the given order, wired to the CodeProvider reorder/move actions and
  * FLIP-animated (honouring `prefers-reduced-motion`). The single chevrons swap a story with its
  * visible neighbour; the double chevrons jump it to the top/bottom of ITS OWN PROJECT; the
- * arrow-to-line icons jump it to the top/bottom of the WHOLE Backlog — all acting on global
- * `priority` over whatever rows are currently shown, so the semantics hold whether the caller
- * passes the Backlog's filtered selection or the Needs-human-action view's fixed states.
+ * arrow-to-line icons jump it to the top/bottom of the WHOLE Backlog. Only the single chevrons
+ * depend on which rows are shown: the jumps (and when they're disabled) ignore the caller's
+ * filtering.
  *
  * The caller owns which `stories` to pass and the `emptyMessage`. Must be mounted under a
  * `CodeProvider` (reads `useProjects` / `useCodeActions`).
@@ -31,20 +31,7 @@ export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
   const projects = useProjects();
   const { reorderStory, moveStoryInProject, moveStory } = useCodeActions();
 
-  // Each project's best/worst priority among the CURRENTLY LISTED stories (ALF-110), so the
-  // double-chevron "to top/bottom of project" disables once a story already holds that slot.
-  const projectBounds = React.useMemo(() => {
-    const bounds = new Map<string, { min: number; max: number }>();
-    for (const story of stories) {
-      if (story.project_id === null || story.priority === null) continue;
-      const current = bounds.get(story.project_id);
-      bounds.set(story.project_id, {
-        min: current === undefined ? story.priority : Math.min(current.min, story.priority),
-        max: current === undefined ? story.priority : Math.max(current.max, story.priority),
-      });
-    }
-    return bounds;
-  }, [stories]);
+  const rankFlagsOf = useRankFlags();
 
   // Animate the reorder: FLIP keyed by item_id over the currently rendered order.
   const registerRow = useFlipList(stories.map((story) => story.item_id ?? ''));
@@ -60,7 +47,7 @@ export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
   return (
     <ul className="flex flex-col gap-2">
       {stories.map((story, index) => {
-        const bounds = story.project_id === null ? undefined : projectBounds.get(story.project_id);
+        const flags = rankFlagsOf(story);
         return (
           <BacklogRow
             key={story.item_id}
@@ -69,8 +56,10 @@ export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
             projectColor={projectColorFor(projects, story.project_id)}
             prevRef={index === 0 ? null : (stories[index - 1]?.ref ?? null)}
             nextRef={index === stories.length - 1 ? null : (stories[index + 1]?.ref ?? null)}
-            isProjectTop={bounds === undefined || story.priority === bounds.min}
-            isProjectBottom={bounds === undefined || story.priority === bounds.max}
+            isProjectTop={flags.isProjectTop}
+            isProjectBottom={flags.isProjectBottom}
+            isBacklogTop={flags.isBacklogTop}
+            isBacklogBottom={flags.isBacklogBottom}
             reorder={reorderStory}
             moveInProject={moveStoryInProject}
             move={moveStory}

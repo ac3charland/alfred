@@ -2172,6 +2172,23 @@ describe('code-store', () => {
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 8, i2: 9 });
       });
 
+      it('does nothing while a story is still being created (it has no ref yet)', async () => {
+        const unsaved = makeStory('i9', 'e1', 'p1', { ref: '', priority: 0 });
+        const { result } = renderStore([unsaved, high]);
+
+        await act(async () => {
+          result.current.actions.reorderStory('ALF-1', '');
+          result.current.actions.moveStory('', false);
+          result.current.actions.moveStoryInProject('', false);
+          await Promise.resolve();
+        });
+
+        expect(mockReorderCode).not.toHaveBeenCalled();
+        expect(mockMoveCode).not.toHaveBeenCalled();
+        expect(mockMoveCodeInProject).not.toHaveBeenCalled();
+        expect(prioritiesById(result.current.backlog)).toEqual({ i9: 0, i1: 1 });
+      });
+
       it('on a failed step, rolls back that step and everything queued behind it — earlier steps stay committed', async () => {
         mockReorderCode.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('swap failed'));
         const { result } = renderStore([high, low, third]);
@@ -3527,7 +3544,7 @@ describe('code-store', () => {
       expect(refreshed?.blocked_reason).toBe('checks failing');
     });
 
-    it('leaves non-status fields (title, priority, notes) untouched', async () => {
+    it('takes the fetched priority but leaves title and notes untouched', async () => {
       mockListCode.mockResolvedValue([
         makeStory('i1', 'e1', 'p1', {
           ref: 'ALF-42',
@@ -3553,7 +3570,9 @@ describe('code-store', () => {
       const refreshed = findStory(result.current.board);
       expect(refreshed?.factory_state).toBe('done');
       expect(refreshed?.title).toBe('Local title');
-      expect(refreshed?.priority).toBe(1);
+      // A missed realtime event leaves ranks stale too, and a swap made on stale ranks jumps
+      // back when the server answers (ALF-250).
+      expect(refreshed?.priority).toBe(99);
     });
 
     it('ignores a fetched story absent from the store (statuses only, no insert)', async () => {
