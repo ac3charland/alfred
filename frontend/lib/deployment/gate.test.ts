@@ -160,6 +160,19 @@ describe('when a reload would lose something', () => {
     expect(deps.reload).toHaveBeenCalledTimes(1);
   });
 
+  it('says so, too, when the draft begins only after the reload was due', async () => {
+    const { deps, gate } = setup();
+    deps.fetchServerId.mockResolvedValue(NEW);
+    deps.lastActivityAt.mockReturnValue(Date.now());
+    gate.tabReturned();
+    await jest.advanceTimersByTimeAsync(400);
+    expect(deps.onDraftHold).not.toHaveBeenCalled();
+    deps.hasDraft.mockReturnValue(true);
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(deps.onDraftHold).toHaveBeenCalledTimes(1);
+    expect(deps.reload).not.toHaveBeenCalled();
+  });
+
   it('stops waiting for a write that never answers', async () => {
     const { deps, gate } = setup();
     deps.fetchServerId.mockResolvedValue(NEW);

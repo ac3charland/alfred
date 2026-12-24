@@ -103,8 +103,16 @@ export class DeploymentGate {
       this.deps.reload();
       return;
     }
-    if (this.deps.hasDraft()) this.deps.onDraftHold();
+    let told = false;
+    // Also asked on every poll: a draft can begin while the reload waits on something else.
+    const tellOfDraft = () => {
+      if (told || !this.deps.hasDraft()) return;
+      told = true;
+      this.deps.onDraftHold();
+    };
+    tellOfDraft();
     const poll = setInterval(() => {
+      tellOfDraft();
       if (!this.isSafe()) return;
       clearInterval(poll);
       this.deps.reload();

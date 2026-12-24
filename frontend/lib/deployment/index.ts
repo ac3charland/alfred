@@ -44,6 +44,14 @@ function onVisibilityChange(): void {
   if (!document.hidden) deploymentGate.tabReturned();
 }
 
+/**
+ * A window that sat visible behind another one never went hidden: a focus is all it hears, and the
+ * Reader re-reads on it. A focus arriving beside a visibility change shares its check.
+ */
+function onFocus(): void {
+  onVisibilityChange();
+}
+
 /** A page restored from the back/forward cache is old code coming back, too. */
 function onPageShow(event: PageTransitionEvent): void {
   if (event.persisted) deploymentGate.tabReturned();
@@ -54,10 +62,12 @@ export function watchDeployment(options: { onDraftHold: () => void }): () => voi
   onDraftHold = options.onDraftHold;
   const stopDrafts = drafts.start();
   document.addEventListener('visibilitychange', onVisibilityChange);
+  globalThis.addEventListener('focus', onFocus);
   globalThis.addEventListener('pageshow', onPageShow);
   return () => {
     stopDrafts();
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    globalThis.removeEventListener('focus', onFocus);
     globalThis.removeEventListener('pageshow', onPageShow);
   };
 }

@@ -24,8 +24,9 @@ function holdsDrafts(target: EventTarget | null): target is Field {
  * registering. An edited field holds a draft while it is on the page with text other than what it
  * held before the edit: submitting clears or closes it, cancelling closes it.
  *
- * A field that stays open on its saved text breaks that rule, so it states the answer itself with
- * `data-unsaved`, which wins.
+ * Two shapes break that rule and state the answer themselves with `data-unsaved`: a field that
+ * stays open on its saved text (there it wins over the comparison), and a form that takes a closed
+ * field's text into its own unsaved state (on any element of the form).
  */
 export class DraftTracker {
   /** Each edited field, with what it held before the edit. */

@@ -30,8 +30,15 @@ it('checks a page restored from the back/forward cache, not an ordinary load', (
   expect(returned).toHaveBeenCalledTimes(1);
 });
 
+it('checks a window that was only behind another one, which hears no more than a focus', () => {
+  hidden.mockReturnValue(false);
+  globalThis.dispatchEvent(new Event('focus'));
+  expect(returned).toHaveBeenCalledTimes(1);
+});
+
 it('stops when told to', () => {
   stop();
   document.dispatchEvent(new Event('visibilitychange'));
+  globalThis.dispatchEvent(new Event('focus'));
   expect(returned).not.toHaveBeenCalled();
 });
