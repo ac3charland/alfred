@@ -250,6 +250,17 @@ function emitEpicUpdate(row: Epic) {
   });
 }
 
+/**
+ * A realtime row as Supabase actually delivers it after an UPDATE that didn't touch a TOASTed
+ * (large, out-of-line) column: Postgres logical replication omits unchanged TOAST values, so the
+ * key is simply absent from `payload.new` — not `null`, absent (ALF-277).
+ */
+function withoutColumn<T extends object>(row: T, column: keyof T): T {
+  const delivered = { ...row };
+  Reflect.deleteProperty(delivered, column);
+  return delivered;
+}
+
 /** Override `document.hidden` (jsdom leaves it non-configurable false by default). */
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
@@ -3694,6 +3705,31 @@ describe('code-store', () => {
       expect(findStory(result.current)?.spec_markdown).toBe('# fresh spec');
     });
 
+    it('keeps the spec when the UPDATE omits the unchanged TOASTed spec_markdown (ALF-277)', () => {
+      // A launch moves the story's state; the spec snapshot is untouched, so Realtime leaves
+      // `spec_markdown` out of the payload. Patching it in as `undefined` crashed the open
+      // story modal's spec view (`spec.trim()`) — "This page couldn't load".
+      const spec = '<!doctype html><html><body>Plan</body></html>';
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: spec,
+      });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      emitUpdate(
+        withoutColumn(
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'in_development' }),
+          'spec_markdown',
+        ),
+      );
+
+      expect(findStoryState(result.current)).toBe('in_development');
+      expect(findStory(result.current)?.spec_markdown).toBe(spec);
+    });
+
     it('joins both channels only once the socket holds the session token (ALF-258)', async () => {
       // A join sent before the token is loaded goes out as `anon`, which RLS lets see nothing.
       const releaseAuth = holdRealtimeAuth(mockSetAuth);
@@ -3980,6 +4016,21 @@ describe('code-store', () => {
 
       expect(result.current[0]?.name).toBe('Renamed locally');
       expect(result.current[0]?.spec_path).toBe('docs/specs/epics/ALF-12.html');
+    });
+
+    it('keeps the epic spec when the UPDATE omits the unchanged TOASTed spec_markdown (ALF-277)', () => {
+      const spec = '<!doctype html><html><body>Epic plan</body></html>';
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({
+          projects: [PROJECT_A],
+          epics: [makeEpic('e1', 'p1', { ref: 'ALF-12', spec_markdown: spec })],
+          stories: [],
+        }),
+      });
+
+      emitEpicUpdate(withoutColumn({ ...epic, name: 'Renamed' }, 'spec_markdown'));
+
+      expect(result.current[0]?.spec_markdown).toBe(spec);
     });
   });
 });
