@@ -20,11 +20,26 @@ export function isArchived(post: ReaderPostListItem): boolean {
 }
 
 /**
- * The list's own order: most recently arrived first, ties broken stably (the input order is
- * preserved for two posts with the same instant, rather than left to the sort's whim).
+ * The list's default order, and the archive's only one: most recently arrived first, ties broken
+ * stably (the input order is preserved for two posts with the same instant, rather than left to
+ * the sort's whim).
  */
 export function byReceivedDescending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
   return posts.toSorted(
     (a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
+  );
+}
+
+/**
+ * Longest-waiting first. Ties go to the earlier insert: every Instapaper article one tick takes in
+ * shares an arrival instant, and the list read hands those over newest insert first, so keeping
+ * the input order would leave each batch running backwards.
+ */
+export function byReceivedAscending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
+  return stableSorted(
+    posts,
+    (a, b) =>
+      new Date(a.received_at).getTime() - new Date(b.received_at).getTime() ||
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
   );
 }

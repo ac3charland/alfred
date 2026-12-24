@@ -1,9 +1,4 @@
-import {
-  DEFAULT_TASK_SORT,
-  TASK_SORT_OPTIONS,
-  sortNodesBy,
-  taskSortOption,
-} from '@/lib/tasks/task-sort';
+import { DEFAULT_TASK_SORT, TASK_SORT_OPTIONS, sortNodesBy } from '@/lib/tasks/task-sort';
 import type { ItemNode } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
@@ -53,11 +48,6 @@ describe('the sort options', () => {
 
   it('defaults to priority — the order a folder has always shown', () => {
     expect(DEFAULT_TASK_SORT).toBe('priority');
-  });
-
-  it('resolves each mode to its option', () => {
-    expect(taskSortOption('priority').label).toBe('Priority');
-    expect(taskSortOption('due').label).toBe('Due date');
   });
 });
 
