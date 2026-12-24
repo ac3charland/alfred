@@ -63,7 +63,7 @@ calls `claim_notifications` (latest in migration `0060_unanswered_alerts.sql`), 
 - **Evening round-up:** claimed in the hour after `TODAY_ALERT_TIME`, once per local date. That time
   also splits the days: a message that becomes Today later (by the model or by you) counts toward
   the next evening. A thread is listed the evening it comes due and only counted after that, unless
-  a new Today message lands in it. If Telegram is down for the whole hour, that evening is not made
+  a new Today message lands in it. A thread with an ASAP message open is left to the ASAP alerts. If Telegram is down for the whole hour, that evening is not made
   up. Pausing the digest doesn't pause it; `TODAY_ALERT_TIME = ""` turns it off (a redeploy).
 - **Off switch:** until `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `ALFRED_APP_URL` are all set,
   the tick logs `notify: telegram unconfigured` and claims nothing.

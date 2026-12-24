@@ -205,9 +205,8 @@ export const READER_CRON = '*/5 * * * *';
 /**
  * The notify tick — Telegram pings for a fresh ASAP verdict, one left unanswered for an hour or a
  * timed task's due minute, and the once-a-day morning digest and evening round-up, which share this
- * tick's budget rather than taking a trigger — every
- * minute, so a due ping lands at most a minute late and an ASAP ping at most a minute after the
- * judge tick that wrote it. Its own trigger because every other tick is already at its subrequest
+ * tick's budget rather than taking a trigger — every minute, so a due ping lands at most a minute
+ * late and an ASAP ping at most a minute after the judge tick that wrote it. Its own trigger because every other tick is already at its subrequest
  * ceiling. This is the account's fifth and LAST Free-plan trigger: the next scheduled feature has
  * to share this tick's budget (idle, it costs one RPC) or move to the paid plan. No step at all,
  * so it cannot collapse onto another schedule (see `POLL_CRON`); coinciding with every other tick

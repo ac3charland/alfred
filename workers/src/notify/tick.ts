@@ -53,8 +53,8 @@ export const MAX_ATTEMPTS = 3;
  * then 2 per claim (send + PATCH), plus 1 more for each plain-text resend: 1 + 2 × 20 = 41 when
  * nothing is resent. A digest also reads its facts and asks the model (once, plus the SDK's one
  * retry) before its send, and a round-up reads its queue. A claim only starts when its own worst
- * case — 3, 6 for a digest, 4 for a round-up — still fits, so a run of resends leaves the rest for the next tick instead of throwing "Too many
- * subrequests" part-way.
+ * case — 3, 6 for a digest, 4 for a round-up — still fits, so a run of resends leaves the rest for
+ * the next tick instead of throwing "Too many subrequests" part-way.
  */
 export const SUBREQUEST_CEILING = 50;
 const WORST_CASE_PER_CLAIM = 3;
