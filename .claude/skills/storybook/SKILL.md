@@ -385,7 +385,7 @@ Turn that failure into a reviewable, self-approving event:
 2. **Embed the diff in the demo doc** so the reviewer sees exactly what moved:
    `npm run demo -- image docs/demos/<doc>.md frontend/__image_snapshots__/__diff_output__/<story-id>-diff.png`
    (Add a `note` first describing the intended change. The diff *is* the demo evidence for
-   a visual change — see the showboat skill.)
+   a moved baseline — see the create-demo skill.)
 3. **Approve the new render** — this regenerates the baselines, rewriting **only** the
    mismatched PNGs: `npm run test:storybook:update -w frontend`. A change that lands under the
    1% threshold (easy on a big crop like a whole dialog) leaves its baseline passing-but-stale,
