@@ -94,7 +94,7 @@ export function TaskDetailPanel({
 
   // Drives both the no-op guard and the Save button's disabled state, so the button greys out
   // whenever there's nothing to persist — including right after a commit re-seeds the draft.
-  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '');
+  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '').trim();
 
   const commitNotes = () => {
     if (!isNotesDirty) return;

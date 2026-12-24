@@ -4218,6 +4218,13 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     });
   });
 
+  it('opens notes stored with trailing whitespace as saved, not as an edit', async () => {
+    const user = userEvent.setup();
+    renderTasks([{ ...BASE_ITEM, notes: 'Existing\n' }]);
+    await openDetails(user);
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
+  });
+
   it('disables the notes Save button until the draft differs from the stored notes', async () => {
     mockUpdateItem.mockResolvedValue({ ...BASE_ITEM, notes: 'Existing!' });
     const user = userEvent.setup();

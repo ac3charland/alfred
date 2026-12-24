@@ -264,6 +264,18 @@ describe('DayEditor — committing a day', () => {
     });
   });
 
+  it('counts a measured value as unsaved only until it is committed (ALF-297)', async () => {
+    const user = userEvent.setup();
+    renderEditor({ criteria: [MEDITATE] });
+    const field = screen.getByLabelText('Meditate');
+    expect(field).toHaveAttribute('data-unsaved', 'false');
+    await user.type(field, '7');
+    expect(field).toHaveAttribute('data-unsaved', 'true');
+    // Enter saves in place: the field stays open on the saved value.
+    await user.keyboard('{Enter}');
+    expect(field).toHaveAttribute('data-unsaved', 'false');
+  });
+
   it('does not commit a measured field on every keystroke', async () => {
     const user = userEvent.setup();
     renderEditor();
