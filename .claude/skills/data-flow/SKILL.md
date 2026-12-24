@@ -248,6 +248,22 @@ This is the one sanctioned exception to "never refetch per view" below: it fires
 navigation within a module, entry included, never on a component re-render with an unchanged key,
 and the store — seeded once — stays the view's primary read.
 
+## The deployment gate: old code never renders a newer deployment's data (ALF-297)
+
+A returning tab may be running code older than the server. `deploymentGate` (`lib/deployment`)
+asks `GET /api/deployment` on every return and holds server data until it answers: the same id lets
+it land, a new one reloads the page. Every way in goes through it:
+
+- **Reads** — `lib/api-client` holds every GET. A raw `fetch` there must use its `read()` helper.
+- **Realtime** — wrap each new subscription handler in `deploymentGate.land(() => …)`.
+- **Writes pass through**: a reply answers what the owner just did here, and holding it would hang
+  the dialog that awaits it. The reload waits for writes in flight instead.
+
+A due reload also waits for typed text. Edited fields are detected from the DOM, so a new form needs
+nothing — unless the field **stays open on its saved text** (task notes, the rubric), which must
+state `data-unsaved={isDirty}` or it holds the reload for as long as it is on screen. Give a query
+field `type="search"` or `role="combobox"` so it doesn't count as a draft.
+
 ## A derived status must mirror the query that does the work
 
 Wherever the browser derives "is the Worker keeping up?" from rows it already holds, it is
