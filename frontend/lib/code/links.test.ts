@@ -701,7 +701,7 @@ describe('buildBugUrl', () => {
     expect(prompt).toContain('phase: implementation');
   });
 
-  it('does NOT name a spec to read, a spec-path, or an archive step (a bug writes no document)', () => {
+  it('does NOT name a spec to read, a spec-path, or an archive step (a bug writes no spec)', () => {
     const prompt = parse(buildBugUrl(makeProject(), makeBug())).prompt ?? '';
     expect(prompt).not.toContain('spec-path:');
     expect(prompt).not.toContain('docs/specs');
@@ -735,7 +735,76 @@ describe('buildBugUrl', () => {
     expect(prompt).toContain('docs/epics/ALF-12.html');
     expect(prompt).toMatch(/background/i);
   });
+
+  describe('the postmortem step', () => {
+    it('runs once the fix is green and before the PR opens', () => {
+      const prompt = bugPrompt();
+      const line = postmortemLine(prompt);
+      expect(line).toMatch(/once the fix is green, before you open the PR/i);
+      expect(prompt.indexOf(line)).toBeGreaterThan(prompt.search(/Fix the ROOT CAUSE/));
+      expect(prompt.indexOf(line)).toBeLessThan(prompt.search(/open a pull request/i));
+    });
+
+    it('dispatches an explicitly-Opus, report-only subagent and waits for its report', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/subagent/i);
+      expect(line).toContain('model: "opus"');
+      expect(line).toMatch(/report-only/i);
+      expect(line).toMatch(/completion notification/i);
+    });
+
+    it('traces the bug back to the pull request that introduced it', () => {
+      expect(postmortemLine(bugPrompt())).toMatch(/pull request that introduced it/i);
+    });
+
+    it('asks why skills, steering and back-pressure let it through, and for concrete changes', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/skills/i);
+      expect(line).toMatch(/steering/i);
+      expect(line).toMatch(/back-pressure/i);
+      expect(line).toMatch(/stop it happening again/i);
+    });
+
+    it('has the lead verify and apply the changes in this PR, raising oversized ones', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/verify each proposal/i);
+      expect(line).toMatch(/apply the ones that hold up in this PR/i);
+      expect(line).toMatch(/raise any too big for it with me/i);
+    });
+
+    it('commits the write-up under docs/postmortems/ and defers the details to the bug skill', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toContain('docs/postmortems/');
+      expect(line).toContain('.claude/skills/bug/SKILL.md');
+      // The prompt serves any project repo, so it can't assume the skill is committed there.
+      expect(line).toMatch(/bug skill at .* where present/i);
+    });
+
+    it('is checked off in the pre-PR self-check', () => {
+      const selfCheck = bugPrompt()
+        .split('\n')
+        .find((line) => line.includes('Before opening the PR, confirm'));
+      expect(selfCheck).toMatch(/postmortem is committed/i);
+    });
+
+    it.each([
+      ['buildImplementationUrl', buildImplementationUrl],
+      ['buildBypassUrl', buildBypassUrl],
+    ] as const)('%s carries no postmortem step — only a bug has a regression to trace', (_n, b) => {
+      expect(postmortemLine(parse(b(makeProject(), makeStory())).prompt ?? '')).toBe('');
+    });
+  });
 });
+
+/** The bug lane's launch prompt for the default bug story. */
+function bugPrompt(): string {
+  return parse(buildBugUrl(makeProject(), makeBug())).prompt ?? '';
+}
+
+/** The prompt line carrying the bug lane's postmortem step, or '' when the prompt has none. */
+function postmortemLine(prompt: string): string {
+  return prompt.split('\n').find((line) => line.includes('POSTMORTEM')) ?? '';
+}
 
 /** The prompt line carrying the adversarial-review step, or '' when the prompt has none. */
 function reviewLine(prompt: string): string {
