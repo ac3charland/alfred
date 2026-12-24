@@ -136,6 +136,8 @@ start-state you set with a reset in **both**.
 reconcile/rollback — see data-flow skill). So the *only* new code is the DnD plumbing: a
 `DndContext` around the `(tasks)` layout, `useDroppable` on each folder `ViewLink` + an Inbox
 drop zone, `useDraggable` on `TaskRow`, and `onDragEnd → moveTask(active.id, over?.id ?? null)`.
+"Already there, so no-op" compares `residentFolderId(item)`, never `folder_id`: on an Inbox row
+`folder_id` is only a label, and dropping onto that folder must still file it.
 Re-parenting a subtask is the same idea against `parent_id` (a `reparentTask` action you'd add
 following the optimistic recipe).
 
