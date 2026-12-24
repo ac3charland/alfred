@@ -53,6 +53,29 @@ test.describe('drag a task to a folder', () => {
     await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Drag me')).toBeVisible();
   });
 
+  test('files an inbox task onto the folder the classifier already assigned it (ALF-216)', async ({
+    page,
+    seed,
+  }) => {
+    // The classifier's folder is only a label: the task still lives in the Inbox, so dragging it
+    // onto that very folder is the dispatch — not a drop onto where it already is.
+    const work = makeFolder('Work');
+    await seed({
+      folders: [work],
+      items: [
+        makeItem('Hinted task', { item_type: 'task', folder_id: work.id, dispatched_at: null }),
+      ],
+    });
+    await page.goto('/?view=inbox');
+
+    const workFolder = page.getByRole('link', { name: 'Work' });
+    await dragOnto(page, page.getByText('Hinted task'), workFolder);
+
+    await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Hinted task')).toBeHidden();
+    await workFolder.click();
+    await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Hinted task')).toBeVisible();
+  });
+
   test('filing an unclassified capture by drag classifies it as a task (ALF-72)', async ({
     page,
     seed,
