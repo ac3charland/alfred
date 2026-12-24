@@ -1,10 +1,7 @@
+import type { Merge } from './git.ts';
+
 /** The check run's name on the pull request. */
 export const CHECK_NAME = 'merge-conflict';
-
-export interface Pull {
-  number: number;
-  sha: string;
-}
 
 export type Conclusion = 'failure' | 'success';
 
@@ -17,36 +14,41 @@ export interface CheckRun {
 
 /** The GitHub calls the check needs. */
 export interface GitHub {
-  openPulls: () => Promise<Pull[]>;
+  /** The numbers of the open pull requests into the base branch. */
+  openPulls: () => Promise<number[]>;
   /** The conclusion of the newest `merge-conflict` check on a commit, if it has one. */
   lastConclusion: (sha: string) => Promise<string | undefined>;
   createCheck: (run: CheckRun) => Promise<void>;
 }
 
+/** A pull request's head commit, and what merging it into the base branch does. */
+export type PullMerge = Merge & { sha: string };
+
 export interface Options {
   base: string;
+  /** The pull requests to check. */
+  pulls: number[];
   github: GitHub;
-  /** The files that stop a pull request merging; empty when it merges cleanly. */
-  conflicts: (pull: Pull) => string[];
+  merge: (pull: number) => PullMerge;
   log: (line: string) => void;
 }
 
 /**
- * Put a failed check on every open pull request that no longer merges, and clear it from one that
+ * Put a failed check on every given pull request that no longer merges, and clear it from one that
  * merges again. A check is posted only when the answer changes, so a session watching the pull
  * request is woken once per conflict rather than on every merge to the base branch.
  *
  * Returns false when any pull request couldn't be checked. The others still are.
  */
-export async function checkPulls({ base, github, conflicts, log }: Options): Promise<boolean> {
+export async function checkPulls({ base, pulls, github, merge, log }: Options): Promise<boolean> {
   let ok = true;
-  for (const pull of await github.openPulls()) {
+  for (const pull of pulls) {
     try {
-      log(`#${String(pull.number)}: ${await checkPull(pull, base, github, conflicts(pull))}`);
+      log(`#${String(pull)}: ${await checkPull(merge(pull), base, github)}`);
     } catch (error) {
       ok = false;
       log(
-        `#${String(pull.number)}: could not check: ${error instanceof Error ? error.message : String(error)}`,
+        `#${String(pull)}: could not check: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -54,26 +56,29 @@ export async function checkPulls({ base, github, conflicts, log }: Options): Pro
 }
 
 async function checkPull(
-  { sha }: Pull,
+  { sha, conflict, files }: PullMerge,
   base: string,
   github: GitHub,
-  files: string[],
 ): Promise<string> {
   const flagged = (await github.lastConclusion(sha)) === 'failure';
 
-  if (files.length > 0) {
+  if (conflict) {
     if (flagged) return 'still conflicts, already flagged';
+    const where =
+      files.length > 0
+        ? files.map((file) => `- \`${file}\``)
+        : ['Git names no single file. A renamed or split directory can cause that.'];
     await github.createCheck({
       sha,
       conclusion: 'failure',
       title: `Conflicts with ${base}`,
       summary: [
-        `A merge to \`${base}\` put this pull request in conflict. Update the branch from \`${base}\` and resolve:`,
+        `This pull request no longer merges into \`${base}\`. Update the branch from \`${base}\` and resolve:`,
         '',
-        ...files.map((file) => `- \`${file}\``),
+        ...where,
       ].join('\n'),
     });
-    return `conflicts in ${files.join(', ')}`;
+    return `conflicts in ${files.length > 0 ? files.join(', ') : 'no single file'}`;
   }
 
   if (!flagged) return 'merges cleanly';

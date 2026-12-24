@@ -31,16 +31,13 @@ function client(respond: (url: string) => unknown, status = 200) {
 
 describe('gitHubClient', () => {
   it('reads every page of open pull requests into the base branch', async () => {
-    const all = Array.from({ length: 101 }, (_, index) => ({
-      number: index + 1,
-      head: { sha: `sha${String(index + 1)}` },
-    }));
+    const all = Array.from({ length: 101 }, (_, index) => ({ number: index + 1 }));
     const { github, requests } = client((url) =>
       url.endsWith('&page=1') ? all.slice(0, 100) : all.slice(100),
     );
     const pulls = await github.openPulls();
     expect(pulls).toHaveLength(101);
-    expect(pulls.at(-1)).toEqual({ number: 101, sha: 'sha101' });
+    expect(pulls.at(-1)).toBe(101);
     expect(requests).toHaveLength(2);
     expect(requests[0]?.url).toContain('state=open&base=main');
   });

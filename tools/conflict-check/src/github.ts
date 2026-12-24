@@ -1,5 +1,5 @@
 import { CHECK_NAME } from './check.ts';
-import type { GitHub, Pull } from './check.ts';
+import type { GitHub } from './check.ts';
 
 const PAGE_SIZE = 100;
 
@@ -35,11 +35,11 @@ export function gitHubClient(config: GitHubConfig): GitHub {
 
   return {
     async openPulls() {
-      const pulls: Pull[] = [];
+      const pulls: number[] = [];
       for (let page = 1; ; page++) {
         const query = `state=open&base=${encodeURIComponent(base)}&per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
-        const batch = (await call(`pulls?${query}`)) as { number: number; head: { sha: string } }[];
-        pulls.push(...batch.map(({ number, head }) => ({ number, sha: head.sha })));
+        const batch = (await call(`pulls?${query}`)) as { number: number }[];
+        pulls.push(...batch.map(({ number }) => number));
         if (batch.length < PAGE_SIZE) return pulls;
       }
     },

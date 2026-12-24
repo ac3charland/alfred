@@ -1,5 +1,5 @@
 import { checkPulls } from './check.ts';
-import { conflictingFiles, gitIn, repoRoot } from './git.ts';
+import { fetchPull, gitIn, repoRoot, tryMerge } from './git.ts';
 import { gitHubClient } from './github.ts';
 
 /** A variable GitHub Actions sets, or the workflow passes. */
@@ -9,23 +9,25 @@ function required(name: string): string {
   return value;
 }
 
-const base = required('GITHUB_REF_NAME');
+const base = required('BASE_BRANCH');
+// Set when one pull request was pushed; empty when the base branch was, which can affect them all.
+const only = process.env['PR_NUMBER'] ?? '';
 const git = gitIn(repoRoot(process.cwd()));
+const github = gitHubClient({
+  apiUrl: required('GITHUB_API_URL'),
+  repo: required('GITHUB_REPOSITORY'),
+  token: required('GITHUB_TOKEN'),
+  base,
+});
 
 const ok = await checkPulls({
   base,
-  github: gitHubClient({
-    apiUrl: required('GITHUB_API_URL'),
-    repo: required('GITHUB_REPOSITORY'),
-    token: required('GITHUB_TOKEN'),
-    base,
-  }),
-  // The checkout is the base branch as of this push. A pull request's commits, a fork's included,
-  // are only reachable through its own ref.
-  conflicts: ({ number, sha }) => {
-    const fetched = git('fetch', '--quiet', 'origin', `refs/pull/${String(number)}/head`);
-    if (fetched.status !== 0) throw new Error(`cannot fetch it: ${fetched.stderr.trim()}`);
-    return conflictingFiles(git, 'HEAD', sha);
+  pulls: only === '' ? await github.openPulls() : [Number(only)],
+  github,
+  // The checkout is the base branch.
+  merge: (pull) => {
+    const sha = fetchPull(git, pull);
+    return { sha, ...tryMerge(git, 'HEAD', sha) };
   },
   log: (line) => {
     console.log(line);
