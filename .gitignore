@@ -38,3 +38,6 @@ stryker.log
 
 # implement-epic's progress ledger — per-session scratch, survives compaction but not the PR.
 .claude/epic-ledger.md
+
+# Claude Code subagent worktrees — transient nested checkouts, never committed.
+.claude/worktrees/
