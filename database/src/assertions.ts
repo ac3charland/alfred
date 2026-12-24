@@ -365,11 +365,25 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
           await first.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
           // While the first swap is still uncommitted, nudge the same story again.
           await second.query('set role authenticated');
+          const { rows: backend } = await second.query<{ pid: number }>(
+            `select pg_backend_pid() as pid`,
+          );
           const secondSwap = second.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]).then(
             () => 'ok' as const,
             (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
           );
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          // Commit only once the second swap is genuinely queued on the first one's row lock.
+          let waiting = false;
+          for (let poll = 0; poll < 100 && !waiting; poll += 1) {
+            const { rows: activity } = await client.query<{ waiting: boolean }>(
+              `select exists (select 1 from pg_stat_activity
+                               where pid = $1 and wait_event_type = 'Lock') as waiting`,
+              [backend[0]?.pid],
+            );
+            waiting = activity[0]?.waiting === true;
+            if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          if (!waiting) throw new Error('the overlapping swap never waited on the first');
           await first.query('commit');
           const failure = await secondSwap;
           if (failure !== 'ok') throw new Error(`the overlapping swap failed: ${failure.message}`);

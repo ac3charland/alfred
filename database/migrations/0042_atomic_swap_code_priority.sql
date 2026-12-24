@@ -16,8 +16,10 @@
 --
 -- THE FIX. Lock both rows first (in ref order, so an a↔b racing a b↔a can't deadlock), so an
 -- overlapping swap waits and then reads the committed ranks. And since 0031 made
--- `code_items_priority_key` DEFERRABLE, the exchange is one UPDATE with the check deferred to
--- commit: no sentinel, and no rank outside the pair is ever written.
+-- `code_items_priority_key` DEFERRABLE, the exchange is one UPDATE: a deferrable constraint, even
+-- `initially immediate`, is checked at the END of the statement rather than per row, so the two
+-- rows can trade ranks in place. No sentinel, and no rank outside the pair is ever written. (No
+-- `set constraints ... deferred` either — it would outlive this call in a caller's transaction.)
 create or replace function swap_code_priority(p_a text, p_b text)
 returns setof code_items language plpgsql security invoker as $$
 declare a_pri double precision; b_pri double precision;
@@ -28,8 +30,6 @@ begin
   if a_pri is null or b_pri is null then
     raise exception 'swap_code_priority: unknown ref (% / %)', p_a, p_b;
   end if;
-  -- For THIS transaction only; the uniqueness check still runs, at commit.
-  set constraints code_items_priority_key deferred;
   return query
     update code_items
        set priority = case when ref = p_a then b_pri else a_pri end
