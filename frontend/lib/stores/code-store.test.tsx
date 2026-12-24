@@ -2290,8 +2290,9 @@ describe('code-store', () => {
           ]);
 
           let committed!: Promise<void>;
-          act(() => {
+          await act(async () => {
             committed = result.current.actions.commitReorderBatch([stepOne, stepTwo]);
+            await Promise.resolve();
           });
           // The first swap's answer (ALF-1 at 2) is already stale: the second swap moved it on.
           await act(async () => {
@@ -2314,6 +2315,125 @@ describe('code-store', () => {
           expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
         });
 
+        it('once its last swap is answered, the server rank wins — including over the optimistic one', async () => {
+          mockReorderCode.mockResolvedValueOnce([
+            // The server disagrees (another tab moved things first): its answer is the truth.
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 7 }),
+            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+          ]);
+          const { result } = renderFour();
+          let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          });
+          await act(async () => {
+            await result.current.actions.commitReorderBatch([step]);
+          });
+          expect(prioritiesById(result.current.backlog)).toMatchObject({ i1: 7, i2: 1 });
+
+          // Released: a later realtime rank for the swapped rows applies again.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: -1 }));
+          expect(result.current.backlog[0]?.ref).toBe('ALF-1');
+        });
+
+        it('a failed swap releases its rows too, so a later realtime rank applies', async () => {
+          mockReorderCode.mockRejectedValueOnce(new Error('swap failed'));
+          const { result } = renderFour();
+          let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          });
+          await act(async () => {
+            await result.current.actions.commitReorderBatch([step]);
+          });
+          expect(prioritiesById(result.current.backlog)).toMatchObject({ i1: 1, i2: 2 });
+
+          emitUpdate(makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: -1 }));
+          expect(result.current.backlog[0]?.ref).toBe('ALF-2');
+        });
+
+        it('a second batch waits for the first to finish, so the server applies swaps in click order', async () => {
+          let resolveFirst!: (rows: CodeItem[]) => void;
+          mockReorderCode
+            .mockImplementationOnce(
+              () =>
+                new Promise<CodeItem[]>((resolve) => {
+                  resolveFirst = resolve;
+                }),
+            )
+            .mockResolvedValueOnce([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+              makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+            ]);
+          const { result } = renderFour();
+
+          // Two bursts a debounce window apart: each flushes its own batch.
+          let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          });
+          let first!: Promise<void>;
+          await act(async () => {
+            first = result.current.actions.commitReorderBatch([stepOne]);
+            await Promise.resolve();
+          });
+          act(() => {
+            stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+          });
+          let second!: Promise<void>;
+          await act(async () => {
+            second = result.current.actions.commitReorderBatch([stepTwo]);
+            await Promise.resolve();
+          });
+          await act(async () => {
+            await Promise.resolve();
+          });
+          expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+          await act(async () => {
+            resolveFirst([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+              makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+            ]);
+            await first;
+            await second;
+          });
+          expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
+        });
+
+        it("a jump's answer doesn't re-rank a row whose later swap is still in flight", async () => {
+          let resolveMove!: (rows: CodeItem[]) => void;
+          mockMoveCode.mockImplementationOnce(
+            () =>
+              new Promise<CodeItem[]>((resolve) => {
+                resolveMove = resolve;
+              }),
+          );
+          const { result } = renderFour();
+
+          // Jump ALF-4 to the top (0), then nudge it Down past ALF-1 before the jump is answered.
+          act(() => {
+            result.current.actions.applyMoveOptimistic('ALF-4', true);
+          });
+          let moved!: Promise<void>;
+          act(() => {
+            moved = result.current.actions.commitMove('ALF-4', true, 4);
+          });
+          act(() => {
+            result.current.actions.applyReorderOptimistic('ALF-4', 'ALF-1');
+          });
+          expect(result.current.backlog.map((s) => s.ref).slice(0, 2)).toEqual(['ALF-1', 'ALF-4']);
+
+          await act(async () => {
+            resolveMove([makeSavedSidecar({ item_id: 'i4', ref: 'ALF-4', priority: 0 })]);
+            await moved;
+          });
+          // Not ALF-4 back at 0 beside ALF-1: the swap already put it at 1.
+          expect(prioritiesById(result.current.backlog)).toMatchObject({ i1: 0, i4: 1 });
+        });
+
         it('a realtime echo of an in-flight swap leaves both rows where the swap put them', async () => {
           let resolveSwap!: (rows: CodeItem[]) => void;
           mockReorderCode.mockImplementationOnce(
@@ -2329,8 +2449,9 @@ describe('code-store', () => {
             step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
           });
           let committed!: Promise<void>;
-          act(() => {
+          await act(async () => {
             committed = result.current.actions.commitReorderBatch([step]);
+            await Promise.resolve();
           });
 
           // The swap's row changes stream back before its response does — including a parked

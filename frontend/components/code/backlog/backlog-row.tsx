@@ -108,6 +108,22 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
     // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
   }, MOVE_SYNC_DEBOUNCE_MS);
 
+  // A row can unmount mid-burst (a filter change, a navigation), which cancels the debounce. Its
+  // swaps are already on screen and the store holds their rows' priority until they're answered
+  // (ALF-250), so send them now instead of dropping them.
+  const commitReorderRef = React.useRef(commitReorder);
+  React.useEffect(() => {
+    commitReorderRef.current = commitReorder;
+  }, [commitReorder]);
+  React.useEffect(
+    () => () => {
+      const steps = reorderStepsRef.current;
+      reorderStepsRef.current = [];
+      if (steps.length > 0) void commitReorderRef.current(steps);
+    },
+    [],
+  );
+
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
     const step = applyReorder(storyRef, neighbourRef);

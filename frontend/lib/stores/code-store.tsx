@@ -560,6 +560,9 @@ export function CodeProvider({
   // a row holds one, any server priority for it — a realtime echo, or an earlier step's response —
   // is older than what the tab shows, so it is dropped rather than snapping the row back.
   const heldPrioritiesRef = React.useRef(new Map<string, number>());
+  // The tail of the reorder batches sent so far; each new batch waits on it (`sendReorderBatch`
+  // never rejects, so one failure can't stall the queue).
+  const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
 
   const { showToast } = useToastActions();
   // The stable (`[]`) action closures surface a failed write as a toast (ALF-33). They can't
@@ -690,6 +693,50 @@ export function CodeProvider({
   }, [showToast]);
 
   const actions = React.useMemo<CodeActions>(() => {
+    async function sendReorderBatch(steps: ReorderStep[]): Promise<void> {
+      for (const [index, step] of steps.entries()) {
+        try {
+          const rows = await api.reorderCode(step.ref, step.neighbourRef);
+          releasePriority(heldPrioritiesRef.current, step.aItemId);
+          releasePriority(heldPrioritiesRef.current, step.bItemId);
+          // Apply each returned sidecar through the one projection. Its priority is the real
+          // one only once no later swap on that row is still pending.
+          for (const row of rows) {
+            dispatch({
+              type: 'patchStory',
+              itemId: row.item_id,
+              patch: withoutHeldPriority(
+                codeItemToStoryPatch(row),
+                heldPrioritiesRef.current.has(row.item_id),
+              ),
+            });
+          }
+        } catch {
+          // This step and everything queued behind it never reached the server — undo them,
+          // in reverse, so each rollback exactly cancels its own swap. Steps before this one
+          // already committed, so they're left as they are.
+          for (let i = steps.length - 1; i >= index; i -= 1) {
+            const failed = steps[i];
+            if (failed === undefined) continue;
+            releasePriority(heldPrioritiesRef.current, failed.aItemId);
+            releasePriority(heldPrioritiesRef.current, failed.bItemId);
+            dispatch({
+              type: 'patchStory',
+              itemId: failed.aItemId,
+              patch: { priority: failed.aPriorityBefore },
+            });
+            dispatch({
+              type: 'patchStory',
+              itemId: failed.bItemId,
+              patch: { priority: failed.bPriorityBefore },
+            });
+          }
+          showToastRef.current("Couldn't reorder story");
+          return;
+        }
+      }
+    }
+
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
     // known to the Code view, and one crossing from Tasks), so neither relies on `this`.
     async function admitToFactory(
@@ -1264,48 +1311,12 @@ export function CodeProvider({
         holdPriority(heldPrioritiesRef.current, bItemId);
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            releasePriority(heldPrioritiesRef.current, step.aItemId);
-            releasePriority(heldPrioritiesRef.current, step.bItemId);
-            // Apply each returned sidecar through the one projection. Its priority is the real
-            // one only once no later swap on that row is still pending.
-            for (const row of rows) {
-              dispatch({
-                type: 'patchStory',
-                itemId: row.item_id,
-                patch: withoutHeldPriority(
-                  codeItemToStoryPatch(row),
-                  heldPrioritiesRef.current.has(row.item_id),
-                ),
-              });
-            }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              releasePriority(heldPrioritiesRef.current, failed.aItemId);
-              releasePriority(heldPrioritiesRef.current, failed.bItemId);
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
-              });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
-          }
-        }
+      commitReorderBatch(steps) {
+        // One batch at a time (ALF-250): swaps don't commute, so a burst flushed while an earlier
+        // one is still in flight must reach the server after it, in click order.
+        const run = reorderQueueRef.current.then(() => sendReorderBatch(steps));
+        reorderQueueRef.current = run;
+        return run;
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1335,7 +1346,14 @@ export function CodeProvider({
         try {
           const rows = await api.moveCode(ref, toTop);
           for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
+            dispatch({
+              type: 'patchStory',
+              itemId: row.item_id,
+              patch: withoutHeldPriority(
+                codeItemToStoryPatch(row),
+                heldPrioritiesRef.current.has(row.item_id),
+              ),
+            });
           }
         } catch {
           dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
@@ -1363,7 +1381,14 @@ export function CodeProvider({
         try {
           const rows = await api.moveCodeInProject(ref, toTop);
           for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
+            dispatch({
+              type: 'patchStory',
+              itemId: row.item_id,
+              patch: withoutHeldPriority(
+                codeItemToStoryPatch(row),
+                heldPrioritiesRef.current.has(row.item_id),
+              ),
+            });
           }
         } catch {
           dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
