@@ -836,15 +836,14 @@ describe('the shepherd step', () => {
   });
 
   it.each(prompts)(
-    '%s keeps the rule for a repo without the skill: subscribe, one check-in at most',
+    '%s keeps the rule for a repo without the skill: subscribe, and set no timer',
     (_name, url) => {
       const line = shepherdLine(parse(url).prompt ?? '');
       expect(line).toMatch(/if the skill is absent/i);
       expect(line).toMatch(/subscribe to its activity/i);
       expect(line).toMatch(/fix CI failures and answer comments/i);
       expect(line).toMatch(/resolve any conflict another merge creates/i);
-      expect(line).toMatch(/at most one check-in, no more than an hour out/i);
-      expect(line).toMatch(/never a recurring one/i);
+      expect(line).toMatch(/never set a timer or scheduled check-in on it/i);
     },
   );
 
@@ -899,7 +898,7 @@ describe('the adversarial-review step', () => {
       expect(line).toMatch(/completion notification/i);
       expect(line).not.toMatch(/foreground/i);
       // The wait happens after the PR opens, so say outright it isn't the check-in the next
-      // line rations.
+      // line forbids.
       expect(line).toMatch(/not a check-in/i);
       // Right after the pre-PR self-check and right before the shepherd step, so it can't
       // be read as a pre-PR gate or land after the notes.

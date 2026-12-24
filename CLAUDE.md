@@ -194,7 +194,7 @@ Being told to skip a step implies skipping all later steps as well:
 ### Once the PR is open: shepherd it
 
 **Read the `shepherd` skill as soon as a PR is open**, before you subscribe to it or schedule
-anything about it. It owns how a session watches its PR, fixes conflicts, and when it may check in.
+anything about it. It owns how a session watches its PR and fixes conflicts, without timers.
 
 ---
 

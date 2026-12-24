@@ -202,11 +202,11 @@ function htmlPreviewStep(project: Project): string {
  * The shepherd step every phase prompt carries, verbatim: how a session looks after its PR once
  * it's open. The shepherd skill owns the policy; the prompt points at it because by the time a
  * session is tempted to schedule a wakeup it has stopped discovering files on its own. The
- * fallback keeps the load-bearing rules (subscribe, resolve conflicts, one check-in at most) for a
+ * fallback keeps the load-bearing rules (subscribe, resolve conflicts, set no timer) for a
  * project repo that hasn't had the skill dropped in.
  */
 function shepherdStep(): string {
-  return `Once the PR is open, follow the shepherd skill at \`${SHEPHERD_SKILL_PATH}\` where present. If the skill is absent: subscribe to its activity, fix CI failures and answer comments as they arrive, resolve any conflict another merge creates, and schedule at most one check-in, no more than an hour out, never a recurring one.`;
+  return `Once the PR is open, follow the shepherd skill at \`${SHEPHERD_SKILL_PATH}\` where present. If the skill is absent: subscribe to its activity, fix CI failures and answer comments as they arrive, resolve any conflict another merge creates, and never set a timer or scheduled check-in on it.`;
 }
 
 /**
@@ -218,7 +218,7 @@ function shepherdStep(): string {
  * the bypass lane loads no skill at all. So the step carries the load-bearing details itself: the
  * explicit model (a subagent left unset inherits the implementer's), report-only, and the wait for
  * its completion notification — a background dispatch, since the harness backgrounds a subagent
- * whatever it is asked — which it names as not the check-in the very next line rations.
+ * whatever it is asked — which it names as not the check-in the very next line forbids.
  *
  * The implementer — possibly the weaker model — is the one judging which findings are legitimate,
  * so the step makes it record every disposition in the PR description, where the human can audit
