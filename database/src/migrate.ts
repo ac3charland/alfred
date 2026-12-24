@@ -13,27 +13,12 @@ export const MIGRATIONS_DIR = path.resolve(
 );
 
 /**
- * Lexicographic sort returning a copy. `unicorn/no-array-sort` forbids the mutating
- * `.sort()`, and `toSorted()` needs ES2023 while this package targets ES2022 — so use
- * an explicit insertion loop (matching `tools/demo-lint`).
- */
-export function sorted(items: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const item of items) {
-    const insertAt = out.findIndex((existing) => existing > item);
-    if (insertAt === -1) out.push(item);
-    else out.splice(insertAt, 0, item);
-  }
-  return out;
-}
-
-/**
  * The migration files in apply order. Migrations are named `NNNN_name.sql` and applied
  * in filename order, so a lexicographic sort of the `*.sql` files is the exact prod order.
  */
 export function migrationFiles(dir: string = MIGRATIONS_DIR): string[] {
   const names = readdirSync(dir).filter((name) => name.endsWith('.sql'));
-  return sorted(names).map((name) => path.join(dir, name));
+  return names.toSorted().map((name) => path.join(dir, name));
 }
 
 /**

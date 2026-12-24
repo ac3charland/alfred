@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { WikiPageIndexRow, WikiSearchHit } from '@/lib/types';
 import { compareWikiMatches, rankWikiPage } from '@/lib/wiki/match';
 
@@ -22,7 +21,7 @@ export function titleMatches(
     if (rank !== null) ranked.push({ page, rank, updated: page.updated });
   }
   // Stable, so pages tied on rank and date keep the index order they arrived in.
-  return stableSorted(ranked, compareWikiMatches).map(({ page }) => page);
+  return ranked.toSorted(compareWikiMatches).map(({ page }) => page);
 }
 
 /** One "In page text" row: the page and the snippet the body search found in it. */

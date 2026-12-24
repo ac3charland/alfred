@@ -190,26 +190,12 @@ earlier ones for the same rule key. This means:
   }
   ```
 
-**`unicorn/no-array-reduce` + `unicorn/no-array-sort` + `toSorted` circular constraint**
+**Sorting and reversing: use `toSorted` / `toReversed`**
 
-When you have both `unicorn/no-array-sort` (forbids `.sort()`) AND `unicorn/no-array-reduce` (forbids `.reduce()`), and `tsconfig` targets ES2022 (so `toSorted` is not in the lib), you get a circular constraint: can't use `.sort()`, can't use `.reduce()`, can't use `.toSorted()`. The escape hatch is an explicit insertion-sort `for` loop:
-
-```ts
-const sorted: T[] = [];
-for (const item of items) {
-  const insertAt = sorted.findIndex((existing) => compare(existing, item) > 0);
-  if (insertAt === -1) sorted.push(item);
-  else sorted.splice(insertAt, 0, item);
-}
-```
-
-This creates a new array (satisfies `.sort()` mutation concern) using a loop (not `.reduce()`) and works in ES2022 (no `toSorted` needed).
-
-The same `lib: ["ES2022"]` gap makes a plain, unqualified `Array#toSorted` call fail typecheck
-too — `Unsafe call of a type that could not be resolved` — wherever order doesn't actually
-matter. When the goal is only "do these two lists have the same elements" (e.g. pinning a
-column-name constant against a fixture's keys), skip sorting entirely and compare key **sets**
-with `toStrictEqual`: `expect(new Set(listedColumns)).toStrictEqual(new Set(fixtureColumns))`
+`unicorn/no-array-sort` and `unicorn/no-array-reverse` forbid the in-place forms. Every package's
+`lib` is ES2023, so call `toSorted` / `toReversed` directly (stable, returns a copy; spread a
+`Set`/`Map` iterator first) rather than writing a sort helper. When the goal is only "do these two
+lists have the same elements", compare key **sets** with `toStrictEqual`
 (`frontend/lib/data/reader.test.ts`).
 
 **Two rules make a charset name and an invisible-character class unwritable as spelled**

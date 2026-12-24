@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { CommAccount, CommMessage, CommTier } from '@/lib/types';
 
 import { type ShelfConversation, groupConversations } from './conversations';
@@ -128,7 +127,7 @@ export function readerClaimedCount(messages: CommMessage[]): number {
 
 /** Newest first — the order every tier and the shelf read in. */
 function byArrivalDescending(messages: CommMessage[]): CommMessage[] {
-  return stableSorted(messages, (a, b) => b.received_at.localeCompare(a.received_at));
+  return messages.toSorted((a, b) => b.received_at.localeCompare(a.received_at));
 }
 
 /** Rank of a counted tier: lower is louder. */

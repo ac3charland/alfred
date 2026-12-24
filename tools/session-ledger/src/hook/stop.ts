@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import type { GitRunner } from '../git.ts';
-import { byString, sortedBy } from '../sort.ts';
 import type { JsonObject } from '../types.ts';
 import { named } from './failure.ts';
 import { promptFields } from './prompt.ts';
@@ -42,7 +41,7 @@ function readSubagents(transcriptPath: string): Subagents {
   let usage: UsageByModel = {};
   let unreadable = false;
   let partial = false;
-  for (const name of sortedBy(names, byString)) {
+  for (const name of names.toSorted()) {
     try {
       const entries = parseJsonl(readFileSync(path.join(dir, name), 'utf8'));
       usage = mergeUsage(usage, usageByModel(entries));
@@ -93,6 +92,6 @@ export function stopBody(args: {
     ...totals,
     subagent_count: subagents.count,
     usage_by_model: { main: mainUsage, subagents: subagents.usage },
-    warnings: sortedBy(warnings, byString),
+    warnings: [...warnings].toSorted(),
   };
 }

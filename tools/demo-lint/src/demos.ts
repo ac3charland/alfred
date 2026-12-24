@@ -76,27 +76,11 @@ export interface DemosContext {
   readonly outdatedTrunkRef: string | undefined;
 }
 
-/**
- * A lexicographic sort that returns a copy. `unicorn/no-array-sort` forbids the
- * mutating `.sort()`, and `toSorted()` needs ES2023 while this package targets
- * ES2022 — so use an explicit insertion loop (matching `tools/skill-lint`).
- */
-function sorted(items: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const item of items) {
-    const insertAt = out.findIndex((existing) => existing > item);
-    if (insertAt === -1) out.push(item);
-    else out.splice(insertAt, 0, item);
-  }
-  return out;
-}
-
 function listRootFiles(demosDir: string): string[] {
-  return sorted(
-    readdirSync(demosDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => entry.name),
-  );
+  return readdirSync(demosDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .toSorted();
 }
 
 /**
@@ -150,7 +134,7 @@ function collectDeclaredBranches(demosDir: string): string[] {
     const branch = readDeclaredBranch(file);
     if (branch !== undefined && !branches.includes(branch)) branches.push(branch);
   }
-  return sorted(branches);
+  return branches.toSorted();
 }
 
 /** True when `dir` exists, is a directory, and is not empty. */

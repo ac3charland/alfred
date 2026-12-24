@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { ReaderPostListItem } from '@/lib/types';
 
 /**
@@ -25,8 +24,7 @@ export function isArchived(post: ReaderPostListItem): boolean {
  * preserved for two posts with the same instant, rather than left to the sort's whim).
  */
 export function byReceivedDescending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
-  return stableSorted(
-    posts,
+  return posts.toSorted(
     (a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
   );
 }

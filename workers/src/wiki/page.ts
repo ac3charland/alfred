@@ -36,7 +36,7 @@ const NUL = '\u0000';
  * before it. YAML's `"\ud800"` escape decodes to one, and Postgres refuses it in `text` just as it
  * refuses NUL — failing the whole batch, and the same page lands in every run's batch. Each is
  * replaced by U+FFFD, exactly as `String.prototype.toWellFormed` would (ES2024, outside this
- * package's ES2022 lib).
+ * package's `lib`).
  */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
@@ -233,30 +233,6 @@ export function resolveLink(pagePath: string, href: string): string | undefined 
   return WIKI_PAGE_PATH.test(resolved) ? resolved : undefined;
 }
 
-/**
- * `items` in plain code-unit order of `key` (stable whatever the locale), as a new array. A binary
- * insertion rather than `.sort()` (unicorn/no-array-sort) or `.toSorted()` (not in this package's
- * ES2022 lib) — see the eslint skill's circular-constraint note — and binary so a first sync over
- * a whole tree stays O(n log n) comparisons inside the 10ms CPU budget.
- */
-export function sortedBy<T>(items: Iterable<T>, key: (item: T) => string): T[] {
-  const sorted: T[] = [];
-  const keys: string[] = [];
-  for (const item of items) {
-    const itemKey = key(item);
-    let low = 0;
-    let high = keys.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if ((keys[middle] ?? '') <= itemKey) low = middle + 1;
-      else high = middle;
-    }
-    sorted.splice(low, 0, item);
-    keys.splice(low, 0, itemKey);
-  }
-  return sorted;
-}
-
 /** The page's outbound wiki links: resolved, deduped, the page itself dropped, sorted. */
 function linksOf(pagePath: string, body: string): string[] {
   const resolved = new Set<string>();
@@ -264,7 +240,7 @@ function linksOf(pagePath: string, body: string): string[] {
     const path = resolveLink(pagePath, href);
     if (path !== undefined && path !== pagePath) resolved.add(path);
   }
-  return sortedBy(resolved, (path) => path);
+  return [...resolved].toSorted();
 }
 
 /** A page as the snapshot stores it when there is no frontmatter to trust. */

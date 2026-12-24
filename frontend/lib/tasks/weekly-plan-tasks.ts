@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { ItemNode } from '@/lib/tree';
 
 /** How far through its tasks a week has got. */
@@ -37,7 +36,7 @@ export function plannedRoots(roots: readonly ItemNode[], planId: string): ItemNo
     }
   };
   walk(roots, false);
-  return stableSorted(found, (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return found.toSorted((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
 /**

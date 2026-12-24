@@ -9,7 +9,6 @@
  */
 import type { CreateItemInput, CreateProjectInput } from '@/lib/api-client';
 import { isPastDue, normalizeDueTime } from '@/lib/date-utils';
-import { stableSorted } from '@/lib/sort';
 import type { CodeStory, Epic, Folder, Item, Project } from '@/lib/types';
 
 export type ItemNode = Item & {
@@ -57,10 +56,9 @@ export function buildTree(items: Item[]): ItemNode[] {
  * `sort_order`.
  */
 function sortRoots(nodes: ItemNode[]): ItemNode[] {
-  // Stable sort (see lib/sort `stableSorted`): unicorn/no-array-sort forbids the mutating .sort()
-  // and toSorted() needs ES2023 while tsconfig targets ES2022. Equal timestamps never displace an
-  // earlier sibling. ISO timestamps compare lexicographically — negated here for newest-first.
-  const sorted = stableSorted(nodes, (a, b) =>
+  // Equal timestamps never displace an earlier sibling (the sort is stable). ISO timestamps
+  // compare lexicographically — negated here for newest-first.
+  const sorted = nodes.toSorted((a, b) =>
     a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
   );
   return sorted.map((node): ItemNode => ({ ...node, children: sortChildren(node.children) }));
@@ -70,11 +68,11 @@ function sortRoots(nodes: ItemNode[]): ItemNode[] {
  * Sort a subtask group **ascending** by `sort_order` (lower = earlier), recursing at every depth.
  * `sort_order` is seeded from created_at (ALF-117), so an un-reordered group still reads oldest-
  * first — the same order as before manual ordering existed; a drag is the only thing that
- * diverges it. Equal ranks keep insertion order (stableSorted), never displacing an earlier
+ * diverges it. Equal ranks keep insertion order (the sort is stable), never displacing an earlier
  * sibling.
  */
 function sortChildren(nodes: ItemNode[]): ItemNode[] {
-  const sorted = stableSorted(nodes, (a, b) => a.sort_order - b.sort_order);
+  const sorted = nodes.toSorted((a, b) => a.sort_order - b.sort_order);
   return sorted.map((node): ItemNode => ({ ...node, children: sortChildren(node.children) }));
 }
 

@@ -266,14 +266,9 @@ const patches = (calls: Call[]): Call[] => calls.filter((call) => call.method ==
  * first. A judged-by-model write is now two patches (a freshness check, then the write itself),
  * so the last match is what every caller actually means by "the patch"; for every other path
  * there is only ever one match, so this is unchanged for them.
- *
- * Written as filter-then-index rather than `.findLast(...)`: this package's `lib` target is
- * ES2022 (`Array.prototype.findLast` is ES2023), so that reads as `any` and fails type-checking.
  */
-const patchOf = (calls: Call[], id: string): Call | undefined => {
-  const matching = patches(calls).filter((call) => call.url.includes(`id=eq.${id}`));
-  return matching.at(-1);
-};
+const patchOf = (calls: Call[], id: string): Call | undefined =>
+  patches(calls).findLast((call) => call.url.includes(`id=eq.${id}`));
 
 const verdicts = (calls: Call[]): Call[] =>
   calls.filter((call) => call.url.includes('/rest/v1/comm_verdicts'));
