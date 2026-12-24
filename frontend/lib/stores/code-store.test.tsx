@@ -2298,6 +2298,70 @@ describe('code-store', () => {
         expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
       });
+
+      // ALF-250: mid-burst, the server's reply (and realtime echo) for an EARLIER step carries a
+      // rank the user has already clicked past. Applying it snapped the row back up, then the
+      // later steps slid it down again — and left it tied with a neighbour in between.
+      it('holds the optimistic order while later steps of the burst are still in flight', async () => {
+        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+        let releaseSecond!: () => void;
+        mockReorderCode
+          .mockResolvedValueOnce([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+          ])
+          .mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                releaseSecond = () => {
+                  resolve([
+                    makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+                    makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+                  ]);
+                };
+              }),
+          );
+        const { result } = renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          {
+            wrapper: makeWrapper({
+              projects: [PROJECT_A],
+              epics: [epic],
+              stories: [high, low, third],
+            }),
+          },
+        );
+
+        let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        act(() => {
+          stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+        });
+        act(() => {
+          stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+        });
+        let batch!: Promise<void>;
+        await act(async () => {
+          batch = result.current.actions.commitReorderBatch([stepOne, stepTwo]);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        // Step one has answered and its realtime echo lands; step two is still in flight.
+        expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+
+        await act(async () => {
+          releaseSecond();
+          await batch;
+        });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+      });
     });
 
     describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {

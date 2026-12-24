@@ -13,6 +13,7 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -255,6 +256,30 @@ describe('fetchCommsSnapshot', () => {
     timeout.abort();
 
     await expect(read).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(15_000);
+    timeoutSpy.mockRestore();
+  });
+});
+
+describe('reorderCode', () => {
+  // ALF-250: Backlog swaps are sent one batch after another, so a hung swap would hold every later
+  // nudge in the tab behind it — applied on screen, never saved.
+  it('gives up after 15s, so a hung swap fails rather than stalling the swaps queued behind it', async () => {
+    const timeout = new AbortController();
+    const timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    globalThis.fetch = jest.fn(
+      (_path: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation timed out.', 'TimeoutError'));
+          });
+        }),
+    ) as unknown as typeof fetch;
+
+    const swap = reorderCode('ALF-1', 'ALF-2');
+    timeout.abort();
+
+    await expect(swap).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
   });

@@ -567,6 +567,11 @@ export function CodeProvider({
   // whatever these two hold" — so batches only compose if the server applies them in click order;
   // each new batch waits on this tail instead of racing the one still in flight.
   const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
+  // How many applied-but-unanswered chevron swaps touch each story (ALF-250). While a story has
+  // one, a server reply or realtime echo for an EARLIER swap carries a rank the user has already
+  // clicked past — applying it snapped the row back up, then slid it down as later steps landed.
+  // So its `priority` is left to the optimistic state until its last swap answers.
+  const pendingSwapsRef = React.useRef(new Map<string, number>());
   React.useEffect(() => {
     showToastRef.current = showToast;
   }, [showToast]);
@@ -605,11 +610,9 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      dispatch({
-        type: 'patchStory',
-        itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
-      });
+      const patch = deliveredColumns(codeItemToStoryPatch(row));
+      if ((pendingSwapsRef.current.get(row.item_id) ?? 0) > 0) delete patch.priority;
+      dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -1257,6 +1260,9 @@ export function CodeProvider({
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
+        for (const itemId of [aItemId, bItemId]) {
+          pendingSwapsRef.current.set(itemId, (pendingSwapsRef.current.get(itemId) ?? 0) + 1);
+        }
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
       commitReorderBatch(steps) {
@@ -1264,15 +1270,16 @@ export function CodeProvider({
           for (const [index, step] of steps.entries()) {
             try {
               const rows = await api.reorderCode(step.ref, step.neighbourRef);
-              // Apply each returned sidecar through the one projection (carries the real priority).
+              const settled = settleSwap(pendingSwapsRef.current, step);
+              // Apply each returned sidecar through the one projection (carries the real priority)
+              // — but a story with a later swap still in flight keeps its optimistic rank.
               for (const row of rows) {
-                dispatch({
-                  type: 'patchStory',
-                  itemId: row.item_id,
-                  patch: codeItemToStoryPatch(row),
-                });
+                const patch = codeItemToStoryPatch(row);
+                if (!settled.has(row.item_id)) delete patch.priority;
+                dispatch({ type: 'patchStory', itemId: row.item_id, patch });
               }
             } catch {
+              for (const failed of steps.slice(index)) settleSwap(pendingSwapsRef.current, failed);
               // This step and everything queued behind it never reached the server — undo them,
               // in reverse, so each rollback exactly cancels its own swap. Steps before this one
               // already committed, so they're left as they are.
@@ -1295,7 +1302,8 @@ export function CodeProvider({
             }
           }
         };
-        const batch = reorderQueueRef.current.then(run);
+        // `run` handles its own failures; the second `run` keeps the queue moving regardless.
+        const batch = reorderQueueRef.current.then(run, run);
         reorderQueueRef.current = batch;
         return batch;
       },
@@ -1502,6 +1510,24 @@ function byPriorityAsc(a: CodeStory, b: CodeStory): number {
  */
 function byRecentlyUpdatedDesc(a: CodeStory, b: CodeStory): number {
   return (b.code_updated_at ?? '').localeCompare(a.code_updated_at ?? '');
+}
+
+/**
+ * Mark one of `step`'s chevron swaps answered in the per-story in-flight count (ALF-250), and
+ * return the stories it leaves with no swap still in flight — the ones whose server rank may now
+ * replace the optimistic one.
+ */
+function settleSwap(pending: Map<string, number>, step: ReorderStep): Set<string> {
+  const settled = new Set<string>();
+  for (const itemId of [step.aItemId, step.bItemId]) {
+    const left = (pending.get(itemId) ?? 1) - 1;
+    if (left > 0) pending.set(itemId, left);
+    else {
+      pending.delete(itemId);
+      settled.add(itemId);
+    }
+  }
+  return settled;
 }
 
 /**

@@ -458,6 +458,9 @@ export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
     method: 'POST',
     body: JSON.stringify({ a, b }),
+    // Swaps are sent one batch after another (ALF-250): a hung one would hold every later nudge
+    // behind it, so after 15s it fails and the batch rolls back.
+    signal: AbortSignal.timeout(15_000),
   });
   return rows;
 }
