@@ -2345,6 +2345,19 @@ describe('code-store', () => {
         expect(refs(result)).toEqual(['ALF-4', 'ALF-2', 'ALF-3', 'ALF-1']);
       });
 
+      it('a failed swap releases its stories, so a later realtime echo applies again', async () => {
+        mockReorderCode.mockRejectedValueOnce(new Error('swap failed'));
+        const { result } = renderBacklog();
+        const steps = [clickDown(result)];
+        await act(async () => {
+          await result.current.actions.commitReorderBatch(steps);
+        });
+        expect(refs(result)).toEqual(['ALF-1', 'ALF-2', 'ALF-3', 'ALF-4']);
+
+        emitUpdate(sidecar(1, 5));
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-4', 'ALF-1']);
+      });
+
       it('a burst that flushes while an earlier one is still syncing waits its turn, then lands where it was clicked', async () => {
         const pending = deferReorders();
         const { result } = renderBacklog();
