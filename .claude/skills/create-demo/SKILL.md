@@ -39,10 +39,10 @@ open the PR. The `showboat` skill covers the CLI that writes the doc.
    | --- | --- |
    | a refined story | every item in the spec's `#ac`, *Review focus* included |
    | skip-refinement | each requirement in the plan you settled with the human |
-   | a bug | the reported symptom, plus every other place the same cause broke |
-   | an epic | the acceptance criteria you briefed each slice with |
+   | a bug | the reported symptom, plus each other place the same cause reached that this fix repairs |
+   | an epic | every decision and story slice in the epic spec |
 
-   Anything else you built that a user would notice goes at the end, marked `Added`.
+   Anything else you built that a user would notice goes at the end, as `Added · <what it does>`.
 2. **Choose the evidence for each**, by the surface it shows on ([Choosing evidence](#choosing-evidence)).
    One capture can serve several criteria.
 3. **Start the doc with its coverage table**, before capturing anything: it is your shot list.
@@ -60,7 +60,9 @@ When a later commit changes what a criterion shows, recapture it and fix its row
 
 ## The coverage table
 
-It goes under a short intro and a link to the spec, at the archived path it has once the PR merges:
+It goes under a short intro that links the source: a story's spec at the archived path it has once the
+PR merges, an epic's where it already sits (epic specs are never archived). With no spec, say what the
+rows come from: the agreed plan, or the bug report.
 
 ```bash
 DOC=docs/demos/<feature>/<name>.md
@@ -76,7 +78,7 @@ Spec: [ABC-12](../../specs/archive/ABC-12.html)
 | --- | --- |
 | AC1 · a thread's messages collapse to one row | [At rest](#at-rest) |
 | AC2 · re-tiering a thread writes one correction | [Change tier](#change-tier) |
-| AC3 · overlapping ticks claim one digest | Not shown: needs two transactions open at once; pinned by `notifications-assertions.ts`, "two overlapping ticks on one due minute make one claim" |
+| AC3 · the other rows' baselines don't move | Not shown: the claim is that nothing differs; pinned by the `post-row.stories.tsx` snapshots |
 NOTE
 ```
 
@@ -87,9 +89,10 @@ NOTE
 - **Link the section** whose evidence shows it, or one per half for a two-part criterion. Edit rows by
   hand as the captures change shape.
 - **`Not shown` is only for a criterion with nothing to observe**: no screen, response, stored row or
-  command output would differ, as with a lock or a purely internal structure. Say why, and name the
-  test or snapshot that pins it; if none does, write it first. Awkward setup is not a reason: a 400 is one
-  `curl`, and "a retry creates no second item" is a row count after two requests.
+  command output would differ, as with a refactored internal or a claim that something is unchanged.
+  Say why, and name the test or snapshot that pins it; if none does, write it first. Awkward setup is
+  not a reason: a 400 is one `curl`, "a retry creates no second item" is a row count after two
+  requests, and a race is two clients in one script.
 
 ## Choosing evidence
 

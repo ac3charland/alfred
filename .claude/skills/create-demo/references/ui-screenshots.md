@@ -45,7 +45,7 @@ import { makeItem } from './support/constants';
 import { expect, test } from './support/fixtures';
 
 test('capture: complete-a-task flow', async ({ page, seed }) => {
-  await seed({ items: [makeItem('Submit the report')] });
+  await seed({ items: [makeItem('Submit the report', { item_type: 'task' })] });
   await page.goto('/?view=inbox');
   await page.screenshot({ path: '/tmp/flow-1-inbox.png' });
 
@@ -83,21 +83,25 @@ await browser.close();
 ```
 
 Storybook has no clock mock, so `setFixedTime` must come before `goto`, and only works against a
-story whose dates derive from `new Date()`.
+story whose dates derive from `new Date()`. To cross a deadline or midnight in the live app,
+`page.clock.install({ time })` before `goto`, then `page.clock.fastForward('01:00')`. Wait for
+hydration before the jump (`waitForTimeout(1500)`): text is visible sooner, and a page that hydrates
+after midnight hides a stale-date bug.
 
 ## Before and after a fix
 
 1. Commit the fix, then revert it in the working tree: `git checkout origin/main -- <files>`. (Before
    it's committed, `git stash` does the same.)
 2. Rebuild, shoot, embed "before".
-3. Restore it: `git checkout HEAD -- <files>`.
+3. Restore it: `git checkout HEAD -- <files>` (or `git stash pop`).
 4. Rebuild, shoot, embed "after".
 
 ## Gotchas for any still
 
 - **Let motion settle.** `toBeVisible()` and `toHaveClass()` pass while an element is still fading or
   expanding, so the shot catches a half-drawn frame. Gate it on
-  `await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)`.
+  `await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)`. A spinner or
+  pulse never ends, so with one on screen use `await page.waitForTimeout(400)` instead.
 - **Shoot a phone layout with `isMobile: true`**, not `hasTouch` alone. A narrow desktop context
   paints a phantom ~15px strip over the right edge, a clipped layout that isn't there.
   `page.mouse.wheel` still works.
