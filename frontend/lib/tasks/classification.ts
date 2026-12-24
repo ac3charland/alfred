@@ -27,11 +27,14 @@ export const CLASSIFICATION_ORIGIN_LABEL: Record<ClassificationOrigin, string> =
  * owner's later edits never clear `classified_provider`. Reading the provider first would flip
  * such a row to "claimed"; reading the stamp first keeps it the model's, which is true — that is
  * where its labels came from.
+ *
+ * `null` means there is nothing to say: the sweep skips articles, so one that arrived as an article
+ * is never going to be judged, and calling it "not yet classified" would promise otherwise.
  */
 export function classificationOrigin(
-  item: Pick<Item, 'classified_at' | 'classified_provider'>,
-): ClassificationOrigin {
-  if (item.classified_at === null) return 'unjudged';
+  item: Pick<Item, 'item_type' | 'classified_at' | 'classified_provider'>,
+): ClassificationOrigin | null {
+  if (item.classified_at === null) return item.item_type === 'article' ? null : 'unjudged';
   return item.classified_provider === null ? 'claimed' : 'model';
 }
 

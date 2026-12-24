@@ -48,12 +48,18 @@ import { useDepartingItems, useDepartingItemsActions } from '@/lib/stores/depart
 import { useExpansion, useExpansionActions } from '@/lib/stores/expansion-store';
 import { useFolders } from '@/lib/stores/folders-store';
 import { useInboxSelection, useInboxSelectionActions } from '@/lib/stores/inbox-selection-store';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { type ClassifyTarget, useTaskActions, useTasks } from '@/lib/stores/tasks-store';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import { classificationOrigin } from '@/lib/tasks/classification';
-import { dispatchReadiness, researchSentToast, rowDispatchAction } from '@/lib/tasks/dispatch';
+import {
+  articleSentToast,
+  dispatchReadiness,
+  researchSentToast,
+  rowDispatchAction,
+} from '@/lib/tasks/dispatch';
 import { isDispatched } from '@/lib/tasks/residency';
 import type { ItemNode } from '@/lib/tree';
 import { getAncestorTitles, getDescendantIds, hasActiveDescendant, isTempId } from '@/lib/tree';
@@ -154,6 +160,7 @@ export function TaskRow({
   const { showToast } = useToastActions();
   const { writable: wikiWritable } = useWikiConfig();
   const researchConfigured = useResearchConfigured();
+  const instapaperConfigured = useInstapaperConfigured();
   const activeEditor = useActiveEditor();
   const { openEditor, closeEditor } = useActiveEditorActions();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -196,7 +203,7 @@ export function TaskRow({
   // The whole row is a drag source (the row sensors ignore presses on its buttons
   // and inline input, so only a press-and-drag elsewhere lifts it). A task at ANY depth can
   // be dragged to re-parent it; an active task can also be filed into a folder. Which rows may
-  // lift at all — not a completed or temp row, nor a code, knowledge or research ROOT, which
+  // lift at all — not a completed or temp row, nor a code, knowledge, research or article ROOT, which
   // have no legitimate drag target — is `canDrag`, derived with the other flags.
   const { draggedSubtreeIds, activeDragItemType } = useTaskDrag();
   // Item-type flags + drop-target validity (completion/due-date/subtask gating, the drop
@@ -206,6 +213,7 @@ export function TaskRow({
     isCode,
     isKnowledge,
     isResearch,
+    isArticle,
     canAddSubtask,
     isValidDropTarget,
     canChangeType,
@@ -250,7 +258,11 @@ export function TaskRow({
   // the same hasChildren the bulk bar passes, so the row and the press agree by construction.
   const isDispatchReady =
     isInboxRow &&
-    dispatchReadiness(node, node.children.length > 0, { wikiWritable, researchConfigured }).ready;
+    dispatchReadiness(node, node.children.length > 0, {
+      wikiWritable,
+      researchConfigured,
+      instapaperConfigured,
+    }).ready;
 
   // The completion exit: the once-only mutation fire, the navigate-away fallback, and the
   // collapse-end commit, encapsulated. Begin plays the animation (or commits immediately under
@@ -678,6 +690,7 @@ export function TaskRow({
         groupHasTempIds,
         wikiWritable,
         researchConfigured,
+        instapaperConfigured,
       })
     : null;
 
@@ -712,8 +725,8 @@ export function TaskRow({
         showToast('Sent to the wiki');
         return;
       }
-      if (isResearch) {
-        const { message, href } = researchSentToast(1);
+      if (isResearch || isArticle) {
+        const { message, href } = isResearch ? researchSentToast(1) : articleSentToast(1);
         showToast(message, 'default', href);
         return;
       }
@@ -934,7 +947,7 @@ export function TaskRow({
               </IconButton>
 
               {/* Completion is `task`-only: an unclassified row shows no checkbox, just a spacer
-                so its title stays aligned with task rows; a code, knowledge or research row shows
+                so its title stays aligned with task rows; a code, knowledge, research or article row shows
                 its ALF-224 type glyph in the same slot instead, so it still names itself without
                 a row badge. */}
               {isTask ? (
@@ -976,9 +989,9 @@ export function TaskRow({
                   </CheckboxButton>
                 ) /* Completion checkbox — or, while a task is dropped onto this row, a "+" that
                 signals it will become a child here (replaces the checkbox; no animation). */
-              ) : isCode || isKnowledge || isResearch ? (
-                // The ALF-224 type glyph (`code`, a knowledge row's lightbulb or a research row's
-                // binoculars) fills the checkbox slot a row that can't be completed has none of
+              ) : isCode || isKnowledge || isResearch || isArticle ? (
+                // The ALF-224 type glyph (`code`, a knowledge row's lightbulb, a research row's
+                // binoculars or an article's book) fills the checkbox slot a row that can't be completed has none of
                 // — visible at every width, unlike the unclassified spacer below, since it
                 // carries real information rather than reserving blank alignment space.
                 <div
