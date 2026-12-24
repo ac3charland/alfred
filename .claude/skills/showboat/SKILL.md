@@ -550,6 +550,10 @@ hi
 This matches upstream showboat closely, so a doc here could later be re-driven by
 the real Go binary if we ever vendor it.
 
+**Every fence is an exec block, notes included.** A fenced block inside a `note` (a bare
+```` ``` ```` or any language) is parsed back as code `verify` runs. To show captured
+text in prose, use a markdown table or indented lines, not a fence.
+
 ## Maintaining the tool (gotchas)
 
 The CLI is run straight from TypeScript source via Node's native type-stripping
