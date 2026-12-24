@@ -47,6 +47,9 @@ const BUG_SKILL_PATH = '.claude/skills/bug/SKILL.md';
 /** The review-round skill dropped into each project repo; the implementation, bypass and bug prompts point at it. */
 const ADVERSARIAL_REVIEW_SKILL_PATH = '.claude/skills/adversarial-review/SKILL.md';
 
+/** The PR-shepherding skill dropped into each project repo; every launch prompt points at it. */
+const SHEPHERD_SKILL_PATH = '.claude/skills/shepherd/SKILL.md';
+
 /**
  * Document-writing PRs (both refinement phases, and a spike) record where their document ended
  * up rather than alfred guessing it up front. The session's skill — not this prompt — decides the
@@ -196,28 +199,26 @@ function htmlPreviewStep(project: Project): string {
 }
 
 /**
- * The no-scheduled-check-ins guardrail every phase prompt carries, verbatim. CLAUDE.md's "No
- * scheduled check-ins" rule (and each SDLC skill's cross-reference to it) is the source of truth
- * for *why* — this is the one place that rule is deliberately duplicated into the prompt itself
- * rather than only linked, because by the time a session is tempted to schedule a wakeup after
- * opening its PR, it has already stopped reading further files. Scoped to the PROACTIVE case —
- * responding to an inbound CI-failure or comment event stays required, as does scheduling a
- * wakeup to pace this session's own still-in-progress work before the PR exists.
+ * The shepherd step every phase prompt carries, verbatim: how a session looks after its PR once
+ * it's open. The shepherd skill owns the policy; the prompt points at it because by the time a
+ * session is tempted to schedule a wakeup it has stopped discovering files on its own. The
+ * fallback keeps the load-bearing rules (subscribe, resolve conflicts, one check-in at most) for a
+ * project repo that hasn't had the skill dropped in.
  */
-function noScheduledCheckInsStep(): string {
-  return `Once this PR is open, don't proactively schedule a check-in on it (a wakeup, timer, or recurring job polling it, its CI, or its deploy) — left running that's tokens spent finding nothing new. Do respond when a CI failure or comment actually reaches you, via an event subscription (e.g. subscribe_pr_activity) rather than a timer. (Pacing your own work before this PR exists — waiting out a slow check, say — is unaffected and fine.)`;
+function shepherdStep(): string {
+  return `Once the PR is open, follow the shepherd skill at \`${SHEPHERD_SKILL_PATH}\` where present. If the skill is absent: subscribe to its activity, fix CI failures and answer comments as they arrive, resolve any conflict another merge creates, and schedule at most one check-in, no more than an hour out, never a recurring one.`;
 }
 
 /**
  * The adversarial-review step every single-story CODE prompt carries (implementation, bypass,
  * bug), verbatim: once the PR is open, one round of review by an Opus subagent, whatever model
  * the implementer runs on — a fresh context and the strongest reviewer, not a second look by the
- * same eyes. It lives in the prompt rather than only in the skill for the reason the check-in
- * guardrail does (the session has stopped reading files by the time its PR is open), and because
+ * same eyes. It lives in the prompt rather than only in the skill for the reason the shepherd
+ * step does (the session has stopped reading files by the time its PR is open), and because
  * the bypass lane loads no skill at all. So the step carries the load-bearing details itself: the
  * explicit model (a subagent left unset inherits the implementer's), report-only, and the wait for
  * its completion notification — a background dispatch, since the harness backgrounds a subagent
- * whatever it is asked — which it names as not the check-in the very next line forbids.
+ * whatever it is asked — which it names as not the check-in the very next line rations.
  *
  * The implementer — possibly the weaker model — is the one judging which findings are legitimate,
  * so the step makes it record every disposition in the PR description, where the human can audit
@@ -335,7 +336,7 @@ export function buildRefinementUrl(project: Project, story: CodeStory): string {
     '',
     `5. ${htmlPreviewStep(project)}`,
     `6. Before opening the PR, confirm the spec is saved, \`spec-path\` above names that spec (not the placeholder), the preview link is there if the spec is HTML, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -377,7 +378,7 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
     '',
     `6. ${htmlPreviewStep(project)}`,
     `7. Before opening the PR, confirm the findings document is saved, \`spec-path\` above names that document (not the placeholder), the preview link is there, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -423,7 +424,7 @@ export function buildBugUrl(project: Project, story: CodeStory): string {
     '',
     `8. Before opening the PR, confirm the test you wrote now passes, the rest of the suite is green, the postmortem is committed, and the block above is reproduced exactly.`,
     `9. ${adversarialReviewStep()}`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -463,7 +464,7 @@ export function buildEpicRefinementUrl(project: Project, epic: Epic): string {
     '',
     `5. ${htmlPreviewStep(project)}`,
     `6. Before opening the PR, confirm the spec is saved, \`spec-path\` above names that spec (not the placeholder), the preview link is there if the spec is HTML, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(epic.notes, 'the epic notes'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -510,7 +511,7 @@ export function buildEpicImplementationUrl(project: Project, epic: Epic): string
     frontmatterBlock(epic.ref, 'epic-implementation'),
     '',
     `7. Before opening the PR, confirm the epic spec's requirements are built and pinned by tests, the repo's own checks are green, the epic spec is untouched where it sits, and the block above is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(epic.notes, 'the epic notes'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -557,7 +558,7 @@ export function buildImplementationUrl(project: Project, story: CodeStory): stri
     '',
     `Before opening the PR, confirm your changes satisfy the spec's acceptance criteria, the spec has been archived out of the active specs directory, and the block above is reproduced exactly.`,
     adversarialReviewStep(),
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -611,7 +612,7 @@ export function buildBypassUrl(project: Project, story: CodeStory): string {
     '',
     `5. Before opening the PR, confirm your changes satisfy the agreed plan and the block above is reproduced exactly.`,
     `6. ${adversarialReviewStep()}`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
