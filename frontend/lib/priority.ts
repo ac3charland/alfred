@@ -155,7 +155,7 @@ export type RankNode = Item & { children: readonly RankNode[] };
  * subtree beneath it — is moot. The row's badge still shows the task's OWN values; the rollup
  * affects ordering only.
  */
-export function effectiveKey(node: RankNode, lead: RankLead = 'priority'): PriorityKey {
+export function effectiveKey(node: RankNode, lead: RankLead): PriorityKey {
   const { best } = RULES[lead];
   let key = ownKey(node);
   for (const child of node.children) {
