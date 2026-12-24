@@ -85,6 +85,9 @@ Put a check in the **earliest tier where it's actually relevant** — fast feedb
 but a check that's only needed at push/PR time, or that costs seconds, belongs in slow so it
 doesn't tax every commit.
 
+CI's `check-fast` job also fails if `check:fast` leaves the tree dirty, so commit whatever the
+gate's autofixers rewrite.
+
 ## A docs-only branch skips the slow package suites
 
 `check:slow`'s workspace fan-out is wrapped by `tools/check-scope`, which diffs the branch
