@@ -33,8 +33,10 @@ begin
   end if;
 
   -- Lock the rows, so a concurrent reorder waits and then re-checks against what this one wrote.
+  -- In ref order, so two overlapping reorders (two tabs) take their locks in the same order and
+  -- one waits for the other rather than deadlocking.
   select array_agg(priority order by priority) into v_current
-    from (select priority from code_items where ref = any(p_refs) for update) as locked;
+    from (select priority from code_items where ref = any(p_refs) order by ref for update) as locked;
   select array_agg(p order by p) into v_wanted from unnest(p_priorities) as p;
   -- An unknown ref leaves `v_current` short, so it fails here too.
   if v_current is distinct from v_wanted then
