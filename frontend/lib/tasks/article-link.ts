@@ -12,8 +12,8 @@ import type { Item } from '@/lib/types';
 /** A run that starts like a web link, up to whitespace, an angle bracket or a double quote. */
 const LINK_RUN = /https?:\/\/[^\s<>"]+/gi;
 
-/** Sentence punctuation that ends the words around a link rather than the link itself. */
-const TRAILING_PUNCTUATION = /[.,;:!?']$/;
+/** Sentence punctuation and closing quotes, which end the words around a link rather than the link. */
+const TRAILING_PUNCTUATION = /[.,;:!?'”’»…]$/;
 
 /** Any letter or digit, in any script: what makes leftover text words rather than decoration. */
 const WORDS = /[\p{L}\p{N}]/u;

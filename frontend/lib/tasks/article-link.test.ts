@@ -7,7 +7,11 @@ function item(overrides: Partial<Parameters<typeof articleLink>[0]> = {}) {
 describe('articleLink — finding one link in a title', () => {
   it.each([
     ['a bare https link', 'https://a.example/x', 'https://a.example/x'],
-    ['a bare http link', 'https://a.example/x', 'https://a.example/x'],
+    ['a bare http link', 'http://a.example/x', 'http://a.example/x'],
+    ['curly quotes around it', '“https://a.example/x”', 'https://a.example/x'],
+    ['a closing curly apostrophe', '‘https://a.example/x’', 'https://a.example/x'],
+    ['closing guillemets', '«https://a.example/x»', 'https://a.example/x'],
+    ['an ellipsis after it', 'https://a.example/x…', 'https://a.example/x'],
     ['an upper-case scheme', 'HTTPS://a.example/x', 'HTTPS://a.example/x'],
     ['words before it', 'Sam says read https://a.example/x', 'https://a.example/x'],
     ['words after it', 'https://a.example/x is good', 'https://a.example/x'],
