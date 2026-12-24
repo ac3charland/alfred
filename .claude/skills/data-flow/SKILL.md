@@ -69,7 +69,9 @@ memory hurts.
 
 **Comms pages its archive.** Its store holds everything above FYI in full but the 60-day shelf a
 page at a time, with the shelf's size as a server count — so the re-read above stays ~100 KB, not
-megabytes. "Show more" is that same read asked for more rows.
+megabytes. "Show more" is that same read asked for more rows. **A paged list the view groups must
+complete every group the page edge can cut**, not just the oldest row's — groups interleave in time
+(`readRestOfConversations`, `lib/data/comms.ts`).
 
 **Big documents seed lazily.** `weekly_plans` rows are ~40 KB of HTML each
 and the archive grows by one a week, so seeding them all would inflate *every* page load,
