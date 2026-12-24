@@ -46,8 +46,9 @@ comment on column notifications.fire_key is
 --   'next'    — after the cutoff: tomorrow evening's.
 -- The cutoff holds still while a failed send is retried, even past midnight.
 --
--- A message became Today when the model judged it, or when the owner moved it there (the correction
--- that wrote), whichever is later. One with no verdict (the attempt ceiling, a body that failed to
+-- A message became Today when the model judged it, or when the owner moved it there, whichever is
+-- later. Moving a thread re-tiers all its messages but writes one correction, on its lead, so an
+-- owner-set message takes the latest such correction in its thread. One with no verdict (the attempt ceiling, a body that failed to
 -- decode) uses the time it was tiered.
 create function today_alert_queue(p_now timestamptz, p_zone text, p_alert_time time)
 returns table (
@@ -92,8 +93,12 @@ as $$
     left join comm_accounts a on a.id = m.account_id
     cross join lateral (
       select greatest(coalesce(v.created_at, m.classified_at, m.created_at),
-                      (select max(c.created_at) from comm_corrections c
-                        where c.message_id = m.id
+                      (select max(c.created_at)
+                         from comm_corrections c
+                         join comm_messages o on o.id = c.message_id
+                        where m.judged_by = 'owner'
+                          and o.account_id = m.account_id
+                          and o.thread_key = m.thread_key
                           and c.kind = 'tier_change'
                           and c.chosen_tier = m.tier)) as became
     ) t
@@ -115,7 +120,8 @@ grant execute on function today_alert_queue(timestamptz, text, time)
 --     the verdict, as the first ping does, so mail that synced late still gets its full hour; the
 --     30-minute window keeps deploy day and outages from replaying a backlog. Skipped when a
 --     follow-up already went out for the thread since this message was judged: that one covered
---     everything the thread had asked by then. An ASAP message judged after it earns its own.
+--     everything the thread had asked by then. An abandoned follow-up counts only if it was still
+--     leased, since that one may have been shown. An ASAP message judged after it earns its own.
 --     Threads here are account + thread_key, without the queue's six-hour iMessage split: two
 --     bursts of one chat judged within the hour share a follow-up.
 --   comms_today_overdue — claimed while the local time is in [p_today_alert_time, + 60 min), keyed
@@ -266,12 +272,16 @@ begin
        and m.cleared_at is null
        and v.created_at > p_now - interval '90 minutes'
        and v.created_at <= p_now - interval '60 minutes'
+       -- Or `distinct on` could keep picking a message already claimed, hiding its thread's next.
+       and not exists (select 1 from notifications own
+                        where own.kind = 'comms_asap_overdue'
+                          and own.fire_key = m.id::text)
        and not exists (
              select 1
                from notifications sent
                join comm_messages o on o.id = sent.comm_message_id
               where sent.kind = 'comms_asap_overdue'
-                and sent.abandoned_at is null
+                and (sent.abandoned_at is null or sent.leased_at is not null)
                 and o.account_id = m.account_id
                 and o.thread_key = m.thread_key
                 and sent.claimed_at >= v.created_at)

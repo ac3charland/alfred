@@ -1285,6 +1285,27 @@ async function runAsapOverdueChecks(client: Client): Promise<AssertionResult[]> 
         return 'three messages, one follow-up; another thread and a later message get theirs';
       },
     ),
+    await attempt(
+      'an ASAP follow-up that may have been shown covers its thread; one that was not does not',
+      async () => {
+        const judged = nextDay();
+        for (const shown of [true, false]) {
+          await reset(client);
+          const first = await message(client, { verdictAt: at(judged, 0), ask: 'first' });
+          await message(client, { verdictAt: at(judged, 20), ask: 'second', threadOf: first });
+          const [claimed] = await claimOverdue(client, at(judged, 60));
+          if (claimed === undefined) throw new Error('nothing claimed');
+          // Released = definitely not shown; a lease left to run out = it may have been.
+          if (!shown) await fail(client, claimed.id, 3);
+          expectCount(await claimOverdue(client, at(judged, 66)), 0, 'abandoned');
+          const [row] = await rowsFor(client, 'comm_message_id', first);
+          if (row?.abandoned_at === null) throw new Error('not abandoned');
+          const later = await claimOverdue(client, at(judged, 80));
+          expectCount(later, shown ? 0 : 1, `second message, shown=${String(shown)}`);
+        }
+        return 'a maybe-shown one is never doubled; an undelivered one leaves the next its turn';
+      },
+    ),
     await attempt('a failed ASAP follow-up is abandoned once the message is answered', async () => {
       await reset(client);
       const judged = nextDay();
@@ -1401,6 +1422,40 @@ async function runTodayOverdueChecks(client: Client): Promise<AssertionResult[]>
           expectCount(await claimToday(client, now), 0, now);
         }
         return 'a stale backlog never triggers it, and 20:11 waits for tomorrow';
+      },
+    ),
+    await attempt(
+      'a whole thread the owner moves to Today after the cutoff waits for the next evening',
+      async () => {
+        await resetQueue(client);
+        const date = ymd(nextDay());
+        const cutoff = chicago(date, '20:10');
+        const older = await message(client, {
+          verdictAt: at(cutoff, -420),
+          tier: 'whenever',
+          ask: 'older',
+        });
+        const lead = await message(client, {
+          verdictAt: at(cutoff, -360),
+          tier: 'whenever',
+          ask: 'lead',
+          threadOf: older,
+        });
+        // The thread route's writes: every message moves, but only the lead gets a correction.
+        await client.query(
+          `update comm_messages set tier = 'today', judged_by = 'owner' where id = any($1::uuid[])`,
+          [[older, lead]],
+        );
+        await client.query(
+          `insert into comm_corrections (message_id, account_label, sender_handle, model_tier,
+                                         chosen_tier, kind, created_at)
+             values ($1, 'iMessage', 'x', 'whenever', 'today', 'tier_change', $2)`,
+          [lead, at(cutoff, 20)],
+        );
+        expectCount(await claimToday(client, at(cutoff, 20)), 0, 'right after the move');
+        expectEvenings(await evenings(client, at(cutoff, 20)), { older: 'next', lead: 'next' });
+        expectCount(await claimToday(client, at(cutoff, 24 * 60)), 1, 'the next evening');
+        return 'the lead’s correction dates every message the move touched';
       },
     ),
     await attempt('today_alert_queue sorts each Today message into its evening', async () => {
