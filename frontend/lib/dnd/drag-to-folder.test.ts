@@ -31,6 +31,10 @@ describe('resolveFolderDrop', () => {
     expect(resolveFolderDrop('t1', 'f1', labelled('f1'))).toEqual({ itemId: 't1', folderId: 'f1' });
   });
 
+  it('files a labelled inbox task into a folder other than its label', () => {
+    expect(resolveFolderDrop('t1', 'f2', labelled('f1'))).toEqual({ itemId: 't1', folderId: 'f2' });
+  });
+
   it('no-ops when a labelled inbox task is dropped on the Inbox, where it already is', () => {
     expect(resolveFolderDrop('t1', INBOX_DROP_ID, labelled('f1'))).toBeNull();
   });

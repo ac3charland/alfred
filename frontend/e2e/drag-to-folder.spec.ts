@@ -67,6 +67,8 @@ test.describe('drag a task to a folder', () => {
           item_type: 'task',
           folder_id: work.id,
           dispatched_at: null,
+          classified_at: '2026-01-05T09:00:00.000Z',
+          classified_provider: 'anthropic',
         }),
       ],
     });
