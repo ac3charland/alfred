@@ -3,17 +3,21 @@
 import * as React from 'react';
 
 import { EmptyState } from '@/components/atoms/empty-state';
+import { SortMenu } from '@/components/atoms/sort-menu';
 import { PostList } from '@/components/reader/post-list';
 import { ReaderBanner } from '@/components/reader/reader-banner';
 import { ReaderHeader } from '@/components/reader/reader-header';
 import { useNow } from '@/lib/hooks/use-now';
 import { readerBanner } from '@/lib/reader/health';
+import { DEFAULT_READER_SORT, READER_SORT_OPTIONS } from '@/lib/reader/post-sort';
 import {
   useActiveCount,
   useArchivedPosts,
+  useReaderActions,
   useReaderHealth,
   useReaderHealthReconcileStartedAt,
   useReaderPosts,
+  useReaderSort,
 } from '@/lib/stores/reader-store';
 
 /**
@@ -38,6 +42,8 @@ export function ReadingListView({ now: pinnedNow }: ReadingListViewProperties) {
   const posts = useReaderPosts();
   const archived = useArchivedPosts();
   const activeCount = useActiveCount();
+  const sortOrder = useReaderSort();
+  const { setSortOrder } = useReaderActions();
   const health = useReaderHealth();
   const reconcileStartedAt = useReaderHealthReconcileStartedAt();
 
@@ -67,6 +73,16 @@ export function ReadingListView({ now: pinnedNow }: ReadingListViewProperties) {
           now={now}
           description={activeCount === 0 ? 'Nothing to read' : `${String(activeCount)} to read`}
           reconcileStartedAt={reconcileStartedAt}
+          controls={
+            posts.length > 0 && (
+              <SortMenu
+                options={READER_SORT_OPTIONS}
+                value={sortOrder}
+                defaultValue={DEFAULT_READER_SORT}
+                onChange={setSortOrder}
+              />
+            )
+          }
         />
       </div>
 

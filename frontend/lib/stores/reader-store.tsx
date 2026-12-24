@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import { byReceivedDescending, isActive, isArchived } from '@/lib/reader/list';
+import { DEFAULT_READER_SORT, type ReaderSortOrder, sortPosts } from '@/lib/reader/post-sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -152,9 +153,17 @@ export interface ReaderState {
   wikiSendsInFlight: string[];
   /** The posts with a Further reading send in the air — held here for the same reason. */
   furtherSendsInFlight: string[];
+  /**
+   * The reading list's order — the owner's choice, kept for the session. Held here rather than in
+   * the view, which unmounts on every navigation and would forget it. The archive has no choice:
+   * it reads only its newest {@link ARCHIVE_READ_LIMIT} posts, so its "oldest" would be a lie.
+   */
+  sortOrder: ReaderSortOrder;
 }
 
 export interface ReaderActions {
+  /** Choose which end of the reading list comes first. */
+  setSortOrder: (order: ReaderSortOrder) => void;
   /**
    * Archive a post: optimistic `archived_at`, reconciled with the server row, rolled back (and
    * toasted) on failure. The only action here that can fail loudly — it removes the row from
@@ -275,7 +284,9 @@ type ReaderAction =
   /** A wiki send for `id` has started (`inFlight: true`) or settled either way. */
   | { type: 'wikiSend'; id: string; inFlight: boolean }
   /** A Further reading send for `id` has started or settled either way. */
-  | { type: 'furtherSend'; id: string; inFlight: boolean };
+  | { type: 'furtherSend'; id: string; inFlight: boolean }
+  /** The owner picked the reading list's order. */
+  | { type: 'sortOrder'; order: ReaderSortOrder };
 
 /** Pure reducer. The single row list delegates to the shared flat-list reducer. */
 export function readerReducer(state: ReaderState, action: ReaderAction): ReaderState {
@@ -335,6 +346,9 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
       const others = state.furtherSendsInFlight.filter((id) => id !== action.id);
       return { ...state, furtherSendsInFlight: action.inFlight ? [...others, action.id] : others };
     }
+    case 'sortOrder': {
+      return { ...state, sortOrder: action.order };
+    }
     default: {
       return assertNever(action, 'reader action');
     }
@@ -367,6 +381,7 @@ export function ReaderProvider({
     instapaperConfigured,
     wikiSendsInFlight: [],
     furtherSendsInFlight: [],
+    sortOrder: DEFAULT_READER_SORT,
   });
 
   // Latest state, readable inside the stable action closures so they can capture pre-mutation
@@ -800,6 +815,9 @@ export function ReaderProvider({
             endWrite(id);
           });
       },
+      setSortOrder(order) {
+        dispatch({ type: 'sortOrder', order });
+      },
       sendToInstapaper,
       retryResearch,
       refresh,
@@ -824,10 +842,15 @@ export function ReaderProvider({
   );
 }
 
-/** The reading list: every unarchived post, newest arrival first. */
+/** The reading list: every unarchived post, in the owner's chosen order (newest first at rest). */
 export function useReaderPosts(): ReaderPostListItem[] {
-  const { posts } = useStateValue('useReaderPosts');
-  return React.useMemo(() => byReceivedDescending(posts.filter(isActive)), [posts]);
+  const { posts, sortOrder } = useStateValue('useReaderPosts');
+  return React.useMemo(() => sortPosts(posts.filter(isActive), sortOrder), [posts, sortOrder]);
+}
+
+/** Which order the reading list is in. */
+export function useReaderSort(): ReaderSortOrder {
+  return useStateValue('useReaderSort').sortOrder;
 }
 
 /** The archive: every post the owner has put away, newest arrival first. */

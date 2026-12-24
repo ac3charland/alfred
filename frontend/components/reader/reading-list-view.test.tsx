@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -72,6 +72,99 @@ describe('ReadingListView — empty state', () => {
 
     expect(screen.queryByText('Nothing new to read.')).not.toBeInTheDocument();
     expect(screen.getByText('A post to read')).toBeInTheDocument();
+  });
+});
+
+function twoPosts(): ReaderPostListItem[] {
+  const { publication } = readerFixtureSet();
+  return [
+    withoutText(
+      makeReaderPost(publication.id, {
+        id: 'p-older',
+        title: 'Older post',
+        received_at: '2026-09-14T09:00:00.000Z',
+      }),
+    ),
+    withoutText(
+      makeReaderPost(publication.id, {
+        id: 'p-newer',
+        title: 'Newer post',
+        received_at: '2026-09-16T09:00:00.000Z',
+      }),
+    ),
+  ];
+}
+
+const titles = () => screen.getAllByText(/post$/).map((element) => element.textContent);
+
+const selectedTitle = () => {
+  const row = document.querySelector<HTMLElement>(
+    '[data-testid="reader-row"][data-selected="true"]',
+  );
+  return row === null ? null : within(row).getByText(/post$/).textContent;
+};
+
+async function sortBy(user: ReturnType<typeof userEvent.setup>, name: 'Newest' | 'Oldest') {
+  await user.click(screen.getByRole('button', { name: /^Sort by:/ }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
+
+describe('ReadingListView — sort', () => {
+  it('rests at newest and flips the rows to oldest first and back', async () => {
+    const user = userEvent.setup();
+    renderReader(<ReadingListView />, twoPosts());
+    expect(screen.getByRole('button', { name: 'Sort by: Newest' })).toBeInTheDocument();
+    expect(titles()).toEqual(['Newer post', 'Older post']);
+
+    await sortBy(user, 'Oldest');
+    expect(screen.getByRole('button', { name: 'Sort by: Oldest' })).toBeInTheDocument();
+    expect(titles()).toEqual(['Older post', 'Newer post']);
+
+    await sortBy(user, 'Newest');
+    expect(titles()).toEqual(['Newer post', 'Older post']);
+  });
+
+  it('walks j down the order on screen, and keeps the selected post selected across a re-sort', async () => {
+    const user = userEvent.setup();
+    renderReader(<ReadingListView />, twoPosts());
+    await sortBy(user, 'Oldest');
+
+    await user.keyboard('j');
+    expect(selectedTitle()).toBe('Older post');
+
+    await sortBy(user, 'Newest');
+    expect(selectedTitle()).toBe('Older post');
+    await user.keyboard('k');
+    expect(selectedTitle()).toBe('Newer post');
+  });
+
+  it('leaves the selection alone when an arrow key opens the sort menu', async () => {
+    const user = userEvent.setup();
+    renderReader(<ReadingListView />, twoPosts());
+
+    screen.getByRole('button', { name: 'Sort by: Newest' }).focus();
+    await user.keyboard('{ArrowDown}');
+
+    expect(await screen.findByRole('menuitem', { name: 'Oldest' })).toBeInTheDocument();
+    expect(selectedTitle()).toBeNull();
+  });
+
+  it('keeps the choice when the view is left and reopened', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderReader(<ReadingListView />, twoPosts());
+    await sortBy(user, 'Oldest');
+
+    rerender(<p>Another view</p>);
+    expect(screen.queryByText('Older post')).not.toBeInTheDocument();
+    rerender(<ReadingListView />);
+
+    expect(titles()).toEqual(['Older post', 'Newer post']);
+  });
+
+  it('offers no sort with nothing to sort', () => {
+    renderReader(<ReadingListView />, []);
+
+    expect(screen.queryByRole('button', { name: /^Sort by:/ })).not.toBeInTheDocument();
   });
 });
 

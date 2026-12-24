@@ -21,12 +21,20 @@ export function isArchived(post: ReaderPostListItem): boolean {
 }
 
 /**
- * The list's own order: most recently arrived first, ties broken stably (the input order is
+ * The list's default order, and the archive's only one: most recently arrived first, ties broken stably (the input order is
  * preserved for two posts with the same instant, rather than left to the sort's whim).
  */
 export function byReceivedDescending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
   return stableSorted(
     posts,
     (a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime(),
+  );
+}
+
+/** The reverse of {@link byReceivedDescending}: the longest-waiting post first, ties as stable. */
+export function byReceivedAscending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
+  return stableSorted(
+    posts,
+    (a, b) => new Date(a.received_at).getTime() - new Date(b.received_at).getTime(),
   );
 }
