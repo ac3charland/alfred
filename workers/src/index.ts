@@ -17,7 +17,8 @@
  * `scheduled` is fired by the cron triggers in wrangler.toml, and dispatches on WHICH schedule
  * fired: the frequent one runs the Inbox classifier and then the comms judge pass, the poll one
  * reads Gmail, the reader one runs the newsletter tick, the every-minute one sends the owner's
- * Telegram pings, and the daily one runs the comms
+ * Telegram pings and, every fifth minute, turns TODO highlights in Instapaper into Inbox items
+ * (the To Inbox leg), and the daily one runs the comms
  * retention sweep, the reader's own text sweep, the model price refresh, and then the wiki sync
  * as the snapshot's safety net. Every handler stays thin and delegates.
  */
@@ -35,6 +36,7 @@ import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
 import {
   type NotifyTickSummary,
+  SUBREQUEST_CEILING,
   digestSchedule,
   runNotifyTick,
   telegramConfig,
@@ -49,6 +51,7 @@ import {
 } from './reader/scheduled';
 import { patchCodeItem, patchEpic } from './supabase';
 import { runSweep } from './sweep';
+import { TO_INBOX_SUBREQUESTS, type ToInboxSummary, runToInboxLeg } from './to-inbox/leg';
 import { type TransitionTarget, planTransition } from './transitions';
 import { type WikiSyncSummary, syncWiki } from './wiki/sync';
 
@@ -102,8 +105,9 @@ export interface Env {
   GMAIL_PERSONAL_REFRESH_TOKEN?: string;
   GMAIL_REALPLAY_REFRESH_TOKEN?: string;
   /**
-   * The Reader's To Reader leg signs its Instapaper calls with these — the same four values, under
-   * the same names, as the Vercel env vars the app's Send route uses. All four, or the leg is off.
+   * The To Reader and To Inbox legs sign their Instapaper calls with these — the same four values,
+   * under the same names, as the Vercel env vars the app's Send route uses. All four, or both legs
+   * are off.
    */
   INSTAPAPER_CONSUMER_KEY?: string;
   INSTAPAPER_CONSUMER_SECRET?: string;
@@ -203,12 +207,23 @@ export const READER_CRON = '*/5 * * * *';
  * once-a-day morning digest, which shares this tick's budget rather than taking a trigger — every
  * minute, so a due ping lands at most a minute late and an ASAP ping at most a minute after the
  * judge tick that wrote it. Its own trigger because every other tick is already at its subrequest
- * ceiling. This is the account's fifth and LAST Free-plan trigger: the next scheduled feature has
- * to share this tick's budget (idle, it costs one RPC) or move to the paid plan. No step at all,
- * so it cannot collapse onto another schedule (see `POLL_CRON`); coinciding with every other tick
- * is harmless, since each invocation has its own budget.
+ * ceiling. This is the account's fifth and LAST Free-plan trigger, so the To Inbox leg shares it
+ * (see `isToInboxMinute`): idle, the tick costs one RPC, and the leg runs only in what it leaves.
+ * The next scheduled feature has to share that budget too, or move to the paid plan. No step at
+ * all, so it cannot collapse onto another schedule (see `POLL_CRON`); coinciding with every other
+ * tick is harmless, since each invocation has its own budget.
  */
 export const NOTIFY_CRON = '* * * * *';
+
+/**
+ * Whether this notify invocation also runs the To Inbox leg: minutes 2, 7, 12 … 57. A check in
+ * code rather than a cron expression, because an offset step is what Cloudflare collapses (see
+ * `POLL_CRON`); offset, so the leg keeps clear of the Reader tick's own Instapaper calls. It reads
+ * the SCHEDULED minute, never the clock: an invocation that starts late would skip its run.
+ */
+function isToInboxMinute(scheduledTime: number): boolean {
+  return new Date(scheduledTime).getUTCMinutes() % 5 === 2;
+}
 
 /** The `pull_request` payload fields we read (a tiny subset of GitHub's event). */
 interface PullRequestPayload {
@@ -253,7 +268,7 @@ export default {
     // Naming them here makes that a one-curl check instead of a mystery. It deliberately says
     // nothing about the API key: a health check must not probe a billed endpoint. Instapaper gets
     // the comms ingest treatment — whether its secrets are set, never what they are — because the
-    // To Reader leg is otherwise silently off on a deployment that was never given them. Telegram
+    // To Reader and To Inbox legs are otherwise silently off on a deployment never given them. Telegram
     // gets the same: presence of both secrets and the app URL, and never a call to Telegram.
     if (request.method === 'GET' && url.pathname === '/') {
       return new Response(
@@ -315,7 +330,15 @@ export default {
     }
 
     if (event.cron === NOTIFY_CRON) {
-      logNotifyTick(await runNotifyTick(env, now));
+      // The tick first, and logged before the leg starts: a ping is time-critical and a TODO isn't.
+      const tick = await runNotifyTick(env, now);
+      logNotifyTick(tick);
+      if (isToInboxMinute(event.scheduledTime)) {
+        const left = SUBREQUEST_CEILING - tick.subrequests;
+        logToInbox(
+          left < TO_INBOX_SUBREQUESTS ? { skipped: 'budget' } : await runToInboxLeg(env, now),
+        );
+      }
       return;
     }
 
@@ -436,6 +459,20 @@ function logNotifyTick(summary: NotifyTickSummary): void {
       (summary.aborted ? ' (aborted)' : ''),
   );
   logFailures(summary.failures, 'notify');
+}
+
+/** The To Inbox leg as one line, with each failure beneath it. */
+function logToInbox(summary: ToInboxSummary | { skipped: 'budget' }): void {
+  if ('skipped' in summary) {
+    console.log(`to inbox: skipped (${summary.skipped})`);
+    return;
+  }
+  const plural = summary.captured === 1 ? 'TODO' : 'TODOs';
+  console.log(
+    `to inbox: ${String(summary.listed)} listed, ${String(summary.captured)} ${plural} captured, ` +
+      `${String(summary.moved)} moved`,
+  );
+  logFailures(summary.failures, 'to inbox');
 }
 
 /** `repriced 1 session` / `repriced 212 sessions`, singular like the reader line's `1 post`. */

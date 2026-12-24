@@ -15,6 +15,7 @@ import worker, {
 import * as notifyTick from './notify/tick';
 import * as pricingRefresh from './pricing/refresh';
 import * as readerScheduled from './reader/scheduled';
+import * as toInbox from './to-inbox/leg';
 import * as wikiSync from './wiki/sync';
 
 const env = {
@@ -810,14 +811,52 @@ const retentionUnits = () => ({
     .mockResolvedValue({ swept: 1, failures: [] }),
 });
 
+/** A notify invocation's scheduled time, at this minute of an hour. */
+const at = (minute: number) => Date.UTC(2031, 0, 15, 21, minute);
+
+/** A notify tick that sent one ping, having spent this many subrequests. */
+const ticked = (subrequests: number): notifyTick.NotifyTickSummary => ({
+  claimed: 1,
+  sent: 1,
+  failed: 0,
+  abandoned: 0,
+  aborted: false,
+  failures: [],
+  subrequests,
+});
+
+/** Stand in for both units; `lines` takes what they and the handler do, in order. */
+function stubNotifyMinute(subrequests: number, summary: toInbox.ToInboxSummary) {
+  const lines: string[] = [];
+  jest.spyOn(notifyTick, 'runNotifyTick').mockImplementation(async () => {
+    await Promise.resolve();
+    lines.push('(tick done)');
+    return ticked(subrequests);
+  });
+  const leg = jest.spyOn(toInbox, 'runToInboxLeg').mockImplementation(() => {
+    lines.push('(leg started)');
+    return Promise.resolve(summary);
+  });
+  for (const level of ['log', 'error'] as const) {
+    jest.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+  }
+  return { leg, lines };
+}
+
 describe('worker.scheduled', () => {
   /**
    * A cron invocation carries no request — only which schedule fired, plus `env` and the
    * execution context. The Worker runs two schedules from one handler, so the cron expression is
    * the only thing that says which units this invocation owes.
    */
-  const controllerFor = (cron: string): Parameters<typeof worker.scheduled>[0] =>
-    ({ cron }) as unknown as Parameters<typeof worker.scheduled>[0];
+  const controllerFor = (
+    cron: string,
+    // Minute 0: a notify invocation that owes only the notify tick.
+    scheduledTime = Date.UTC(2031, 0, 15, 21, 0),
+  ): Parameters<typeof worker.scheduled>[0] =>
+    ({ cron, scheduledTime }) as unknown as Parameters<typeof worker.scheduled>[0];
   const controller = controllerFor(TICK_CRON);
   const background: Promise<unknown>[] = [];
   const ctx = {
@@ -936,6 +975,7 @@ describe('worker.scheduled', () => {
       abandoned: 0,
       aborted: false,
       failures: ['task_due n2: HTTP 502'],
+      subrequests: 5,
     });
     const judge = jest.spyOn(commsScheduled, 'runCommsJudge');
     const poll = jest.spyOn(commsScheduled, 'runCommsPoll');
@@ -959,6 +999,69 @@ describe('worker.scheduled', () => {
     }
     expect(logged).toContain('notify: 2 claimed, 1 sent, 1 failed, 0 abandoned');
     expect(errors).toContain('notify: task_due n2: HTTP 502');
+  });
+
+  describe('the To Inbox leg, on the notify cron', () => {
+    const NOTIFY_LINE = 'notify: 1 claimed, 1 sent, 0 failed, 0 abandoned';
+
+    const CLEAN = { listed: 3, captured: 2, moved: 1, failures: [] };
+
+    it('runs at scheduled minutes 2, 7, 12 … 57 and no other', async () => {
+      const { leg } = stubNotifyMinute(1, CLEAN);
+      const ran: number[] = [];
+      for (let minute = 0; minute < 60; minute += 1) {
+        leg.mockClear();
+        await worker.scheduled(controllerFor(NOTIFY_CRON, at(minute)), env, ctx);
+        if (leg.mock.calls.length > 0) ran.push(minute);
+      }
+      expect(ran).toEqual([2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57]);
+    });
+
+    it('never runs on another cron', async () => {
+      const { leg } = stubNotifyMinute(1, CLEAN);
+      jest.spyOn(commsScheduled, 'runCommsPoll').mockResolvedValue({
+        gmail: undefined,
+        sweep: undefined,
+        failures: [],
+      });
+      await worker.scheduled(controllerFor(POLL_CRON, at(12)), env, ctx);
+      expect(leg).not.toHaveBeenCalled();
+    });
+
+    it('starts only once the notify tick is done and logged, and logs its own line', async () => {
+      const { lines } = stubNotifyMinute(1, {
+        ...CLEAN,
+        captured: 1,
+        failures: ['bookmarks/move: down'],
+      });
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(lines).toEqual([
+        '(tick done)',
+        NOTIFY_LINE,
+        '(leg started)',
+        'to inbox: 3 listed, 1 TODO captured, 1 moved',
+        'to inbox: bookmarks/move: down',
+      ]);
+    });
+
+    it('says when it is unconfigured', async () => {
+      const { lines } = stubNotifyMinute(1, { skipped: 'unconfigured' });
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(lines).toContain('to inbox: skipped (unconfigured)');
+    });
+
+    it('needs its whole worst case left in the invocation’s 50 subrequests', async () => {
+      const { leg, lines } = stubNotifyMinute(36, CLEAN);
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(leg).toHaveBeenCalledTimes(1);
+      expect(lines).toContain('to inbox: 3 listed, 2 TODOs captured, 1 moved');
+
+      const short = stubNotifyMinute(37, CLEAN);
+      short.leg.mockClear();
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(short.leg).not.toHaveBeenCalled();
+      expect(short.lines).toEqual(['(tick done)', NOTIFY_LINE, 'to inbox: skipped (budget)']);
+    });
   });
 
   it('never schedules on an offset stepped range, which Cloudflare normalizes away', () => {

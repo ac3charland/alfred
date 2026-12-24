@@ -9,6 +9,8 @@
  */
 import { parse } from 'yaml';
 
+import { storable } from '../storable';
+
 /** The four page folders the snapshot covers, in the order the wiki lists them. */
 export const WIKI_SECTIONS = ['concepts', 'entities', 'sources', 'questions'] as const;
 
@@ -23,22 +25,6 @@ const WIKI_PAGE_PATH = /^wiki\/(concepts|entities|sources|questions)\/([^/]+)\.m
  * page whose upsert always fails would sit at the front of every run's sorted batch forever.
  */
 const ISO_DATE = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
-
-/**
- * NUL. Postgres refuses it in `text` (22P05), which would fail the whole upsert batch, so it is
- * stripped from every stored string — the raw page text and every decoded YAML string (a
- * double-quoted `"\0"` produces one).
- */
-const NUL = '\u0000';
-
-/**
- * A lone surrogate: a high half with no low half after it, or a low half with no high half
- * before it. YAML's `"\ud800"` escape decodes to one, and Postgres refuses it in `text` just as it
- * refuses NUL — failing the whole batch, and the same page lands in every run's batch. Each is
- * replaced by U+FFFD, exactly as `String.prototype.toWellFormed` would (ES2024, outside this
- * package's `lib`).
- */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
  * A dot segment spelled with `%2e` (`%2e%2e`, `.%2E`, …). Resolution is literal, so it is not a
@@ -139,11 +125,6 @@ function readFrontmatter(yaml: string): { data: Frontmatter } | { error: string 
   }
   if (!isMapping(value)) return { error: 'frontmatter is not a YAML mapping' };
   return { data: value };
-}
-
-/** `value` as Postgres will store it: every NUL removed, every lone surrogate replaced. */
-function storable(value: string): string {
-  return value.replaceAll(NUL, '').replaceAll(LONE_SURROGATE, '\uFFFD');
 }
 
 /** A string field, storable and trimmed — or undefined when absent, not a string, or blank. */
