@@ -11,10 +11,13 @@ import {
   CodeProvider,
   DEFAULT_BACKLOG_STATUSES,
   HAPPY_PATH_STATES,
+  HUMAN_REVIEW_STATUSES,
   PRIORITY_SYNC_DEBOUNCE_MS,
+  STATE_LABELS,
   codeItemToStoryPatch,
   codeReducer,
   isEscapeState,
+  laneStateFor,
   useBacklog,
   useCodeActions,
   useEpics,
@@ -355,17 +358,38 @@ async function syncPriorityWrites() {
 
 describe('code-store', () => {
   describe('HAPPY_PATH_STATES', () => {
-    it('lists the six happy-path states in board order and excludes the escape states', () => {
+    it('lists the happy-path states in board order and excludes the escape states', () => {
       expect([...HAPPY_PATH_STATES]).toEqual([
         'needs_refinement',
         'in_refinement',
         'ready_for_dev',
         'in_development',
+        'in_agent_review',
         'ready_for_review',
         'done',
       ]);
       expect(HAPPY_PATH_STATES).not.toContain('blocked');
       expect(HAPPY_PATH_STATES).not.toContain('abandoned');
+    });
+  });
+
+  describe('in_agent_review', () => {
+    it('is labelled Agent Review', () => {
+      expect(STATE_LABELS.in_agent_review).toBe('Agent Review');
+    });
+
+    it('asks nothing of the human, so it is no human-review status', () => {
+      expect(HUMAN_REVIEW_STATUSES).not.toContain('in_agent_review');
+    });
+
+    it('counts as outstanding, so the Backlog shows it by default', () => {
+      expect(DEFAULT_BACKLOG_STATUSES).toContain('in_agent_review');
+    });
+
+    it('keeps a story blocked from it in its lane', () => {
+      expect(laneStateFor({ factory_state: 'blocked', blocked_from: 'in_agent_review' })).toBe(
+        'in_agent_review',
+      );
     });
   });
 
@@ -424,7 +448,7 @@ describe('code-store', () => {
       expect(result.current.activeEpics.map((board) => board.epic.id)).toEqual(['e1', 'e2']);
     });
 
-    it('always produces the six happy-path lanes per epic, in order', () => {
+    it('always produces every happy-path lane per epic, in order', () => {
       const { result } = renderHook(() => useProjectBoard('p1'), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [makeEpic('e1', 'p1')] }),
       });

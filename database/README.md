@@ -37,7 +37,8 @@ Supabase (PostgreSQL) schema for alfred. See `docs/specs/product/SPEC.md` §3 fo
 The Software Factory: Project / Epic / Story model + the refine→implement lifecycle.
 
 - **`code_factory_state`** enum: `needs_refinement | in_refinement | ready_for_dev |
-  in_development | ready_for_review | done | blocked | abandoned`.
+  in_development | in_agent_review | ready_for_review | done | blocked | abandoned`
+  (`in_agent_review` added by `0060`).
 - **`code_lane`** enum: `human | local` (only `human` used now; `local` reserved for Lane 1).
 - **`projects`** — a project = a GitHub repo. Immutable 3-char `key` (`^[A-Z][A-Z0-9]{2}$`),
   `repo_owner`/`repo_name`, `ref_seq` (the shared per-project ref counter for epics AND stories),
