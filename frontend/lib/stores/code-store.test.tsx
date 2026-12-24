@@ -250,6 +250,16 @@ function emitEpicUpdate(row: Epic) {
   });
 }
 
+/**
+ * The row Realtime delivers for an UPDATE that never touched the spec: Postgres does not resend a
+ * large (TOASTed) column an UPDATE left alone, so the key is ABSENT — not `null` (ALF-277).
+ */
+function withoutSpec<Row extends { spec_markdown: string | null }>(row: Row): Row {
+  const partial: Partial<Row> = { ...row };
+  delete partial.spec_markdown;
+  return partial as Row;
+}
+
 /** Override `document.hidden` (jsdom leaves it non-configurable false by default). */
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
@@ -3694,6 +3704,38 @@ describe('code-store', () => {
       expect(findStory(result.current)?.spec_markdown).toBe('# fresh spec');
     });
 
+    it('keeps the spec when an UPDATE leaves the unchanged column out (ALF-277)', () => {
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: '# The spec',
+      });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      // A launch: only the state moves, so the spec is not on the wire.
+      emitUpdate(
+        withoutSpec(
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'in_development' }),
+        ),
+      );
+
+      expect(findStoryState(result.current)).toBe('in_development');
+      expect(findStory(result.current)?.spec_markdown).toBe('# The spec');
+    });
+
+    it('still clears the spec when the UPDATE says it is null (ALF-277)', () => {
+      const story = makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', spec_markdown: '# The spec' });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', spec_markdown: null }));
+
+      expect(findStory(result.current)?.spec_markdown).toBeNull();
+    });
+
     it('joins both channels only once the socket holds the session token (ALF-258)', async () => {
       // A join sent before the token is loaded goes out as `anon`, which RLS lets see nothing.
       const releaseAuth = holdRealtimeAuth(mockSetAuth);
@@ -3942,6 +3984,18 @@ describe('code-store', () => {
         spec_markdown: '<!doctype html><html><body>Epic plan</body></html>',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
       });
+    });
+
+    it('keeps the epic spec when an UPDATE leaves the unchanged column out (ALF-277)', () => {
+      const withSpec = makeEpic('e1', 'p1', { spec_markdown: '# Epic plan' });
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [withSpec], stories: [] }),
+      });
+
+      // A rename elsewhere: the spec was not part of the write, so it is not on the wire.
+      emitEpicUpdate(withoutSpec({ ...withSpec, name: 'Renamed elsewhere' }));
+
+      expect(result.current[0]?.spec_markdown).toBe('# Epic plan');
     });
 
     it('fires no toast — nothing visibly moves on the board for an epic spec', () => {

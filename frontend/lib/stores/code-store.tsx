@@ -475,13 +475,25 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
 }
 
 /**
+ * Keep only the columns a row actually carries. A Realtime UPDATE's `new` is NOT the whole row,
+ * whatever its type says: Postgres does not resend a large (TOASTed) column the UPDATE left
+ * alone, so a long `spec_markdown` is simply absent from most writes. Absent means unchanged — a
+ * cleared column arrives as `null` — and merging the `undefined` would blank it (ALF-277).
+ */
+function sentColumns<Patch extends object>(patch: Patch): Partial<Patch> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<Patch>;
+}
+
+/**
  * The sidecar fields a `code_items` row contributes to its flattened `CodeStory`. The single
  * source of truth for the sidecar→story projection: both `reconcileStory` (the optimistic
  * write path) and the realtime subscription (out-of-band Worker writes) patch a story through
  * this one mapping. Pure and exported so it's unit-testable on its own.
  */
 export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
-  return {
+  return sentColumns({
     ref: row.ref,
     ref_number: row.ref_number,
     factory_state: row.factory_state,
@@ -497,7 +509,7 @@ export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
     code_created_at: row.created_at,
     code_updated_at: row.updated_at,
     priority: row.priority,
-  };
+  });
 }
 
 /** Reconcile the optimistic story with the server sidecar (real ref/ref_number/state). */
@@ -627,12 +639,12 @@ export function CodeProvider({
       dispatch({
         type: 'patchEpic',
         id: row.id,
-        patch: {
+        patch: sentColumns({
           spec_path: row.spec_path,
           spec_sha: row.spec_sha,
           spec_markdown: row.spec_markdown,
           refinement_pr_url: row.refinement_pr_url,
-        },
+        }),
       });
     };
 

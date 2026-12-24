@@ -1,5 +1,6 @@
 import { makeCodeStory, makeEpic, makeItem, makeProject } from './support/constants';
 import { expect, test } from './support/fixtures';
+import { installRealtimeStub, pushRowUpdate, waitForRealtimeJoin } from './support/realtime';
 
 /**
  * The Code module — story detail modal + the epic-header controls.
@@ -84,6 +85,66 @@ test('opens the detail modal from a card and shows the rendered spec', async ({ 
 
   // The phase-appropriate launch button shows (ready_for_dev → Implement).
   await expect(dialog.getByRole('button', { name: /implement in claude/i })).toBeVisible();
+});
+
+/**
+ * ALF-277. A launch writes only the state, and Postgres does not resend a large column an UPDATE
+ * left alone — so the row Realtime delivers has no `spec_markdown` key at all. Merging that over
+ * the open story blanked its spec to `undefined`, and the modal threw on the next render, taking
+ * the whole page with it ("This page couldn't load").
+ */
+test('an open story keeps its spec through realtime updates that omit it', async ({
+  page,
+  seed,
+}) => {
+  const project = makeProject('Alfred', { id: PROJECT_ID, key: 'ALF' });
+  const epic = makeEpic('Communication Firewall', {
+    id: EPIC_ID,
+    project_id: PROJECT_ID,
+    ref_number: 1,
+    ref: 'ALF-1',
+  });
+  const item = makeItem('Implement the allow-list parser', {
+    id: STORY_ITEM_ID,
+    item_type: 'code',
+  });
+  const story = makeCodeStory({
+    item_id: STORY_ITEM_ID,
+    project_id: PROJECT_ID,
+    epic_id: EPIC_ID,
+    ref_number: 5,
+    ref: 'ALF-5',
+    factory_state: 'ready_for_dev',
+    spec_path: 'docs/specs/ALF-5.md',
+    spec_sha: 'abc123',
+    spec_markdown: SPEC_MARKDOWN,
+  });
+  // What the wire carries for a write that never touched the spec: every other column.
+  const unsentSpec: Partial<typeof story> = { ...story };
+  delete unsentSpec.spec_markdown;
+
+  await seed({ projects: [project], epics: [epic], items: [item], codeItems: [story] });
+  await installRealtimeStub(page);
+  // The launch opens claude.ai in a new tab; open nothing.
+  await page.addInitScript(() => {
+    globalThis.open = () => null;
+  });
+  await page.goto(`/code/${PROJECT_ID}?story=ALF-5`);
+  await waitForRealtimeJoin(page, 'code_items');
+
+  const dialog = page.getByRole('dialog');
+  const specHeading = dialog.getByRole('heading', { name: /allow-list parser spec/i });
+  await expect(specHeading).toBeVisible();
+
+  await dialog.getByRole('button', { name: /implement in claude/i }).click();
+  await expect(dialog.locator('[data-factory-state="in_development"]')).toBeVisible();
+
+  // The echo of that launch, then the Worker's write when the PR opens.
+  await pushRowUpdate(page, 'code_items', { ...unsentSpec, factory_state: 'in_development' });
+  await pushRowUpdate(page, 'code_items', { ...unsentSpec, factory_state: 'ready_for_review' });
+
+  await expect(dialog.locator('[data-factory-state="ready_for_review"]')).toBeVisible();
+  await expect(specHeading).toBeVisible();
 });
 
 test('a status picked from the dropdown moves the story to that swimlane', async ({
