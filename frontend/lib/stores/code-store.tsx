@@ -26,6 +26,7 @@ import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
+import { type RankWrite, createRankSync } from '@/lib/stores/rank-sync';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { createClient } from '@/lib/supabase/client';
 import { deliveredColumns, joinWhenAuthenticated } from '@/lib/supabase/realtime';
@@ -336,52 +337,34 @@ export interface CodeActions {
    */
   applyReorderOptimistic: (ref: string, neighbourRef: string) => ReorderStep | null;
   /**
-   * Commit a burst of `applyReorderOptimistic` swaps to the server, ONE `reorderCode` call per
-   * step, strictly in order — each step's RPC must see the priorities the previous step in the
-   * burst left behind, exactly mirroring how the swaps were already applied locally. Reconciles
-   * each step's returned `code_items` rows as it goes. If a step fails, every step from that one
-   * onward is rolled back to its pre-swap priorities (in reverse order, so each rollback undoes
-   * cleanly); steps that already committed before the failure are left as they are, since the
-   * server already has them.
+   * Sync a burst of `applyReorderOptimistic` swaps to the server, ONE `reorderCode` call each.
+   * Every rank commit sends through one queue (see `rank-sync`): in click order, along with any
+   * earlier re-rank still unsent, and with server ranks held back until nothing is outstanding.
+   * A failed call rolls back itself and everything queued behind it, then toasts.
    */
   commitReorderBatch: (steps: ReorderStep[]) => Promise<void>;
   /**
    * Apply ONE top/bottom jump's optimistic half only (re-rank `ref`'s `priority` past the
    * current extreme — the same `min-1` / `max+1` the `move_code_priority` RPC computes) — no
-   * network call. Returns the prior priority (for `commitMove`'s rollback), or null if `ref`
-   * can't be resolved. A move is idempotent in its direction, so unlike reorder it never needs
-   * more than the LATEST call's `toTop` — no batching required.
+   * network call. Returns the prior priority, or null if `ref` can't be resolved. A move is
+   * idempotent in its direction, so back-to-back jumps send only the latest.
    */
   applyMoveOptimistic: (ref: string, toTop: boolean) => { priorityBefore: number | null } | null;
+  /** Sync `ref`'s queued jump (`moveCode`), with the same queueing as `commitReorderBatch`. */
+  commitMove: (ref: string) => Promise<void>;
   /**
-   * Commit the latest `applyMoveOptimistic` call to the server: call `moveCode`, then reconcile
-   * from the returned `code_items` row via `codeItemToStoryPatch`. On failure, roll `ref` back
-   * to `priorityBefore` (the priority captured before the FIRST optimistic move of the burst).
-   */
-  commitMove: (ref: string, toTop: boolean, priorityBefore: number | null) => Promise<void>;
-  /**
-   * Apply ONE project-scoped jump's optimistic half only (ALF-110, the repurposed
+   * Apply ONE project-scoped jump's optimistic half only (ALF-110, the Backlog's repurposed
    * double-chevron move) — re-rank `ref`'s `priority` to the midpoint between its project's
-   * current best/worst story and whichever OTHER project's story sits just past it, so no other
-   * project's stories are disturbed — no network call. Returns the prior priority (for
-   * `commitMoveInProject`'s rollback), or null if `ref` can't be resolved. Idempotent in its
-   * direction like `applyMoveOptimistic`, so it never needs more than the LATEST call's `toTop`.
+   * current best/worst story and whichever other story sits just past it, so no other
+   * project's stories are disturbed — no network call. Returns the prior priority, or null if
+   * `ref` can't be resolved. Idempotent in its direction like `applyMoveOptimistic`.
    */
   applyMoveInProjectOptimistic: (
     ref: string,
     toTop: boolean,
   ) => { priorityBefore: number | null } | null;
-  /**
-   * Commit the latest `applyMoveInProjectOptimistic` call to the server: call
-   * `moveCodeInProject`, then reconcile from the returned `code_items` row via
-   * `codeItemToStoryPatch`. On failure, roll `ref` back to `priorityBefore` (the priority
-   * captured before the FIRST optimistic move of the burst).
-   */
-  commitMoveInProject: (
-    ref: string,
-    toTop: boolean,
-    priorityBefore: number | null,
-  ) => Promise<void>;
+  /** Sync `ref`'s queued project jump (`moveCodeInProject`), queued like `commitMove`. */
+  commitMoveInProject: (ref: string) => Promise<void>;
   /**
    * Refetch every code story from the server and reconcile the STATUS fields (`factory_state`
    * plus its companions `lane` / `blocked_reason`) onto the stories already held, keyed by
@@ -566,6 +549,26 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
+  // Every Backlog re-rank reaches the server through this one queue (ALF-250).
+  const [rankSync] = React.useState(() =>
+    createRankSync<ReorderStep, CodeItem>({
+      send(write) {
+        if (write.kind === 'swap') return api.reorderCode(write.step.ref, write.step.neighbourRef);
+        if (write.kind === 'backlog') return api.moveCode(write.ref, write.toTop);
+        return api.moveCodeInProject(write.ref, write.toTop);
+      },
+      onSaved(rows) {
+        for (const row of rows) {
+          const { priority: _held, ...patch } = codeItemToStoryPatch(row);
+          dispatch({ type: 'patchStory', itemId: row.item_id, patch });
+        }
+      },
+      setPriority(itemId, priority) {
+        dispatch({ type: 'patchStory', itemId, patch: { priority } });
+      },
+    }),
+  );
+
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
   // `code_items` table (you can't subscribe to the `v_code_stories` view the board reads)
@@ -573,7 +576,8 @@ export function CodeProvider({
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
   // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent).
+  // an echo of the user's own optimistic write re-applies identical values (idempotent) — except
+  // a rank, which may be older than the screen's, so `rankSync` decides whether it lands.
   React.useEffect(() => {
     const supabase = createClient();
 
@@ -600,11 +604,9 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      dispatch({
-        type: 'patchStory',
-        itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
-      });
+      const patch = deliveredColumns(codeItemToStoryPatch(row));
+      if (!rankSync.admit(row.item_id, row.priority)) delete patch.priority;
+      dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -679,9 +681,18 @@ export function CodeProvider({
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
     };
-  }, [showToast]);
+  }, [showToast, rankSync]);
 
   const actions = React.useMemo<CodeActions>(() => {
+    /** Release queued rank writes and toast whichever of them failed. */
+    async function syncRanks(matches: (write: RankWrite<ReorderStep>) => boolean): Promise<void> {
+      const failed = await rankSync.release(matches);
+      if (failed === null) return;
+      showToastRef.current(
+        failed.kind === 'swap' ? "Couldn't reorder story" : "Couldn't move story",
+      );
+    }
+
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
     // known to the Code view, and one crossing from Tasks), so neither relies on `this`.
     async function admitToFactory(
@@ -1252,42 +1263,15 @@ export function CodeProvider({
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
-        return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
+        const step = { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
+        rankSync.queue({ kind: 'swap', step }, [
+          { itemId: aItemId, priority: aPriorityBefore },
+          { itemId: bItemId, priority: bPriorityBefore },
+        ]);
+        return step;
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
-            for (const row of rows) {
-              dispatch({
-                type: 'patchStory',
-                itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
-              });
-            }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
-              });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
-          }
-        }
+      commitReorderBatch(steps) {
+        return syncRanks((write) => write.kind === 'swap' && steps.includes(write.step));
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1307,22 +1291,11 @@ export function CodeProvider({
           itemId,
           patch: { priority: toTop ? extreme - 1 : extreme + 1 },
         });
+        rankSync.queue({ kind: 'backlog', ref, toTop }, [{ itemId, priority: priorityBefore }]);
         return { priorityBefore };
       },
-      async commitMove(ref, toTop, priorityBefore) {
-        const { stories } = stateRef.current;
-        const target = stories.find((s) => s.ref === ref);
-        const itemId = target?.item_id ?? null;
-        if (itemId === null) return;
-        try {
-          const rows = await api.moveCode(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+      commitMove(ref) {
+        return syncRanks((write) => write.kind === 'backlog' && write.ref === ref);
       },
       applyMoveInProjectOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1335,22 +1308,11 @@ export function CodeProvider({
         const priorityBefore = target.priority;
         const nextPriority = projectMovePriority(stories, itemId, projectId, toTop);
         dispatch({ type: 'patchStory', itemId, patch: { priority: nextPriority } });
+        rankSync.queue({ kind: 'project', ref, toTop }, [{ itemId, priority: priorityBefore }]);
         return { priorityBefore };
       },
-      async commitMoveInProject(ref, toTop, priorityBefore) {
-        const { stories } = stateRef.current;
-        const target = stories.find((s) => s.ref === ref);
-        const itemId = target?.item_id ?? null;
-        if (itemId === null) return;
-        try {
-          const rows = await api.moveCodeInProject(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+      commitMoveInProject(ref) {
+        return syncRanks((write) => write.kind === 'project' && write.ref === ref);
       },
       async refreshStatuses() {
         let stories: CodeStory[];
@@ -1374,7 +1336,7 @@ export function CodeProvider({
         }
       },
     };
-  }, []);
+  }, [rankSync]);
 
   return (
     <CodeActionsContext.Provider value={actions}>

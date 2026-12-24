@@ -245,6 +245,11 @@ function emitUpdate(row: CodeItem) {
   });
 }
 
+/** A `code_items` row as a rank RPC or a realtime UPDATE reports it. */
+function makeRankRow(itemId: string, ref: string, priority: number): CodeItem {
+  return makeSavedSidecar({ item_id: itemId, ref, priority });
+}
+
 /** Drive a simulated `epics` UPDATE (the Worker's epic-spec snapshot) through its handler. */
 function emitEpicUpdate(row: Epic) {
   act(() => {
@@ -2233,6 +2238,149 @@ describe('code-store', () => {
       });
     });
 
+    // The screen re-ranks at click time and the server catches up later, so anything the server
+    // says about rank in between describes an OLDER screen than the one on show.
+    describe('rank writes in flight (ALF-250)', () => {
+      const epic = makeEpic('e1', 'p1');
+      const stories = [
+        makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 }),
+        makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 }),
+        makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 }),
+      ];
+      /** The server's answers to: swap ALF-1 with ALF-2, then ALF-1 with ALF-3. */
+      const firstReply = [makeRankRow('i1', 'ALF-1', 2), makeRankRow('i2', 'ALF-2', 1)];
+      const secondReply = [makeRankRow('i1', 'ALF-1', 3), makeRankRow('i3', 'ALF-3', 2)];
+
+      function renderRanks() {
+        return renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories }) },
+        );
+      }
+
+      function swap(result: ReturnType<typeof renderRanks>['result'], a: string, b: string) {
+        let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        act(() => {
+          step = unwrap(result.current.actions.applyReorderOptimistic(a, b));
+        });
+        return step;
+      }
+
+      it('an earlier swap’s reply does not snap rows back while a later swap is still in flight', async () => {
+        let answerSecond!: (rows: CodeItem[]) => void;
+        mockReorderCode.mockResolvedValueOnce(firstReply).mockReturnValueOnce(
+          new Promise((resolve) => {
+            answerSecond = resolve;
+          }),
+        );
+        const { result } = renderRanks();
+        const steps = [swap(result, 'ALF-1', 'ALF-2'), swap(result, 'ALF-1', 'ALF-3')];
+
+        let committed!: Promise<void>;
+        await act(async () => {
+          committed = result.current.actions.commitReorderBatch(steps);
+          await Promise.resolve();
+        });
+
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+
+        await act(async () => {
+          answerSecond(secondReply);
+          await committed;
+        });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+      });
+
+      it('a late realtime echo of this tab’s own earlier swap does not move rows back', async () => {
+        mockReorderCode.mockResolvedValueOnce(firstReply).mockResolvedValueOnce(secondReply);
+        const { result } = renderRanks();
+        const steps = [swap(result, 'ALF-1', 'ALF-2'), swap(result, 'ALF-1', 'ALF-3')];
+        await act(async () => {
+          await result.current.actions.commitReorderBatch(steps);
+        });
+
+        // Realtime trails the HTTP replies, and delivers each write in turn.
+        emitUpdate(makeRankRow('i1', 'ALF-1', 2));
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+        emitUpdate(makeRankRow('i1', 'ALF-1', 3));
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+
+        // A rank this tab did not write (another device) still lands.
+        emitUpdate(makeRankRow('i1', 'ALF-1', 9));
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 9, i2: 1, i3: 2 });
+      });
+
+      it('a realtime rank that arrives while a click is unsent waits until the write settles', async () => {
+        mockReorderCode.mockResolvedValue(firstReply);
+        const { result } = renderRanks();
+        const step = swap(result, 'ALF-1', 'ALF-2');
+
+        emitUpdate(makeRankRow('i3', 'ALF-3', 0));
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+
+        await act(async () => {
+          await result.current.actions.commitReorderBatch([step]);
+        });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 0 });
+      });
+
+      it('a burst of jumps sends one call, carrying the latest direction', async () => {
+        mockMoveCode.mockResolvedValue([]);
+        const { result } = renderRanks();
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-2', true);
+        });
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-2', false);
+        });
+
+        await act(async () => {
+          await result.current.actions.commitMove('ALF-2');
+        });
+
+        expect(mockMoveCode.mock.calls).toEqual([['ALF-2', false]]);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 4, i3: 3 });
+      });
+
+      it('a failed write undoes the clicks queued behind it without sending them', async () => {
+        mockMoveCode.mockRejectedValue(new Error('move failed'));
+        const { result } = renderRanks();
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
+        });
+        const step = swap(result, 'ALF-1', 'ALF-2');
+
+        await act(async () => {
+          await result.current.actions.commitMove('ALF-3');
+          await result.current.actions.commitReorderBatch([step]);
+        });
+
+        expect(mockReorderCode).not.toHaveBeenCalled();
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
+      });
+
+      // Each Backlog row debounces on its own, so a later click's row can flush first.
+      it('sends writes in the order they were clicked, whichever row’s debounce fires first', async () => {
+        mockReorderCode.mockResolvedValue([]);
+        const { result } = renderRanks();
+        const first = swap(result, 'ALF-1', 'ALF-2');
+        const second = swap(result, 'ALF-3', 'ALF-1');
+
+        await act(async () => {
+          await result.current.actions.commitReorderBatch([second]);
+          await result.current.actions.commitReorderBatch([first]);
+        });
+
+        expect(mockReorderCode.mock.calls).toEqual([
+          ['ALF-1', 'ALF-2'],
+          ['ALF-3', 'ALF-1'],
+        ]);
+      });
+    });
+
     describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {
       const epic = makeEpic('e1', 'p1');
       const a = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 10 });
@@ -2307,13 +2455,12 @@ describe('code-store', () => {
           },
         );
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-3', true));
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
         });
 
         await act(async () => {
-          await result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
+          await result.current.actions.commitMove('ALF-3');
         });
 
         expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
@@ -2332,13 +2479,12 @@ describe('code-store', () => {
           },
         );
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-3', true));
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
         });
 
         await act(async () => {
-          await result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
+          await result.current.actions.commitMove('ALF-3');
         });
 
         // Restored to the original ranking.
@@ -2488,13 +2634,12 @@ describe('code-store', () => {
           },
         );
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveInProjectOptimistic('ALF-2', true));
+          result.current.actions.applyMoveInProjectOptimistic('ALF-2', true);
         });
 
         await act(async () => {
-          await result.current.actions.commitMoveInProject('ALF-2', true, applied.priorityBefore);
+          await result.current.actions.commitMoveInProject('ALF-2');
         });
 
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-2', true);
@@ -2517,13 +2662,12 @@ describe('code-store', () => {
           },
         );
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveInProjectOptimistic('ALF-2', true));
+          result.current.actions.applyMoveInProjectOptimistic('ALF-2', true);
         });
 
         await act(async () => {
-          await result.current.actions.commitMoveInProject('ALF-2', true, applied.priorityBefore);
+          await result.current.actions.commitMoveInProject('ALF-2');
         });
 
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 30, i3: 5, i4: 40 });
@@ -3614,13 +3758,12 @@ describe('code-store', () => {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }),
         });
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.applyMoveOptimistic('ALF-1', true));
+          result.current.applyMoveOptimistic('ALF-1', true);
         });
 
         await act(async () => {
-          await result.current.commitMove('ALF-1', true, applied.priorityBefore);
+          await result.current.commitMove('ALF-1');
         });
 
         expect(mockShowToast).toHaveBeenCalledWith("Couldn't move story");
@@ -3634,13 +3777,12 @@ describe('code-store', () => {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }),
         });
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.applyMoveInProjectOptimistic('ALF-1', true));
+          result.current.applyMoveInProjectOptimistic('ALF-1', true);
         });
 
         await act(async () => {
-          await result.current.commitMoveInProject('ALF-1', true, applied.priorityBefore);
+          await result.current.commitMoveInProject('ALF-1');
         });
 
         expect(mockShowToast).toHaveBeenCalledWith("Couldn't move story");

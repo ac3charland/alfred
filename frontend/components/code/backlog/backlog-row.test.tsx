@@ -43,15 +43,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
   };
 }
 
-/** A jump `apply*` stub: distinct `priorityBefore` per call, recorded in the given array. */
-function makeApplyMoveStub(returns: { priorityBefore: number | null }[]) {
-  return jest.fn((): { priorityBefore: number | null } => {
-    const applied = { priorityBefore: returns.length + 1 };
-    returns.push(applied);
-    return applied;
-  });
-}
-
 function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {}) {
   // Distinct return values per call (rather than one fixed stub), recorded here so a test can
   // tell WHICH call's result reached commitReorder/commitMove, and in what order.
@@ -70,15 +61,13 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
   });
   const commitReorder = jest.fn().mockResolvedValue(undefined);
 
-  const moveInProjectReturns: { priorityBefore: number | null }[] = [];
-  const applyMoveInProject = makeApplyMoveStub(moveInProjectReturns);
+  const applyMoveInProject = jest.fn(() => ({ priorityBefore: 1 }));
   const commitMoveInProject = jest.fn().mockResolvedValue(undefined);
 
-  const moveReturns: { priorityBefore: number | null }[] = [];
-  const applyMove = makeApplyMoveStub(moveReturns);
+  const applyMove = jest.fn(() => ({ priorityBefore: 1 }));
   const commitMove = jest.fn().mockResolvedValue(undefined);
 
-  render(
+  const { unmount } = render(
     <ul>
       <BacklogRow
         story={makeStory()}
@@ -103,10 +92,9 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
     reorderReturns,
     applyMoveInProject,
     commitMoveInProject,
-    moveInProjectReturns,
     applyMove,
     commitMove,
-    moveReturns,
+    unmount,
   };
 }
 
@@ -280,11 +268,11 @@ describe('BacklogRow', () => {
     }
   });
 
-  it("a rapid burst of project-scope jump clicks flushes ONE commitMoveInProject call with the LATEST direction but the FIRST click's prior priority (ALF-110)", async () => {
+  it('a rapid burst of project-scope jump clicks flushes ONE commitMoveInProject call (ALF-110)', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     jest.useFakeTimers();
     try {
-      const { applyMoveInProject, commitMoveInProject, moveInProjectReturns } = renderRow();
+      const { applyMoveInProject, commitMoveInProject } = renderRow();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
       await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of project' }));
@@ -297,19 +285,17 @@ describe('BacklogRow', () => {
       });
 
       expect(commitMoveInProject).toHaveBeenCalledTimes(1);
-      const [firstApplied] = moveInProjectReturns;
-      if (firstApplied === undefined) throw new Error('expected a move to have been applied');
-      expect(commitMoveInProject).toHaveBeenCalledWith('ALF-1', false, firstApplied.priorityBefore);
+      expect(commitMoveInProject).toHaveBeenCalledWith('ALF-1');
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it("a rapid burst of top/bottom clicks flushes ONE commitMove call with the LATEST direction but the FIRST click's prior priority", async () => {
+  it('a rapid burst of top/bottom clicks flushes ONE commitMove call', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     jest.useFakeTimers();
     try {
-      const { applyMove, commitMove, moveReturns } = renderRow();
+      const { applyMove, commitMove } = renderRow();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
       await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of list' }));
@@ -322,14 +308,26 @@ describe('BacklogRow', () => {
       });
 
       expect(commitMove).toHaveBeenCalledTimes(1);
-      const [firstApplied] = moveReturns;
-      if (firstApplied === undefined) throw new Error('expected a move to have been applied');
-      // Latest direction (bottom = false), but the burst's ORIGINAL prior priority, not the
-      // second click's — a failed commit must roll back to before the whole burst.
-      expect(commitMove).toHaveBeenCalledWith('ALF-1', false, firstApplied.priorityBefore);
+      expect(commitMove).toHaveBeenCalledWith('ALF-1');
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  // Opening a story or changing a filter within the debounce window unmounts the row; the screen
+  // already shows the new rank, so the write must still go out (ALF-250).
+  it('still syncs queued clicks when the row unmounts before the debounce settles', async () => {
+    const user = userEvent.setup();
+    const { commitReorder, commitMove, commitMoveInProject, unmount } = renderRow();
+
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
+    unmount();
+
+    expect(commitReorder).toHaveBeenCalledTimes(1);
+    expect(commitMove).toHaveBeenCalledTimes(1);
+    expect(commitMoveInProject).toHaveBeenCalledTimes(1);
   });
 
   // ── Mobile card layout (ALF-86): full-width wrapping title + badge footer + big tap targets ──

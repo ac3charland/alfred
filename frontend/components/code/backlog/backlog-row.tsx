@@ -45,18 +45,14 @@ export interface BacklogRowProperties {
    */
   applyMoveInProject: (ref: string, toTop: boolean) => { priorityBefore: number | null } | null;
   /** Sync the latest project-scoped jump to the server (the store's `commitMoveInProject`). */
-  commitMoveInProject: (
-    ref: string,
-    toTop: boolean,
-    priorityBefore: number | null,
-  ) => Promise<void>;
+  commitMoveInProject: (ref: string) => Promise<void>;
   /**
    * Apply one whole-Backlog jump's optimistic half instantly (the store's
    * `applyMoveOptimistic`).
    */
   applyMove: (ref: string, toTop: boolean) => { priorityBefore: number | null } | null;
   /** Sync the latest whole-Backlog jump to the server (the store's `commitMove`). */
-  commitMove: (ref: string, toTop: boolean, priorityBefore: number | null) => Promise<void>;
+  commitMove: (ref: string) => Promise<void>;
 }
 
 /**
@@ -101,12 +97,16 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
   // server once the debounce settles, then cleared.
   const reorderStepsRef = React.useRef<ReorderStep[]>([]);
 
-  const flushReorder = useDebouncedCallback(() => {
-    const steps = reorderStepsRef.current;
-    reorderStepsRef.current = [];
-    if (steps.length > 0) void commitReorder(steps);
-    // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
-  }, MOVE_SYNC_DEBOUNCE_MS);
+  const flushReorder = useDebouncedCallback(
+    () => {
+      const steps = reorderStepsRef.current;
+      reorderStepsRef.current = [];
+      if (steps.length > 0) void commitReorder(steps);
+      // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
+    },
+    MOVE_SYNC_DEBOUNCE_MS,
+    { flushOnUnmount: true },
+  );
 
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
