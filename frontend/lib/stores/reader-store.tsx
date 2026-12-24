@@ -140,12 +140,6 @@ export interface ReaderState {
    */
   healthReconcileStartedAt: string | null;
   /**
-   * Whether this deployment can send to Instapaper at all — all four credentials set on the
-   * server. Seeded by the shell and never changed: it is a fact about the deployment, not the
-   * data, and the Send verb is drawn disabled when it is false.
-   */
-  instapaperConfigured: boolean;
-  /**
    * The posts with a wiki send in the air. Held here rather than in the checklist, because the
    * checklist remounts each time its overview opens: a flag of its own would forget a send
    * still running, and let a second press commit the same post again.
@@ -364,13 +358,10 @@ const { StateContext, ActionsContext, useStateValue, useActions } = createContex
 export function ReaderProvider({
   initialPosts,
   initialHealth,
-  instapaperConfigured,
   children,
 }: {
   initialPosts: ReaderPostListItem[];
   initialHealth: ReaderHealthSnapshot;
-  /** Whether the server holds Instapaper credentials — `getInstapaperConfig() !== null`. */
-  instapaperConfigured: boolean;
   children: React.ReactNode;
 }) {
   const [state, dispatch] = React.useReducer(readerReducer, {
@@ -379,7 +370,6 @@ export function ReaderProvider({
     archiveStatus: 'idle',
     archiveFull: false,
     healthReconcileStartedAt: null,
-    instapaperConfigured,
     wikiSendsInFlight: [],
     furtherSendsInFlight: [],
     sortOrder: DEFAULT_READER_SORT,
@@ -895,14 +885,6 @@ export function useReaderHealth(): ReaderHealthSnapshot {
  */
 export function useReaderHealthReconcileStartedAt(): string | null {
   return useStateValue('useReaderHealthReconcileStartedAt').healthReconcileStartedAt;
-}
-
-/**
- * Whether this deployment can send to Instapaper — the Send verb is drawn disabled, with a title
- * saying why, when it cannot.
- */
-export function useInstapaperConfigured(): boolean {
-  return useStateValue('useInstapaperConfigured').instapaperConfigured;
 }
 
 /** Whether a wiki send for this post is in the air — every send control waits on it. */

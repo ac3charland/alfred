@@ -83,6 +83,27 @@ describe('useTaskRowFlags', () => {
       });
     });
 
+    it('marks an article node isArticle, and none of the others', () => {
+      const flags = useTaskRowFlags({ ...BASE_NODE, item_type: 'article' }, false, EMPTY);
+      expect(flags).toMatchObject({
+        isTask: false,
+        isUnclassified: false,
+        isCode: false,
+        isKnowledge: false,
+        isResearch: false,
+        isArticle: true,
+        canAddSubtask: false,
+      });
+    });
+
+    it.each(['task', 'code', 'unclassified', 'knowledge', 'research'] as const)(
+      'does not mark a %s node isArticle',
+      (itemType) => {
+        const { isArticle } = useTaskRowFlags({ ...BASE_NODE, item_type: itemType }, false, EMPTY);
+        expect(isArticle).toBe(false);
+      },
+    );
+
     it.each(['task', 'code', 'unclassified', 'research'] as const)(
       'does not mark a %s node isKnowledge',
       (itemType) => {
@@ -115,6 +136,12 @@ describe('useTaskRowFlags', () => {
     it('keeps a completed row and a temp id still', () => {
       expect(useTaskRowFlags(BASE_NODE, true, EMPTY).canDrag).toBe(false);
       expect(useTaskRowFlags({ ...BASE_NODE, id: 'temp-abc' }, false, EMPTY).canDrag).toBe(false);
+    });
+
+    it('keeps an article root still', () => {
+      expect(useTaskRowFlags({ ...BASE_NODE, item_type: 'article' }, false, EMPTY).canDrag).toBe(
+        false,
+      );
     });
 
     // A folder holds tasks: a drop there runs moveTask, which would file a code, knowledge or

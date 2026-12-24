@@ -21,7 +21,7 @@ type ExactOptional<T> = { [K in keyof T]?: Exclude<T[K], undefined> };
 // Shared field definitions
 // ---------------------------------------------------------------------------
 
-const itemType = z.enum(['unclassified', 'task', 'code', 'knowledge', 'research']);
+const itemType = z.enum(['unclassified', 'task', 'code', 'knowledge', 'research', 'article']);
 const itemStatus = z.enum(['active', 'completed']);
 const uuid = z.uuid();
 const nullableUuid = z.uuid().nullable();

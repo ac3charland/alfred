@@ -24,6 +24,7 @@ import type {
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
+  SendArticlesInput,
   SendFurtherReadingInput,
   SendItemsToResearchInput,
   SendItemsToWikiInput,
@@ -975,6 +976,24 @@ export function sendItemsToResearch(
   body: SendItemsToResearchInput,
 ): Promise<{ posts: ReaderPostListItem[] }> {
   return apiRequest<{ posts: ReaderPostListItem[] }>('/api/reader/research', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/** What a dispatch of article rows came to, per item: who left the Inbox, and why the rest stayed. */
+export interface SendArticlesResult {
+  sent: string[];
+  unsent: { id: string; reason: string }[];
+}
+
+/**
+ * Dispatch article rows: each link is saved into the Instapaper folder the Reader reads, and the
+ * rows Instapaper confirmed are deleted. A refused link is not a request failure — its row is still
+ * in the Inbox, named in `unsent` with the reason.
+ */
+export function sendArticles(body: SendArticlesInput): Promise<SendArticlesResult> {
+  return apiRequest<SendArticlesResult>('/api/reader/articles', {
     method: 'POST',
     body: JSON.stringify(body),
   });

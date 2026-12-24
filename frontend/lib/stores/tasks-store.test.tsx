@@ -5,6 +5,7 @@ import * as apiClient from '@/lib/api-client';
 import { pinClock, setClockNow } from '@/lib/pin-clock';
 import { makeResearchPost } from '@/lib/reader/fixtures';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
 import { WikiProvider } from '@/lib/stores/wiki-store';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
@@ -30,6 +31,7 @@ const mockMoveToInbox = jest.mocked(apiClient.moveToInbox);
 const mockListItems = jest.mocked(apiClient.listItems);
 const mockSendItemsToWiki = jest.mocked(apiClient.sendItemsToWiki);
 const mockSendItemsToResearch = jest.mocked(apiClient.sendItemsToResearch);
+const mockSendArticles = jest.mocked(apiClient.sendArticles);
 
 // Capture the realtime UPDATE handler the TasksProvider subscribes, so the classifier-verdict
 // tests can drive a simulated `items` change through it without a live Realtime channel.
@@ -135,25 +137,28 @@ function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
 
 function makeWrapper(
   initialTasks: Item[],
-  { wikiWritable = false, researchConfigured = false } = {},
+  { wikiWritable = false, researchConfigured = false, instapaperConfigured = false } = {},
 ) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     // ExpansionProvider wraps the store here as it does in the shell layout — the store hands
-    // it a create's id swap (ALF-199). The two config providers are outermost, matching
-    // lib/test-utils.tsx and the shell layout, for TasksProvider's reads of `useWikiConfig()` and
-    // `useResearchConfigured()` — each of which throws outside its provider.
+    // it a create's id swap (ALF-199). The three config providers are outermost, matching
+    // lib/test-utils.tsx and the shell layout, for TasksProvider's reads of `useWikiConfig()`,
+    // `useResearchConfigured()` and `useInstapaperConfigured()` — each of which throws outside its
+    // provider.
     return (
-      <ResearchConfigProvider configured={researchConfigured}>
-        <WikiProvider
-          initialPages={[]}
-          initialSync={null}
-          config={{ repo: wikiWritable ? 'ac3charland/knowledge' : null, writable: wikiWritable }}
-        >
-          <ExpansionProvider>
-            <TasksProvider initialTasks={initialTasks}>{children}</TasksProvider>
-          </ExpansionProvider>
-        </WikiProvider>
-      </ResearchConfigProvider>
+      <InstapaperConfigProvider configured={instapaperConfigured}>
+        <ResearchConfigProvider configured={researchConfigured}>
+          <WikiProvider
+            initialPages={[]}
+            initialSync={null}
+            config={{ repo: wikiWritable ? 'ac3charland/knowledge' : null, writable: wikiWritable }}
+          >
+            <ExpansionProvider>
+              <TasksProvider initialTasks={initialTasks}>{children}</TasksProvider>
+            </ExpansionProvider>
+          </WikiProvider>
+        </ResearchConfigProvider>
+      </InstapaperConfigProvider>
     );
   };
 }
@@ -208,6 +213,52 @@ describe('tasksReducer', () => {
 // ---------------------------------------------------------------------------
 // addTask
 // ---------------------------------------------------------------------------
+
+describe('addTask — a capture that is just a link', () => {
+  const LINK = 'https://example.com/ferries';
+  const CONFIGURED = { instapaperConfigured: true };
+
+  /** Capture `input` and return the type sent, checking the optimistic row wears it too. */
+  function typeOf(
+    input: Parameters<ReturnType<typeof useTasksTest>['actions']['addTask']>[0],
+    { options = CONFIGURED, seed = [] }: { options?: typeof CONFIGURED; seed?: Item[] } = {},
+  ) {
+    pendingCreate();
+    const { result } = renderHook(useTasksTest, { wrapper: makeWrapper(seed, options) });
+    act(() => {
+      void result.current.actions.addTask(input);
+    });
+    const sent = mockCreateItem.mock.calls.at(-1)?.[0].item_type;
+    expect(result.current.tasks.at(-1)?.item_type).toBe(sent);
+    return sent;
+  }
+
+  it('is created as an article', () => {
+    expect(typeOf({ text: LINK })).toBe('article');
+  });
+
+  it('stays unclassified when there are words around the link', () => {
+    expect(typeOf({ text: `read this ${LINK}` })).toBe('unclassified');
+  });
+
+  it('stays unclassified while Instapaper is not connected', () => {
+    expect(typeOf({ text: LINK }, { options: { instapaperConfigured: false } })).toBe(
+      'unclassified',
+    );
+  });
+
+  it('stays a task when captured inside a folder', () => {
+    expect(typeOf({ text: LINK, folderId: 'f1' })).toBe('task');
+  });
+
+  it('stays a task when added as a subtask', () => {
+    expect(typeOf({ text: LINK, parentId: 'p' }, { seed: [item({ id: 'p' })] })).toBe('task');
+  });
+
+  it('keeps the type a project prefix gave it', () => {
+    expect(typeOf({ text: `alfred: ${LINK}`, title: LINK, itemType: 'code' })).toBe('code');
+  });
+});
 
 describe('addTask', () => {
   it('inserts an optimistic temp item, then reconciles to the server row', async () => {
@@ -1549,6 +1600,95 @@ describe('classifying as research', () => {
   });
 });
 
+describe('classifying as an article', () => {
+  /** Every label an article can't carry — the same set a knowledge row is cleared of. */
+  const ARTICLE_CLEARS = {
+    item_type: 'article',
+    due_date: null,
+    due_time: null,
+    recurrence: null,
+    intended_project_id: null,
+    intended_epic_id: null,
+    folder_id: null,
+  };
+
+  it.each(['task', 'code', 'unclassified', 'research'] as const)(
+    '%s → article clears every label in one PATCH',
+    async (current) => {
+      mockUpdateItem.mockResolvedValue(item({ id: 'item-1', item_type: 'article' }));
+      const { result } = renderHook(useTasksTest, {
+        wrapper: makeWrapper([item({ id: 'item-1', item_type: current })]),
+      });
+
+      await act(async () => {
+        await result.current.actions.classifyItem('item-1', 'article');
+      });
+
+      expect(mockUpdateItem).toHaveBeenCalledWith('item-1', ARTICLE_CLEARS);
+    },
+  );
+
+  it('applies the clears optimistically, folder included, and keeps priority', () => {
+    mockUpdateItem.mockReturnValue(new Promise<Item>(() => {}));
+    const { result } = renderHook(useTasksTest, {
+      wrapper: makeWrapper([
+        item({
+          id: 'item-1',
+          item_type: 'task',
+          due_date: '2026-08-14',
+          folder_id: 'f1',
+          dispatched_at: null,
+          priority: 'high',
+        }),
+      ]),
+    });
+
+    act(() => {
+      void result.current.actions.classifyItem('item-1', 'article');
+    });
+
+    expect(result.current.tasks[0]).toMatchObject({
+      item_type: 'article',
+      due_date: null,
+      folder_id: null,
+      priority: 'high',
+    });
+  });
+
+  it.each(['task', 'code'] as const)(
+    'article → %s is a bare item_type patch (nothing to clear)',
+    async (next) => {
+      mockUpdateItem.mockResolvedValue(item({ id: 'item-1', item_type: next }));
+      const { result } = renderHook(useTasksTest, {
+        wrapper: makeWrapper([item({ id: 'item-1', item_type: 'article' })]),
+      });
+
+      await act(async () => {
+        await result.current.actions.classifyItem('item-1', next);
+      });
+
+      expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { item_type: next });
+    },
+  );
+
+  it('bulkClassify sends every row the article clear-set', async () => {
+    mockUpdateItem.mockImplementation((id) => Promise.resolve(item({ id, item_type: 'article' })));
+    const { result } = renderHook(useTasksTest, {
+      wrapper: makeWrapper([
+        item({ id: 'a', item_type: 'task', due_date: '2026-08-14' }),
+        item({ id: 'b', item_type: 'unclassified' }),
+      ]),
+    });
+
+    await act(async () => {
+      await result.current.actions.bulkClassify(['a', 'b'], 'article');
+    });
+
+    expect(mockUpdateItem).toHaveBeenCalledWith('a', ARTICLE_CLEARS);
+    expect(mockUpdateItem).toHaveBeenCalledWith('b', ARTICLE_CLEARS);
+  });
+});
+
 describe('bulkClassify sends each row its own clear-set', () => {
   it('a mixed selection gets per-row patches, not one shared object', async () => {
     // The task carries a due date to clear; the unclassified row has nothing to clear, so its
@@ -2197,6 +2337,146 @@ describe('dispatchItems — research rows go to the Reader', () => {
 
     expect(mockSendItemsToResearch).not.toHaveBeenCalled();
     expect(stay).toEqual(['q-a']);
+  });
+});
+
+/** An article row whose title is its link. */
+const article = (id: string, overrides: Partial<Item> = {}) =>
+  item({ id, title: `https://example.com/${id}`, item_type: 'article', ...overrides });
+
+/** Answer every send with all of its ids saved, bar the ones named here. */
+function answerWith(reasons: Record<string, string> = {}) {
+  mockSendArticles.mockImplementation(({ ids }) =>
+    Promise.resolve({
+      sent: ids.filter((id) => reasons[id] === undefined),
+      unsent: ids.flatMap((id) => {
+        const reason = reasons[id];
+        return reason === undefined ? [] : [{ id, reason }];
+      }),
+    }),
+  );
+}
+
+describe('dispatchItems — article rows go to Instapaper for the Reader', () => {
+  const CONFIGURED = { instapaperConfigured: true };
+
+  async function dispatchAll(items: Item[], options = CONFIGURED) {
+    const { result } = renderHook(useTasksTest, { wrapper: makeWrapper(items, options) });
+    let stay: string[] = ['sentinel'];
+    await act(async () => {
+      stay = await result.current.actions.dispatchItems(
+        items.map((row) => row.id),
+        jest.fn(),
+      );
+    });
+    return { stay, left: result.current.tasks.map((task) => task.id) };
+  }
+
+  it('sends every ready article in ONE request and drops the rows', async () => {
+    answerWith();
+
+    const { stay, left } = await dispatchAll([article('a'), article('b')]);
+
+    expect(mockSendArticles).toHaveBeenCalledTimes(1);
+    expect(mockSendArticles).toHaveBeenCalledWith({ ids: ['a', 'b'] });
+    expect(mockUpdateItem).not.toHaveBeenCalled();
+    expect(left).toEqual([]);
+    expect(stay).toEqual([]);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it('drops the rows optimistically, before the send resolves', () => {
+    mockSendArticles.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(useTasksTest, {
+      wrapper: makeWrapper([article('a')], CONFIGURED),
+    });
+
+    act(() => {
+      void result.current.actions.dispatchItems(['a'], jest.fn());
+    });
+
+    expect(result.current.tasks).toHaveLength(0);
+  });
+
+  it('puts back only the row whose link was refused, and the toast says why', async () => {
+    answerWith({ b: 'Instapaper refused the link' });
+
+    const { stay, left } = await dispatchAll([article('a'), article('b'), article('c')]);
+
+    expect(left).toEqual(['b']);
+    expect(stay).toEqual(['b']);
+    expect(mockShowToast).toHaveBeenCalledWith(
+      "1 of 3 couldn't be dispatched — Instapaper refused the link",
+    );
+  });
+
+  it('names a reason every refused row shares once', async () => {
+    answerWith({ a: 'no folder', b: 'no folder' });
+
+    await dispatchAll([article('a'), article('b')]);
+
+    expect(mockShowToast).toHaveBeenCalledWith("2 of 2 couldn't be dispatched — no folder");
+  });
+
+  it('names no reason when the refused rows have different ones', async () => {
+    answerWith({ a: 'refused the link', b: 'ran out of time' });
+
+    await dispatchAll([article('a'), article('b')]);
+
+    expect(mockShowToast).toHaveBeenCalledWith("2 of 2 couldn't be dispatched");
+  });
+
+  it('names no reason when another row failed for a reason nobody gave', async () => {
+    answerWith({ a: 'refused the link' });
+    mockUpdateItem.mockRejectedValue(new Error('500'));
+
+    await dispatchAll([
+      article('a'),
+      item({ id: 'task', folder_id: 'f1', dispatched_at: null, item_type: 'task' }),
+    ]);
+
+    expect(mockShowToast).toHaveBeenCalledWith("2 of 2 couldn't be dispatched");
+  });
+
+  it('puts every row back when the request itself fails', async () => {
+    mockSendArticles.mockRejectedValue(new Error('502'));
+
+    const { stay, left } = await dispatchAll([article('a'), article('b')]);
+
+    expect(left).toEqual(['a', 'b']);
+    expect(stay).toEqual(['a', 'b']);
+    expect(mockShowToast).toHaveBeenCalledWith("2 of 2 couldn't be dispatched");
+  });
+
+  it('splits more than ten articles into sends of at most ten', async () => {
+    answerWith();
+    const articles = Array.from({ length: 11 }, (_, index) => article(`a-${String(index)}`));
+    const ids = articles.map((row) => row.id);
+
+    const { left } = await dispatchAll(articles);
+
+    expect(mockSendArticles).toHaveBeenCalledTimes(2);
+    expect(mockSendArticles).toHaveBeenNthCalledWith(1, { ids: ids.slice(0, 10) });
+    expect(mockSendArticles).toHaveBeenNthCalledWith(2, { ids: ids.slice(10) });
+    expect(left).toEqual([]);
+  });
+
+  it('never sends an article while Instapaper is not connected — it stays, unready', async () => {
+    const { stay, left } = await dispatchAll([article('a')], { instapaperConfigured: false });
+
+    expect(mockSendArticles).not.toHaveBeenCalled();
+    expect(stay).toEqual(['a']);
+    expect(left).toEqual(['a']);
+  });
+
+  it('never sends an article with no link, or with two', async () => {
+    const { stay } = await dispatchAll([
+      article('none', { title: 'that piece about ferries' }),
+      article('two', { title: 'https://example.com/1 https://example.com/2' }),
+    ]);
+
+    expect(mockSendArticles).not.toHaveBeenCalled();
+    expect(stay).toEqual(['none', 'two']);
   });
 });
 

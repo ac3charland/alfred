@@ -16,6 +16,7 @@ import { useCodeActions } from '@/lib/stores/code-store';
 import { useDepartingItemsActions } from '@/lib/stores/departing-items-store';
 import { useFolders } from '@/lib/stores/folders-store';
 import { useInboxSelection, useInboxSelectionActions } from '@/lib/stores/inbox-selection-store';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { type ClassifyTarget, useScopedTasks, useTaskActions } from '@/lib/stores/tasks-store';
 import { useToastActions } from '@/lib/stores/toast-store';
@@ -23,6 +24,7 @@ import { useWikiConfig } from '@/lib/stores/wiki-store';
 import type { DispatchBlocker } from '@/lib/tasks/dispatch';
 import {
   DISPATCH_READY_LABEL,
+  articleSentToast,
   dispatchReadiness,
   researchSentToast,
   summarizeBlockers,
@@ -69,7 +71,7 @@ export function InboxSelectToggle() {
  * The Inbox bulk action bar: shown only while select mode is on and ≥1 item is selected.
  * **Dispatch leads** — the primary action, the only one styled accent: it sends each READY selected
  * item to its own destination in one press (a task to its labelled folder, a code item through the
- * factory gate, an idea to the wiki, a question to the Reader as a research post), leaving unready
+ * factory gate, an idea to the wiki, a question to the Reader as a research post, an article's link to the Reader), leaving unready
  * items selected with the readiness line naming what each is missing. The other actions are gated on the selection's composition: Classify needs
  * every row to be a childless root (the type-change shape gate, whatever the current type —
  * ALF-253), Move needs tasks/unclassified rows, Send-to-Code stays the "choose the project and epic
@@ -89,9 +91,11 @@ export function InboxBulkBar() {
   const { depart, clear: clearDeparting } = useDepartingItemsActions();
   const { showToast } = useToastActions();
   // Knowledge is a Classify destination, and a knowledge row dispatch-ready, only where the wiki
-  // can take it; research likewise only where the research Routine can be fired.
+  // can take it; research likewise only where the research Routine can be fired, and
+  // Article only where Instapaper can take the link.
   const { writable: wikiWritable } = useWikiConfig();
   const researchConfigured = useResearchConfigured();
+  const instapaperConfigured = useInstapaperConfigured();
   const folders = useFolders();
   const inboxNodes = useScopedTasks({ type: 'inbox' });
   const [showGate, setShowGate] = React.useState(false);
@@ -150,6 +154,7 @@ export function InboxBulkBar() {
     const readiness = dispatchReadiness(item, item.children.length > 0, {
       wikiWritable,
       researchConfigured,
+      instapaperConfigured,
     });
     if (readiness.ready) readyIds.push(item.id);
     else blockers.push(readiness.blocker);
@@ -184,7 +189,8 @@ export function InboxBulkBar() {
     // toast counts what actually went, and a mixed dispatch has no single destination to link
     // to. When everything that went was an idea, the one destination is the wiki, and the toast
     // says so; when everything was a question, it is the Reader, and the toast links there — a
-    // refused start doesn't change that, since the question is in the Reader either way.
+    // refused start doesn't change that, since the question is in the Reader either way. All
+    // articles likewise links to the Reader.
     const staying = new Set(await dispatchItems(ids, convertTaskToCode));
     clearDeparting();
     const sentItems = selectedItems.filter((item) => !staying.has(item.id));
@@ -193,6 +199,9 @@ export function InboxBulkBar() {
       const plural = sent === 1 ? '' : 's';
       if (sentItems.every((item) => item.item_type === 'research')) {
         const { message, href } = researchSentToast(sent);
+        showToast(message, 'default', href);
+      } else if (sentItems.every((item) => item.item_type === 'article')) {
+        const { message, href } = articleSentToast(sent);
         showToast(message, 'default', href);
       } else {
         showToast(
@@ -308,6 +317,15 @@ export function InboxBulkBar() {
                     }}
                   >
                     Research
+                  </DropdownMenuItem>
+                )}
+                {instapaperConfigured && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleClassify('article');
+                    }}
+                  >
+                    Article
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>

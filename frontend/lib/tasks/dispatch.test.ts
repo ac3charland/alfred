@@ -4,6 +4,7 @@ import type { ItemType } from '@/lib/types';
 import {
   DISPATCH_READY_LABEL,
   type DispatchBlocker,
+  articleSentToast,
   dispatchReadiness,
   researchSentToast,
   rowDispatchAction,
@@ -17,6 +18,9 @@ function candidate(
     folder_id: string | null;
     intended_project_id: string | null;
     intended_epic_id: string | null;
+    title: string;
+    source_url: string | null;
+    notes: string | null;
   }> = {},
 ) {
   return {
@@ -25,15 +29,91 @@ function candidate(
     folder_id: overrides.folder_id ?? null,
     intended_project_id: overrides.intended_project_id ?? null,
     intended_epic_id: overrides.intended_epic_id ?? null,
+    title: overrides.title ?? 'A capture',
+    source_url: overrides.source_url ?? null,
+    notes: overrides.notes ?? null,
   };
 }
 
 /** The readiness context for an instance with no wiki writer — the default everywhere. */
-const WIKI_OFF = { wikiWritable: false, researchConfigured: false };
+const WIKI_OFF = { wikiWritable: false, researchConfigured: false, instapaperConfigured: false };
 /** The readiness context for a deployment whose wiki writer is configured. */
-const WIKI_ON = { wikiWritable: true, researchConfigured: false };
+const WIKI_ON = { wikiWritable: true, researchConfigured: false, instapaperConfigured: false };
 /** The readiness context for a deployment whose research Routine is configured. */
-const RESEARCH_ON = { wikiWritable: false, researchConfigured: true };
+const RESEARCH_ON = { wikiWritable: false, researchConfigured: true, instapaperConfigured: false };
+
+/** The readiness context for a deployment that can save to Instapaper. */
+const INSTAPAPER_ON = {
+  wikiWritable: false,
+  researchConfigured: false,
+  instapaperConfigured: true,
+};
+
+describe('dispatchReadiness — article rows', () => {
+  const LINK = 'https://a.example/x';
+
+  it('is ready with one link in its title', () => {
+    const row = candidate({ item_type: 'article', title: LINK });
+    expect(dispatchReadiness(row, false, INSTAPAPER_ON)).toEqual({ ready: true });
+  });
+
+  it.each([
+    ['source_url', { source_url: LINK }],
+    ['the notes', { notes: `see ${LINK}` }],
+  ])('is ready with its one link in %s', (_label, fields) => {
+    const row = candidate({ item_type: 'article', ...fields });
+    expect(dispatchReadiness(row, false, INSTAPAPER_ON)).toEqual({ ready: true });
+  });
+
+  it('needs a link when no field has one', () => {
+    const row = candidate({ item_type: 'article', title: 'That zoning essay' });
+    expect(dispatchReadiness(row, false, INSTAPAPER_ON)).toEqual({
+      ready: false,
+      blocker: 'needs a link',
+    });
+  });
+
+  it('has more than one link when a field has several', () => {
+    const row = candidate({ item_type: 'article', title: `${LINK} https://a.example/y` });
+    expect(dispatchReadiness(row, false, INSTAPAPER_ON)).toEqual({
+      ready: false,
+      blocker: 'has more than one link',
+    });
+  });
+
+  // First match wins, in the order the owner could act on them.
+  it('names the blockers in order: saving, Instapaper, subtasks, then the link', () => {
+    const blocker = (
+      row: ReturnType<typeof candidate>,
+      hasChildren: boolean,
+      configured: boolean,
+    ) =>
+      dispatchReadiness(row, hasChildren, { ...INSTAPAPER_ON, instapaperConfigured: configured });
+    const linkless = candidate({ item_type: 'article' });
+    const saving = candidate({ item_type: 'article', id: tempId() });
+
+    expect(blocker(saving, true, false)).toMatchObject({ blocker: 'still saving' });
+    expect(blocker(linkless, true, false)).toMatchObject({ blocker: 'Instapaper not connected' });
+    expect(blocker(linkless, true, true)).toMatchObject({ blocker: 'has subtasks' });
+    expect(blocker(linkless, false, true)).toMatchObject({ blocker: 'needs a link' });
+  });
+});
+
+describe('articleSentToast', () => {
+  it('says one article lands in the Reader within a few minutes', () => {
+    expect(articleSentToast(1)).toEqual({
+      message: 'Sent 1 article to Reader — it lands within a few minutes',
+      href: '/reader',
+    });
+  });
+
+  it('counts several in the plural', () => {
+    expect(articleSentToast(3)).toEqual({
+      message: 'Sent 3 articles to Reader — they land within a few minutes',
+      href: '/reader',
+    });
+  });
+});
 
 describe('dispatchReadiness', () => {
   // The readiness table, row by row: what each shape needs before Dispatch will send it.
@@ -234,6 +314,39 @@ describe('researchSentToast', () => {
 });
 
 describe('summarizeBlockers', () => {
+  it('names the article blockers, singular and plural', () => {
+    expect(summarizeBlockers(['has more than one link', 'needs a link'])).toBe(
+      '2 not ready — 1 needs a link, 1 has more than one link',
+    );
+    expect(
+      summarizeBlockers([
+        'needs a link',
+        'needs a link',
+        'has more than one link',
+        'has more than one link',
+        'Instapaper not connected',
+        'Instapaper not connected',
+      ]),
+    ).toBe('6 not ready — 2 need a link, 2 have more than one link, 2 Instapaper not connected');
+  });
+
+  it('orders the link blockers after the epic, and Instapaper after research', () => {
+    expect(
+      summarizeBlockers([
+        'still saving',
+        'Instapaper not connected',
+        'research not connected',
+        'has subtasks',
+        'has more than one link',
+        'needs a link',
+        'needs an epic',
+      ]),
+    ).toBe(
+      '7 not ready — 1 needs an epic, 1 needs a link, 1 has more than one link, ' +
+        '1 has subtasks, 1 research not connected, 1 Instapaper not connected, 1 still saving',
+    );
+  });
+
   it('is null for an all-ready selection', () => {
     expect(summarizeBlockers([])).toBeNull();
   });
@@ -324,6 +437,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'send' });
   });
@@ -337,6 +451,7 @@ describe('rowDispatchAction', () => {
           groupHasTempIds: false,
           wikiWritable: false,
           researchConfigured: false,
+          instapaperConfigured: false,
         },
       ),
     ).toEqual({ kind: 'send' });
@@ -349,6 +464,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'epic', opensDialog: true });
   });
@@ -361,6 +477,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'epic', opensDialog: false });
   });
@@ -373,6 +490,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: true,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'still saving' });
   });
@@ -384,6 +502,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'needs a folder' });
     expect(
@@ -392,6 +511,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({
       kind: 'blocked',
@@ -406,6 +526,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'still saving' });
   });
@@ -417,6 +538,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: true,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'send' });
   });
@@ -429,6 +551,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: true,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'has subtasks' });
     expect(
@@ -437,6 +560,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'wiki not connected' });
   });
@@ -448,6 +572,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: true,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'send' });
   });
@@ -459,6 +584,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: true,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'has subtasks' });
     expect(
@@ -467,6 +593,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'research not connected' });
   });
@@ -478,6 +605,7 @@ describe('rowDispatchAction', () => {
         groupHasTempIds: false,
         wikiWritable: false,
         researchConfigured: false,
+        instapaperConfigured: false,
       }),
     ).toEqual({ kind: 'blocked', blocker: 'still saving' });
   });

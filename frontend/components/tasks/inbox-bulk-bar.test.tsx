@@ -16,6 +16,7 @@ const mockUpdateItem = jest.mocked(apiClient.updateItem);
 const mockEnterCodeModule = jest.mocked(apiClient.enterCodeModule);
 const mockSendItemsToWiki = jest.mocked(apiClient.sendItemsToWiki);
 const mockSendItemsToResearch = jest.mocked(apiClient.sendItemsToResearch);
+const mockSendArticles = jest.mocked(apiClient.sendArticles);
 
 const BASE: Item = {
   id: 'item-1',
@@ -129,6 +130,7 @@ function renderInbox(
   code: { projects?: Project[]; epics?: Epic[] } = {},
   wikiWritable = false,
   researchConfigured = false,
+  instapaperConfigured = false,
 ) {
   return renderWithProviders(<InboxHarness />, {
     tasks,
@@ -137,6 +139,7 @@ function renderInbox(
     epics: code.epics ?? [],
     wiki: { writable: wikiWritable },
     researchConfigured,
+    instapaperConfigured,
   });
 }
 
@@ -1183,5 +1186,143 @@ describe('research in the bulk bar', () => {
     expect(screen.getByRole('button', { name: /deselect "q1"/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /deselect "q2"/i })).toBeInTheDocument();
     expect(screen.queryByText(/to research/)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Article rows — Classify as Article, and Dispatch sends every link to the Reader
+// ---------------------------------------------------------------------------
+
+/** An article row — a link bound for the Reader. */
+function article(id: string, overrides: Partial<Item> = {}): Item {
+  return makeItem(id, {
+    item_type: 'article',
+    source_url: `https://example.com/${id}`,
+    ...overrides,
+  });
+}
+
+describe('articles in the bulk bar', () => {
+  const CONNECTED = true;
+
+  /** The Inbox with Instapaper connected (or not) and nothing else. */
+  function renderArticles(items: Item[], instapaperConfigured = CONNECTED) {
+    mockReducedMotion(true);
+    renderInbox(items, FOLDERS, {}, false, false, instapaperConfigured);
+  }
+
+  it('offers Article last in Classify as when Instapaper is connected', async () => {
+    const user = userEvent.setup();
+    renderInbox([makeItem('u1')], FOLDERS, {}, true, true, CONNECTED);
+
+    await selectRows(user, ['u1']);
+
+    expect(await classifyEntries(user)).toEqual([
+      'Task',
+      'Code',
+      'Knowledge',
+      'Research',
+      'Article',
+    ]);
+  });
+
+  it('offers no Article when Instapaper is not connected', async () => {
+    const user = userEvent.setup();
+    renderArticles([makeItem('u1')], !CONNECTED);
+
+    await selectRows(user, ['u1']);
+
+    expect(await classifyEntries(user)).toEqual(['Task', 'Code']);
+  });
+
+  it('classifies the selection as Article', async () => {
+    mockUpdateItem.mockImplementation((id) => Promise.resolve(article(id)));
+    const user = userEvent.setup();
+    renderArticles([makeItem('u1')]);
+
+    await selectRows(user, ['u1']);
+    await pickFromMenu(user, /classify as/i, /^article$/i);
+
+    await waitFor(() => {
+      expect(mockUpdateItem).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({ item_type: 'article' }),
+      );
+    });
+  });
+
+  it('dispatches every article in one request and says they land within a few minutes', async () => {
+    mockSendArticles.mockResolvedValue({ sent: ['a1', 'a2'], unsent: [] });
+    const user = userEvent.setup();
+    renderArticles([article('a1'), article('a2')]);
+
+    await selectRows(user, ['a1', 'a2']);
+    await user.click(screen.getByRole('button', { name: 'Dispatch' }));
+
+    expect(
+      await screen.findByRole('link', {
+        name: 'Sent 2 articles to Reader — they land within a few minutes',
+      }),
+    ).toHaveAttribute('href', '/reader');
+    expect(mockSendArticles).toHaveBeenCalledWith({ ids: ['a1', 'a2'] });
+    expect(screen.queryByText('a1')).not.toBeInTheDocument();
+  });
+
+  it('counts only what went, and keeps the refused article selected with its reason', async () => {
+    mockSendArticles.mockResolvedValue({
+      sent: ['a1'],
+      unsent: [{ id: 'a2', reason: 'Instapaper refused the link' }],
+    });
+    const user = userEvent.setup();
+    renderArticles([article('a1'), article('a2')]);
+
+    await selectRows(user, ['a1', 'a2']);
+    await user.click(screen.getByRole('button', { name: 'Dispatch' }));
+
+    expect(
+      await screen.findByText("1 of 2 couldn't be dispatched — Instapaper refused the link"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', {
+        name: 'Sent 1 article to Reader — it lands within a few minutes',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Bulk actions' })).toHaveTextContent('1 selected');
+    expect(screen.getByRole('button', { name: /deselect "a2"/i })).toBeInTheDocument();
+  });
+
+  it('reads "Dispatched n items", with no link, when a task went too', async () => {
+    mockSendArticles.mockResolvedValue({ sent: ['a1'], unsent: [] });
+    mockUpdateItem.mockImplementation((id) =>
+      Promise.resolve(
+        makeItem(id, { item_type: 'task', folder_id: 'f1', dispatched_at: '2025-01-02T00:00:00Z' }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderArticles([
+      article('a1'),
+      makeItem('t1', { item_type: 'task', folder_id: 'f1', dispatched_at: null }),
+    ]);
+
+    await selectRows(user, ['a1', 't1']);
+    await user.click(screen.getByRole('button', { name: 'Dispatch' }));
+
+    expect(await screen.findByText('Dispatched 2 items')).toBeInTheDocument();
+    expect(screen.queryByText(/to Reader/)).toBeNull();
+  });
+
+  it('says what each unready article is missing', async () => {
+    const user = userEvent.setup();
+    renderArticles([
+      article('a1', { source_url: null }),
+      article('a2', { source_url: 'https://example.com/1 https://example.com/2' }),
+    ]);
+
+    await selectRows(user, ['a1', 'a2']);
+
+    expect(
+      screen.getByText('2 not ready — 1 needs a link, 1 has more than one link'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dispatch' })).toBeDisabled();
   });
 });

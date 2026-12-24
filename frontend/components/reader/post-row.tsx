@@ -14,8 +14,9 @@ import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/ove
 import { researchPhase, researchRetryable } from '@/lib/reader/research';
 import { sendUnavailable } from '@/lib/reader/send';
 import { VIA_INSTAPAPER, isInstapaperPost, postEyebrow } from '@/lib/reader/source';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useReaderPublications } from '@/lib/stores/reader-settings-store';
-import { useInstapaperConfigured, useReaderActions } from '@/lib/stores/reader-store';
+import { useReaderActions } from '@/lib/stores/reader-store';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import type { ReaderPostListItem, ReaderSummaryState } from '@/lib/types';

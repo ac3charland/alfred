@@ -23,6 +23,8 @@ export interface TaskRowFlags {
    * subtasks, doesn't drag, and carries no label group; its notes are the research brief.
    */
   isResearch: boolean;
+  /** An `article` row — a link bound for the Reader. Behaves like a research row everywhere. */
+  isArticle: boolean;
   /**
    * May host subtasks: any task, or a code ROOT (a code child never nests further — the
    * 1-deep rule, enforced here and by the DB trigger). Drives the desktop `+` and the mobile
@@ -48,10 +50,10 @@ export interface TaskRowFlags {
   canChangeType: boolean;
   /**
    * The row lifts on a press-and-drag. A completed or temp (unreconciled) id can't be PATCHed
-   * yet, so neither is draggable. Nor is a top-level code, knowledge or research row: none has
+   * yet, so neither is draggable. Nor is a top-level code, knowledge, research or article row: none has
    * a legitimate drag target — a folder holds tasks, and a drop there runs `moveTask`, which
    * files the row like a task (stranding a code item with none of its affordances, filing an
-   * idea instead of sending it to the wiki, or filing a question instead of researching it).
+   * idea instead of sending it to the wiki, or filing a question or an article instead of sending it to the Reader).
    * A code CHILD (a story under an in-progress epic) stays draggable — reordering it among its
    * siblings, including across sibling epics, is a real feature (see resolveReorder).
    */
@@ -76,6 +78,7 @@ export function useTaskRowFlags(
   const isCode = node.item_type === 'code';
   const isKnowledge = node.item_type === 'knowledge';
   const isResearch = node.item_type === 'research';
+  const isArticle = node.item_type === 'article';
   const isRoot = node.parent_id === null;
   const isCodeRoot = isCode && isRoot;
   const canAddSubtask = isTask || isCodeRoot;
@@ -87,7 +90,10 @@ export function useTaskRowFlags(
     draggedItemType !== 'code';
   const canChangeType = isRoot && node.children.length === 0;
   const canDrag =
-    !isCompleted && !isTempId(node.id) && !isCodeRoot && !((isKnowledge || isResearch) && isRoot);
+    !isCompleted &&
+    !isTempId(node.id) &&
+    !isCodeRoot &&
+    !((isKnowledge || isResearch || isArticle) && isRoot);
 
   return {
     isTask,
@@ -95,6 +101,7 @@ export function useTaskRowFlags(
     isCode,
     isKnowledge,
     isResearch,
+    isArticle,
     canAddSubtask,
     isValidDropTarget,
     canChangeType,

@@ -18,7 +18,8 @@ Supabase (PostgreSQL) schema for alfred. See `docs/specs/product/SPEC.md` §3 fo
 
 ### `0001_initial_schema.sql`
 
-- **`item_type`** enum: `unclassified | task | code | knowledge` (`research` added by `0046`)
+- **`item_type`** enum: `unclassified | task | code | knowledge` (`research` added
+  by `0046`, `article` by `0060`)
 - **`item_status`** enum: `active | completed`
 - **`folders`** — flat organizational buckets (`id`, `name`, `created_at`, and an optional
   `description` saying what belongs there — see `0028`).
@@ -266,6 +267,22 @@ column; what is stored here is which of its links the owner has sent.
 - **`complete_and_spawn`** — both inserts copy `due_time`, so the next occurrence keeps the time.
 - **`classification_corrections`** — `due_time` joins the logged fields; the diff compares the
   chosen time as `HH24:MI`, the shape the classifier guesses in.
+
+### `0060_article_item_type.sql` — the `article` item type (ALF-346)
+
+- **`item_type`** gains `article`: a link to a piece of writing the owner wants to read. Alone in its
+  file for the same reason as `0046`; everything that names it is in `0061`.
+
+### `0061_article_dispatch.sql` — article items leave for the Reader (ALF-346)
+
+Dispatching an article saves its link into the Instapaper folder "To Reader", which the Reader's tick
+already turns into a post. No `reader_*` table changes.
+
+- **`items_dispatched_needs_folder`** — an `article` row, like `code`, `knowledge` and `research`,
+  leaves the Inbox without a folder.
+- **`consume_article_items(p_ids)`** — all-or-nothing, `send_items_to_wiki`'s guards: stamps
+  `dispatched_at` (logging any classifier correction), deletes the items, and returns the count.
+  Called only for links Instapaper has confirmed.
 
 ## Applying on merge (the default path)
 
