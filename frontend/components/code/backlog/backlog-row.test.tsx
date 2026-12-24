@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -198,138 +198,77 @@ describe('BacklogRow', () => {
 
   it('swaps with the previous neighbour on Up and the next on Down, INSTANTLY (no debounce delay)', async () => {
     const user = userEvent.setup();
-    const { applyReorder, commitReorder } = renderRow();
+    const { applyReorder } = renderRow();
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
     expect(applyReorder).toHaveBeenCalledWith('ALF-1', 'ALF-0');
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
     expect(applyReorder).toHaveBeenCalledWith('ALF-1', 'ALF-2');
-
-    // The network sync hasn't fired yet — only the on-screen reorder is instant.
-    expect(commitReorder).not.toHaveBeenCalled();
   });
 
   it('jumps to the top/bottom of ITS PROJECT on the double chevrons, INSTANTLY (ALF-110)', async () => {
     const user = userEvent.setup();
-    const { applyMoveInProject, commitMoveInProject } = renderRow();
+    const { applyMoveInProject } = renderRow();
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
     expect(applyMoveInProject).toHaveBeenCalledWith('ALF-1', true);
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of project' }));
     expect(applyMoveInProject).toHaveBeenCalledWith('ALF-1', false);
-
-    expect(commitMoveInProject).not.toHaveBeenCalled();
   });
 
   it('jumps to the top/bottom of the WHOLE Backlog on the arrow-to-line icons, INSTANTLY (ALF-110)', async () => {
     const user = userEvent.setup();
-    const { applyMove, commitMove } = renderRow();
+    const { applyMove } = renderRow();
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
     expect(applyMove).toHaveBeenCalledWith('ALF-1', true);
 
     await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of list' }));
     expect(applyMove).toHaveBeenCalledWith('ALF-1', false);
-
-    expect(commitMove).not.toHaveBeenCalled();
   });
 
-  it('debounces the reorder network sync: commitReorder only fires once clicks settle', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    jest.useFakeTimers();
-    try {
-      const { commitReorder } = renderRow();
+  // No delay between a click and its write: a row that unmounts (filtered away, navigated off)
+  // cannot lose it, and writes from different rows leave in click order (ALF-250).
+  it('hands each swap to commitReorder in the same click, one step at a time, in order', async () => {
+    const user = userEvent.setup();
+    const { commitReorder, reorderReturns } = renderRow();
 
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
-      expect(commitReorder).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
+    expect(commitReorder).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        jest.advanceTimersByTime(200);
-      });
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
 
-      expect(commitReorder).toHaveBeenCalledTimes(1);
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(commitReorder.mock.calls).toEqual(reorderReturns.map((step) => [[step]]));
   });
 
-  it('a rapid burst of Up/Down clicks reorders on screen every time, then flushes ONE commitReorder call carrying every queued step, in click order', async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    jest.useFakeTimers();
-    try {
-      const { applyReorder, commitReorder, reorderReturns } = renderRow();
+  it.each([
+    ['top of project', true],
+    ['bottom of project', false],
+  ])('commits the %s jump in the same click (ALF-110)', async (slot, toTop) => {
+    const user = userEvent.setup();
+    const { commitMoveInProject, moveInProjectReturns } = renderRow();
 
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+    await user.click(screen.getByRole('button', { name: `Move ALF-1 to ${slot}` }));
 
-      // Every click applies instantly — nothing waits for the debounce.
-      expect(applyReorder).toHaveBeenCalledTimes(3);
-      expect(commitReorder).not.toHaveBeenCalled();
-
-      act(() => {
-        jest.advanceTimersByTime(200);
-      });
-
-      expect(commitReorder).toHaveBeenCalledTimes(1);
-      expect(commitReorder).toHaveBeenCalledWith(reorderReturns);
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(commitMoveInProject).toHaveBeenCalledWith(
+      'ALF-1',
+      toTop,
+      moveInProjectReturns[0]?.priorityBefore,
+    );
   });
 
-  it("a rapid burst of project-scope jump clicks flushes ONE commitMoveInProject call with the LATEST direction but the FIRST click's prior priority (ALF-110)", async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    jest.useFakeTimers();
-    try {
-      const { applyMoveInProject, commitMoveInProject, moveInProjectReturns } = renderRow();
+  it.each([
+    ['top of list', true],
+    ['bottom of list', false],
+  ])('commits the %s jump in the same click', async (slot, toTop) => {
+    const user = userEvent.setup();
+    const { commitMove, moveReturns } = renderRow();
 
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of project' }));
+    await user.click(screen.getByRole('button', { name: `Move ALF-1 to ${slot}` }));
 
-      expect(applyMoveInProject).toHaveBeenCalledTimes(2);
-      expect(commitMoveInProject).not.toHaveBeenCalled();
-
-      act(() => {
-        jest.advanceTimersByTime(200);
-      });
-
-      expect(commitMoveInProject).toHaveBeenCalledTimes(1);
-      const [firstApplied] = moveInProjectReturns;
-      if (firstApplied === undefined) throw new Error('expected a move to have been applied');
-      expect(commitMoveInProject).toHaveBeenCalledWith('ALF-1', false, firstApplied.priorityBefore);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it("a rapid burst of top/bottom clicks flushes ONE commitMove call with the LATEST direction but the FIRST click's prior priority", async () => {
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    jest.useFakeTimers();
-    try {
-      const { applyMove, commitMove, moveReturns } = renderRow();
-
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
-      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to bottom of list' }));
-
-      expect(applyMove).toHaveBeenCalledTimes(2);
-      expect(commitMove).not.toHaveBeenCalled();
-
-      act(() => {
-        jest.advanceTimersByTime(200);
-      });
-
-      expect(commitMove).toHaveBeenCalledTimes(1);
-      const [firstApplied] = moveReturns;
-      if (firstApplied === undefined) throw new Error('expected a move to have been applied');
-      // Latest direction (bottom = false), but the burst's ORIGINAL prior priority, not the
-      // second click's — a failed commit must roll back to before the whole burst.
-      expect(commitMove).toHaveBeenCalledWith('ALF-1', false, firstApplied.priorityBefore);
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(commitMove).toHaveBeenCalledWith('ALF-1', toTop, moveReturns[0]?.priorityBefore);
   });
 
   // ── Mobile card layout (ALF-86): full-width wrapping title + badge footer + big tap targets ──

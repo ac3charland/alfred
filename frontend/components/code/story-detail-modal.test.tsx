@@ -959,7 +959,6 @@ describe('StoryDetailModal', () => {
       // The optimistic re-rank lands instantly, so the button it just satisfied disables.
       expect(dialog.getByRole('button', { name: TOP_OF_PROJECT })).toBeDisabled();
       expect(mockMoveCode).not.toHaveBeenCalled();
-      // Only the network SYNC is debounced, so the call lands after a short delay.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-42', true);
       });
@@ -1010,8 +1009,9 @@ describe('StoryDetailModal', () => {
       });
     });
 
-    it('coalesces a burst of clicks into ONE network call', async () => {
+    it('sends a burst of jumps in click order', async () => {
       const user = userEvent.setup();
+      mockMoveCode.mockResolvedValue([]);
       const dialog = renderModalWithPeers(makeStory({ priority: 2 }), [
         makeStory({ item_id: 'i2', ref: 'ALF-43', priority: 1 }),
         makeStory({ item_id: 'i3', ref: 'ALF-44', priority: 3 }),
@@ -1020,11 +1020,12 @@ describe('StoryDetailModal', () => {
       await user.click(dialog.getByRole('button', { name: TOP_OF_BACKLOG }));
       await user.click(dialog.getByRole('button', { name: BOTTOM_OF_BACKLOG }));
 
-      // The LATEST direction wins; the intermediate jump never reaches the server.
       await waitFor(() => {
-        expect(mockMoveCode).toHaveBeenCalledWith('ALF-42', false);
+        expect(mockMoveCode.mock.calls).toEqual([
+          ['ALF-42', true],
+          ['ALF-42', false],
+        ]);
       });
-      expect(mockMoveCode).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
+import { stableSorted } from '@/lib/sort';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -4233,4 +4234,273 @@ describe('code-store', () => {
       expect(result.current[0]?.spec_path).toBe('docs/specs/epics/ALF-12.html');
     });
   });
+});
+
+/** A promise the test settles by hand, so it decides when the "server" answers. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+/** A seeded pseudo-random stream in [0, 1) (mulberry32), so a failing fuzz run replays exactly. */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = Math.trunc(state + 0x6d_2b_79_f5);
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+/** Let every already-settled promise chain run. */
+async function flush() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+describe('Backlog priority writes stay in step with the server (ALF-250)', () => {
+  const epic = makeEpic('e1', 'p1');
+  const ids = ['i1', 'i2', 'i3', 'i4'];
+  const stories = ids.map((id, index) =>
+    makeStory(id, 'e1', 'p1', { ref: `ALF-${String(index + 1)}`, priority: index + 1 }),
+  );
+
+  /** The database's ranks: what `swap_code_priority` / `move_code_priority` would leave behind. */
+  function makeServer() {
+    const ranks = new Map(stories.map((story) => [story.ref ?? '', story.priority ?? 0]));
+    const row = (ref: string) =>
+      makeSavedSidecar({
+        ref,
+        item_id: `i${ref.slice(4)}`,
+        priority: ranks.get(ref) ?? 0,
+      });
+    return {
+      swap(a: string, b: string): CodeItem[] {
+        const before = ranks.get(a) ?? 0;
+        ranks.set(a, ranks.get(b) ?? 0);
+        ranks.set(b, before);
+        return [row(a), row(b)];
+      },
+      move(ref: string, toTop: boolean): CodeItem[] {
+        const others = [...ranks].filter(([key]) => key !== ref).map(([, rank]) => rank);
+        ranks.set(ref, toTop ? Math.min(...others) - 1 : Math.max(...others) + 1);
+        return [row(ref)];
+      },
+      /** Every rank rewritten to 1..N in place, as `respace_code_priorities` does. */
+      respace() {
+        const ordered = stableSorted([...ranks], ([, a], [, b]) => a - b);
+        for (const [index, [ref]] of ordered.entries()) ranks.set(ref, index + 1);
+      },
+      rank: (ref: string) => ranks.get(ref) ?? 0,
+      row,
+      list: (): CodeStory[] =>
+        stories.map((story) => ({ ...story, priority: ranks.get(story.ref ?? '') ?? 0 })),
+      order: (): string[] => stableSorted([...ranks], ([, a], [, b]) => a - b).map(([ref]) => ref),
+    };
+  }
+
+  function renderStore() {
+    return renderHook(
+      () => ({ actions: useCodeActions(), backlog: useBacklog({ statuses: ALL_FACTORY_STATES }) }),
+      { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories }) },
+    );
+  }
+
+  type Store = ReturnType<typeof renderStore>['result'];
+
+  const shownOrder = (store: Store) => store.current.backlog.map((story) => story.ref);
+
+  /** One chevron click: the instant swap, then its write — exactly what a Backlog row does. */
+  function clickSwap(store: Store, a: string, b: string) {
+    act(() => {
+      const step = store.current.actions.applyReorderOptimistic(a, b);
+      if (step !== null) void store.current.actions.commitReorderBatch([step]);
+    });
+  }
+
+  it('sends one write at a time, in click order', async () => {
+    const server = makeServer();
+    const first = deferred<CodeItem[]>();
+    mockReorderCode
+      .mockReturnValueOnce(first.promise)
+      .mockImplementation((a, b) => Promise.resolve(server.swap(a, b)));
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    clickSwap(result, 'ALF-3', 'ALF-4');
+    await flush();
+
+    // A swap is relative, so a second one overtaking the first would leave the database ordered
+    // differently from the screen.
+    expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+    first.resolve(server.swap('ALF-1', 'ALF-2'));
+    await flush();
+
+    expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-3', 'ALF-4');
+  });
+
+  it('keeps later clicks on screen while an earlier one is answered', async () => {
+    const server = makeServer();
+    const first = deferred<CodeItem[]>();
+    const second = deferred<CodeItem[]>();
+    mockReorderCode.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    // Two clicks walk ALF-1 down two places.
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    clickSwap(result, 'ALF-1', 'ALF-3');
+    expect(shownOrder(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+    first.resolve(server.swap('ALF-1', 'ALF-2'));
+    await flush();
+
+    expect(shownOrder(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+    second.resolve(server.swap('ALF-1', 'ALF-3'));
+    await flush();
+
+    expect(shownOrder(result)).toEqual(server.order());
+  });
+
+  it('does not let a realtime echo of an older state move a row', async () => {
+    const server = makeServer();
+    mockReorderCode.mockImplementation((a, b) => Promise.resolve(server.swap(a, b)));
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    await flush();
+    // The echo trails the reply: it carries a rank the row no longer holds.
+    emitUpdate({ ...server.row('ALF-1'), priority: 0 });
+
+    expect(shownOrder(result)).toEqual(server.order());
+    await flush();
+    expect(shownOrder(result)).toEqual(server.order());
+  });
+
+  it('picks up a rank changed elsewhere, announced over realtime', async () => {
+    const server = makeServer();
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    server.move('ALF-4', true);
+    emitUpdate(server.row('ALF-4'));
+    await flush();
+
+    expect(shownOrder(result)).toEqual(['ALF-4', 'ALF-1', 'ALF-2', 'ALF-3']);
+  });
+
+  it('takes every rank from the server once a burst settles, so a respace cannot mix scales', async () => {
+    const server = makeServer();
+    mockMoveCode.mockImplementation((ref, toTop) => {
+      server.move(ref, toTop);
+      // The RPC renumbers the whole table but returns only the row it moved.
+      server.respace();
+      return Promise.resolve([server.row(ref)]);
+    });
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    act(() => {
+      const applied = result.current.actions.applyMoveOptimistic('ALF-3', true);
+      if (applied !== null) {
+        void result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
+      }
+    });
+    await flush();
+
+    expect(prioritiesById(result.current.backlog)).toEqual({ i3: 1, i1: 2, i2: 3, i4: 4 });
+  });
+
+  it('drops the writes queued behind a failed one and undoes them', async () => {
+    const server = makeServer();
+    const first = deferred<CodeItem[]>();
+    mockReorderCode.mockReturnValueOnce(first.promise);
+    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    clickSwap(result, 'ALF-1', 'ALF-3');
+    first.reject(new Error('swap failed'));
+    await flush();
+
+    // The second swap was computed on top of the first, so sending it alone would reorder the
+    // database in a way nobody asked for.
+    expect(mockReorderCode).toHaveBeenCalledTimes(1);
+    expect(shownOrder(result)).toEqual(server.order());
+    expect(mockShowToast).toHaveBeenCalledTimes(1);
+  });
+
+  // Random clicking with slow replies and late realtime echoes: whatever the timing, the screen
+  // never jumps on a server message, and it ends up in the database's order.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+    'converges on the database order under random clicks and timing (seed %i)',
+    async (seed) => {
+      const random = seededRandom(seed);
+      const pick = (length: number) => Math.floor(random() * length);
+      const server = makeServer();
+      const inFlight: (() => void)[] = [];
+      const echoes: CodeItem[] = [];
+      /** Queue a write the "server" runs only when the test says its request has arrived. */
+      const request = (run: () => CodeItem[]) => {
+        const reply = deferred<CodeItem[]>();
+        inFlight.push(() => {
+          const rows = run();
+          echoes.push(...rows);
+          reply.resolve(rows);
+        });
+        return reply.promise;
+      };
+      mockReorderCode.mockImplementation((a, b) => request(() => server.swap(a, b)));
+      mockMoveCode.mockImplementation((ref, toTop) => request(() => server.move(ref, toTop)));
+      mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+      const { result } = renderStore();
+
+      /** Deliver one pending reply (any of them — replies can overtake) or the next echo. */
+      const deliver = async () => {
+        if (inFlight.length > 0 && (echoes.length === 0 || random() < 0.5)) {
+          const [run] = inFlight.splice(pick(inFlight.length), 1);
+          run?.();
+        } else {
+          const echo = echoes.shift();
+          if (echo !== undefined) emitUpdate(echo);
+        }
+        await flush();
+      };
+
+      for (let step = 0; step < 30; step += 1) {
+        const order = shownOrder(result);
+        if (random() < 0.6) {
+          const index = pick(order.length - 1);
+          clickSwap(result, order[index] ?? '', order[index + 1] ?? '');
+        } else if (random() < 0.3) {
+          const ref = order[pick(order.length)] ?? '';
+          const toTop = random() < 0.5;
+          act(() => {
+            const applied = result.current.actions.applyMoveOptimistic(ref, toTop);
+            if (applied !== null) {
+              void result.current.actions.commitMove(ref, toTop, applied.priorityBefore);
+            }
+          });
+        } else {
+          const before = shownOrder(result);
+          await deliver();
+          expect(shownOrder(result)).toEqual(before);
+        }
+      }
+      while (inFlight.length > 0 || echoes.length > 0) await deliver();
+
+      expect(shownOrder(result)).toEqual(server.order());
+    },
+  );
 });

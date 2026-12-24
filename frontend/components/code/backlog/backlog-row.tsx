@@ -16,9 +16,8 @@ import { StoryRef } from '@/components/atoms/story-ref';
 import { StateChip } from '@/components/code/state-chip';
 import { ViewLink } from '@/components/tasks/view-link';
 import { storyBoardHref } from '@/lib/code/board-links';
+import { priorityJump } from '@/lib/code/priority-jump';
 import { type ProjectColor, projectBadgeClasses } from '@/lib/code/project-color';
-import { useDebouncedCallback } from '@/lib/hooks/use-debounced-callback';
-import { MOVE_SYNC_DEBOUNCE_MS, useMoveBurst } from '@/lib/hooks/use-move-burst';
 import type { ReorderStep } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
@@ -37,14 +36,14 @@ export interface BacklogRowProperties {
   isProjectBottom: boolean;
   /** Apply one chevron swap's optimistic half instantly (the store's `applyReorderOptimistic`). */
   applyReorder: (ref: string, neighbourRef: string) => ReorderStep | null;
-  /** Sync a burst of applied swaps to the server, in order (the store's `commitReorderBatch`). */
+  /** Queue applied swaps for the server (the store's `commitReorderBatch`). */
   commitReorder: (steps: ReorderStep[]) => Promise<void>;
   /**
    * Apply one project-scoped jump's optimistic half instantly (ALF-110, the store's
    * `applyMoveInProjectOptimistic`).
    */
   applyMoveInProject: (ref: string, toTop: boolean) => { priorityBefore: number | null } | null;
-  /** Sync the latest project-scoped jump to the server (the store's `commitMoveInProject`). */
+  /** Queue an applied project-scoped jump (the store's `commitMoveInProject`). */
   commitMoveInProject: (
     ref: string,
     toTop: boolean,
@@ -55,7 +54,7 @@ export interface BacklogRowProperties {
    * `applyMoveOptimistic`).
    */
   applyMove: (ref: string, toTop: boolean) => { priorityBefore: number | null } | null;
-  /** Sync the latest whole-Backlog jump to the server (the store's `commitMove`). */
+  /** Queue an applied whole-Backlog jump (the store's `commitMove`). */
   commitMove: (ref: string, toTop: boolean, priorityBefore: number | null) => Promise<void>;
 }
 
@@ -72,10 +71,7 @@ export interface BacklogRowProperties {
  *
  * Forwards a ref to the root `<li>` so the Backlog's `useFlipList` can animate the reorder.
  *
- * Every button reorders the list INSTANTLY — the row steps through each swap/jump live, even
- * across a rapid burst. Only the NETWORK sync is debounced (`useDebouncedCallback`): a burst of
- * clicks queues (reorder) or coalesces (the two jump kinds) locally, and flushes to the server
- * once the clicks settle, instead of one overlapping request per click.
+ * Every button reorders the list INSTANTLY, and hands its write to the store in the same click.
  */
 export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(function BacklogRow(
   {
@@ -97,26 +93,15 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
   const storyRef = story.ref;
   const href = storyBoardHref(story.project_id ?? '', storyRef ?? '');
 
-  // The reorder steps queued (in click order) for the burst currently in flight — flushed to the
-  // server once the debounce settles, then cleared.
-  const reorderStepsRef = React.useRef<ReorderStep[]>([]);
-
-  const flushReorder = useDebouncedCallback(() => {
-    const steps = reorderStepsRef.current;
-    reorderStepsRef.current = [];
-    if (steps.length > 0) void commitReorder(steps);
-    // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
-  }, MOVE_SYNC_DEBOUNCE_MS);
-
+  // Every write is queued as it is clicked; the store puts them on the wire one at a time.
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
     const step = applyReorder(storyRef, neighbourRef);
-    if (step !== null) reorderStepsRef.current.push(step);
-    flushReorder();
+    if (step !== null) void commitReorder([step]);
   };
 
-  const moveInProject = useMoveBurst(storyRef, applyMoveInProject, commitMoveInProject);
-  const move = useMoveBurst(storyRef, applyMove, commitMove);
+  const moveInProject = priorityJump(storyRef, applyMoveInProject, commitMoveInProject);
+  const move = priorityJump(storyRef, applyMove, commitMove);
 
   // The reorder chevrons enlarge to a real ≥44px tap target on mobile (their own box, not an
   // invisible overlay — stacked up/down would otherwise collide), back to today's 20px at md+.

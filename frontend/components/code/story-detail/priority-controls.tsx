@@ -4,7 +4,7 @@ import { ArrowDownToLine, ArrowUpToLine, ChevronsDown, ChevronsUp } from 'lucide
 import * as React from 'react';
 
 import { Button } from '@/components/atoms/button';
-import { useMoveBurst } from '@/lib/hooks/use-move-burst';
+import { priorityJump } from '@/lib/code/priority-jump';
 import { useCodeActions, useStoryRankFlags } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
@@ -24,10 +24,9 @@ interface Jump {
  * without leaving the board. The Backlog's neighbour swap has no counterpart here: it needs the
  * visible row above/below, which only a rendered list knows.
  *
- * Reuses the row's icons and its instant-apply + debounced-commit `useMoveBurst`, so a click
- * re-ranks the story in the store immediately (the buttons re-derive from that new position) and
- * a rapid burst still costs one request. A jump the story already satisfies is disabled, read
- * from `useStoryRankFlags`.
+ * Reuses the row's icons and its `priorityJump` handler, so a click re-ranks the story in the
+ * store immediately (the buttons re-derive from that new position). A jump the story already
+ * satisfies is disabled, read from `useStoryRankFlags`.
  *
  * Must be mounted under a `CodeProvider`.
  */
@@ -36,8 +35,8 @@ export function PriorityControls({ story }: { story: CodeStory }) {
     useCodeActions();
   const { isProjectTop, isProjectBottom, isBacklogTop, isBacklogBottom } = useStoryRankFlags(story);
 
-  const moveInProject = useMoveBurst(story.ref, applyMoveInProjectOptimistic, commitMoveInProject);
-  const move = useMoveBurst(story.ref, applyMoveOptimistic, commitMove);
+  const moveInProject = priorityJump(story.ref, applyMoveInProjectOptimistic, commitMoveInProject);
+  const move = priorityJump(story.ref, applyMoveOptimistic, commitMove);
 
   const jumps: Jump[] = [
     {

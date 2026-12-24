@@ -340,7 +340,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
     });
@@ -348,7 +347,9 @@ describe('Backlog', () => {
 
   it('a rapid Up+Down burst on the middle row reorders instantly on every click, using the LIVE neighbour each time', async () => {
     const user = userEvent.setup();
-    mockReorderCode.mockResolvedValue([makeSidecar('a', 1), makeSidecar('b', 2)]);
+    mockReorderCode
+      .mockResolvedValueOnce([makeSidecar('a', 2), makeSidecar('b', 1)])
+      .mockResolvedValueOnce([makeSidecar('a', 1), makeSidecar('b', 2)]);
     renderBacklog([
       makeStory('a', { priority: 1 }),
       makeStory('b', { priority: 2 }),
@@ -366,8 +367,7 @@ describe('Backlog', () => {
     // the CURRENT on-screen order, not a stale snapshot from before the burst.
     expect(rowOrder()).toEqual(['ALF-a', 'ALF-b', 'ALF-c']);
 
-    // The network sync still debounces and flushes BOTH queued swaps, in order, once the burst
-    // settles — even though their net visual effect cancelled out.
+    // BOTH swaps reach the server, in order — even though their net visual effect cancelled out.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledTimes(2);
     });
@@ -398,7 +398,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'ALF-b']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-c', true);
     });
@@ -418,7 +417,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-a', false);
     });
@@ -448,7 +446,6 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'RLP-1']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a delay.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-c', true);
       });
@@ -456,7 +453,12 @@ describe('Backlog', () => {
 
     it('jumps to the bottom of its project via the double-down chevron, INSTANTLY, calling moveCodeInProject', async () => {
       const user = userEvent.setup();
-      mockMoveCodeInProject.mockResolvedValue([makeSidecar('a', 25)]);
+      let answer: ((rows: CodeItem[]) => void) | undefined;
+      mockMoveCodeInProject.mockReturnValue(
+        new Promise<CodeItem[]>((resolve) => {
+          answer = resolve;
+        }),
+      );
       seedTwoProjects();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-a to bottom of project' }));
@@ -466,12 +468,10 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['RLP-1', 'ALF-c', 'ALF-a']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx). Once it lands, the reconciled
-      // priority (25) corrects the order — a moves back ahead of c, still behind the other
+      // Once the server answers, the reconciled priority (25) corrects the order — a moves back ahead of c, still behind the other
       // project's story, which never moved.
-      await waitFor(() => {
-        expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
-      });
+      expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
+      answer?.([makeSidecar('a', 25)]);
       await waitFor(() => {
         expect(rowOrder()).toEqual(['RLP-1', 'ALF-a', 'ALF-c']);
       });
