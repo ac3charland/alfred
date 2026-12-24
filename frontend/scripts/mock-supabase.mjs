@@ -768,8 +768,8 @@ function newReaderPublication(input) {
     enabled: input.enabled ?? true,
     source: input.source ?? 'auto',
     notes: input.notes ?? null,
-    // Migration 0052's default: every publication is an essay until the owner says otherwise.
-    summary_kind: input.summary_kind ?? 'essay',
+    // Migration 0060: null is Auto-pick until the owner pins a kind.
+    summary_kind: input.summary_kind ?? null,
     first_seen_at: input.first_seen_at ?? new Date().toISOString(),
     created_at: input.created_at ?? new Date().toISOString(),
     feed_url: feedUrl,
@@ -815,6 +815,7 @@ function newReaderPost(input) {
     model: input.model ?? null,
     prompt_version: input.prompt_version ?? null,
     summary_kind: input.summary_kind ?? null,
+    summary_kind_pick: input.summary_kind_pick ?? null,
     summary_state: input.summary_state ?? 'pending',
     summarize_attempts: input.summarize_attempts ?? 0,
     last_error: input.last_error ?? null,

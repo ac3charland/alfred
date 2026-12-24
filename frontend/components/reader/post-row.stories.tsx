@@ -957,24 +957,68 @@ export const ResearchDoneExpanded: Story = {
   },
 };
 
+/** A summarised roundup, shared by the stories that differ only in how its kind was decided. */
+const ROUNDUP_POST: Parameters<typeof post>[0] = {
+  id: 'p-roundup',
+  author: 'Jack Clark',
+  title: 'Import AI 418: robot dexterity, eval saturation, and a chip export rule',
+  received_at: '2026-09-17T06:00:00.000Z',
+  word_count: 2070,
+  canonical_url: 'https://importai.substack.com/p/import-ai-418',
+  summary_state: 'done',
+  summary_kind: 'roundup',
+  gist:
+    'A week of eval news and one policy change. Worth opening for the dexterity benchmark’s ' +
+    'sim-to-real gap and the export rule’s actual text; the model releases are ones you’ve seen.',
+  overview: makeRoundupOverview(),
+  model: 'claude-sonnet-5',
+  prompt_version: 1,
+  summarized_at: '2026-09-17T06:05:00.000Z',
+};
+
 /** A roundup with its panel open: Highlights, then Links — the send checklist under its own heading. */
 export const RoundupExpanded: Story = {
   args: {
+    post: post(ROUNDUP_POST),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
+    await expect(await canvas.findByRole('heading', { name: 'Links' })).toBeVisible();
+  },
+};
+
+/** A roundup the small model picked: its stamp names the prompt and says `auto-picked`. */
+export const AutoPickedRoundup: Story = {
+  ...RoundupExpanded,
+  args: {
     post: post({
-      id: 'p-roundup',
-      author: 'Jack Clark',
-      title: 'Import AI 418: robot dexterity, eval saturation, and a chip export rule',
+      ...ROUNDUP_POST,
+      id: 'p-auto-roundup',
+      summary_kind_pick: 'picked',
+    }),
+  },
+};
+
+/** An essay because the pick failed: the stamp says so, and names the essay prompt it fell back to. */
+export const AutoPickFailed: Story = {
+  args: {
+    post: post({
+      id: 'p-auto-failed',
+      title: 'Gridwork 213: two papers and a teardown',
       received_at: '2026-09-17T06:00:00.000Z',
-      word_count: 2070,
-      canonical_url: 'https://importai.substack.com/p/import-ai-418',
+      word_count: 1380,
+      canonical_url: 'https://gridwork.substack.com/p/213',
       summary_state: 'done',
-      summary_kind: 'roundup',
+      summary_kind: 'essay',
+      summary_kind_pick: 'failed',
       gist:
-        'A week of eval news and one policy change. Worth opening for the dexterity benchmark’s ' +
-        'sim-to-real gap and the export rule’s actual text; the model releases are ones you’ve seen.',
-      overview: makeRoundupOverview(),
+        'A links issue with little argument of its own; the teardown is the one item with new ' +
+        'measurements.',
+      overview: makeReaderOverview(),
       model: 'claude-sonnet-5',
-      prompt_version: 1,
+      prompt_version: 2,
       summarized_at: '2026-09-17T06:05:00.000Z',
     }),
   },
@@ -982,7 +1026,7 @@ export const RoundupExpanded: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
-    await expect(await canvas.findByRole('heading', { name: 'Links' })).toBeVisible();
+    await expect(await canvas.findByText(/essay prompt v2 · auto-pick failed/)).toBeVisible();
   },
 };
 

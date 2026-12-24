@@ -112,8 +112,8 @@ export async function getReaderSettingsSeed(
  * Substack-specific `<publication>.substack.com`, stripping any `+section` tag first) — the two
  * derivations differ on purpose, since a hand-typed handle carries no such convention to parse.
  * Always `source: 'owner'`: this route is never how an auto row is created. The kind is the
- * caller's choice — the candidates' "Add as" asks for one, so a promo sender is never read as an
- * essay on the next tick before the owner can change it.
+ * caller's choice — the candidates' "Add as" asks for one, so a promo sender can be pinned to Alerts
+ * before the next tick reads it. Null and absent both store null, Auto-pick.
  */
 export async function createReaderPublication(
   supabase: SupabaseClient<Database>,
@@ -132,8 +132,7 @@ export async function createReaderPublication(
       domain,
       source: 'owner',
       enabled: true,
-      // Absent, the column's own default — essay — applies.
-      ...(input.summary_kind === undefined ? {} : { summary_kind: input.summary_kind }),
+      summary_kind: input.summary_kind ?? null,
     })
     .select()
     .single();
@@ -168,7 +167,7 @@ export async function createReaderFeed(
       name: input.name,
       source: 'owner',
       enabled: true,
-      ...(input.summaryKind === undefined ? {} : { summary_kind: input.summaryKind }),
+      summary_kind: input.summaryKind ?? null,
     })
     .select()
     .single();

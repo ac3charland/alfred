@@ -315,8 +315,8 @@ export interface FurtherReadingSendResult {
 }
 
 /**
- * Which question the summariser asks of a publication's mail — `reader_publications.summary_kind`
- * — and the kind a post's summary was written under (`reader_posts.summary_kind`, null on one
+ * Which question the summariser asks of a publication's posts — `reader_publications.summary_kind`,
+ * null when none is pinned and each post's is picked — and the kind a post's summary was written under (`reader_posts.summary_kind`, null on one
  * written before kinds existed, read as `essay`). Both columns are CHECKed text, so the union is
  * declared by hand. Mirrors `workers/src/reader/types.ts`.
  */

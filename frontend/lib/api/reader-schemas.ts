@@ -50,14 +50,14 @@ export type PatchReaderPostInput = z.infer<typeof patchReaderPostSchema>;
 const HANDLE_PATTERN = /^[^\s@<>]+@[^\s@<>]+$/;
 
 /**
- * A publication's summary kind — which question the summariser asks of its mail. The column's
- * CHECK, restated so a bad value is a 400 here rather than a constraint violation's 500.
+ * A publication's summary kind — which question the summariser asks of its posts. Null, where a
+ * body allows it, is Auto-pick: no kind pinned. The column's CHECK, restated so a bad value is a 400 here rather than a constraint violation's 500.
  */
 export const readerSummaryKindSchema = z.enum(['essay', 'roundup', 'alerts']);
 
 /**
  * A sender put on the roster by hand, either from the candidates list or typed in. An absent kind
- * is left to the column's default, essay. Only the handle is required: it is the join key every
+ * is Auto-pick, as null is. Only the handle is required: it is the join key every
  * match is made on, so it is trimmed here and normalised further server-side, while the display
  * name falls back to something derived from the handle rather than being demanded of the owner.
  */
@@ -65,7 +65,7 @@ export const createReaderSenderSchema = z
   .object({
     handle: z.string().trim().min(1).regex(HANDLE_PATTERN, 'Not an email address'),
     name: z.string().trim().min(1).optional(),
-    summary_kind: readerSummaryKindSchema.optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
   })
   .strict();
 
@@ -81,7 +81,7 @@ export const createReaderFeedSchema = z
       .trim()
       .pipe(z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' })),
     name: z.string().trim().min(1).optional(),
-    summary_kind: readerSummaryKindSchema.optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
   })
   .strict();
 
@@ -112,7 +112,7 @@ export const updateReaderPublicationSchema = z
     enabled: z.boolean().optional(),
     name: z.string().trim().min(1).optional(),
     notes: z.string().nullable().optional(),
-    summary_kind: readerSummaryKindSchema.optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'No fields to update' });
 
