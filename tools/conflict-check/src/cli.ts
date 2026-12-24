@@ -1,5 +1,5 @@
 import { checkPulls } from './check.ts';
-import { conflictingFiles, gitIn } from './git.ts';
+import { conflictingFiles, gitIn, repoRoot } from './git.ts';
 import { gitHubClient } from './github.ts';
 
 /** A variable GitHub Actions sets, or the workflow passes. */
@@ -10,7 +10,7 @@ function required(name: string): string {
 }
 
 const base = required('GITHUB_REF_NAME');
-const git = gitIn(process.cwd());
+const git = gitIn(repoRoot(process.cwd()));
 
 const ok = await checkPulls({
   base,

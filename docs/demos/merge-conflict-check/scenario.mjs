@@ -1,7 +1,7 @@
 // Runs the real CLI against real git repos and a local stand-in for GitHub's API, one run per push
 // to main, and prints what each run did and which check runs it posted.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -62,8 +62,11 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
 async function runAfter(what) {
   console.log(`\n== ${what}`);
+  // `npm run -w` starts the tool in its own folder, not at the repo root.
+  const cwd = path.join(work, 'tools', 'conflict-check');
+  mkdirSync(cwd, { recursive: true });
   const child = spawn(process.execPath, [CLI], {
-    cwd: work,
+    cwd,
     env: {
       ...env,
       GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,

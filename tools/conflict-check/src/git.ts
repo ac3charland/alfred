@@ -14,6 +14,11 @@ export function gitIn(cwd: string, env: NodeJS.ProcessEnv = process.env): Git {
     spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, env, encoding: 'utf8' });
 }
 
+/** The top of the repository holding `cwd`. Git prints a merge's paths relative to where it runs. */
+export function repoRoot(cwd: string, env: NodeJS.ProcessEnv = process.env): string {
+  return gitIn(cwd, env)('rev-parse', '--show-toplevel').stdout.trim();
+}
+
 /**
  * The files that stop `head` merging into `base`, or an empty list when it merges cleanly. Computed
  * with `git merge-tree`, so nothing is checked out. Throws when git can't attempt the merge: that is

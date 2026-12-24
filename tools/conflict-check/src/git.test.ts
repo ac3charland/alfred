@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { conflictingFiles, gitIn } from './git.ts';
+import { conflictingFiles, gitIn, repoRoot } from './git.ts';
 import type { Git } from './git.ts';
 
 // A git hook exports GIT_DIR and friends, which would point this throwaway repo at the real one.
@@ -49,6 +49,13 @@ afterAll(() => {
 describe('conflictingFiles', () => {
   it('names the files two branches changed differently', () => {
     expect(conflictingFiles(git, 'main', 'clashing')).toEqual(['é.txt']);
+  });
+
+  it('names them from the repo root when started in a subdirectory, as the workflow is', () => {
+    const subdirectory = path.join(dir, 'tools', 'nested');
+    mkdirSync(subdirectory, { recursive: true });
+    const fromRoot = gitIn(repoRoot(subdirectory, env), env);
+    expect(conflictingFiles(fromRoot, 'main', 'clashing')).toEqual(['é.txt']);
   });
 
   it('is empty for a branch that merges cleanly', () => {
