@@ -4,19 +4,24 @@ branch: alf-377/replay-216-opus-medium
 
 # ALF-216: drag an Inbox task onto the folder the classifier assigned it
 
-*2026-12-24T21:03:38.796Z*
+*2026-12-24T21:24:55.533Z*
 
-**Bug.** When the classifier labels an Inbox item with a folder, it sets `folder_id` but leaves `dispatched_at` null — the item still lives in the Inbox (see `lib/tasks/residency.ts`). The drop handler passed `dragged.folder_id` to `resolveFolderDrop` as the task's *current location*, so dropping it on its labelled folder read as "already there" and did nothing; every other folder worked.
+**Bug.** When the classifier labels an Inbox item with a folder it writes `folder_id` but leaves `dispatched_at` null: the item still lives in the Inbox (`lib/tasks/residency.ts`). The drop handler handed `dragged.folder_id` to `resolveFolderDrop` as the item's *current location*, so dropping it on its labelled folder read as "already there" and nothing happened, while every other folder worked.
 
-**Fix.** `resolveFolderDrop` now takes the dragged item and compares the target against `residentFolderId(item)` — where it actually lives — so the labelled folder files it like any other. The script below runs the real `frontend/lib/dnd/drag-to-folder.ts` for each case (before the fix, the first row was `no-op`, and the third row was a spurious move to the Inbox).
+**Fix.** `resolveFolderDrop` takes the dragged item and compares the target with `residentFolderId(item)`, the folder it actually lives in. The labelled folder now files it like any other.
 
-```bash
-node --no-warnings --import ./docs/demos/ALF-216-drag-to-labelled-folder/alias-hook.mjs docs/demos/ALF-216-drag-to-labelled-folder/drop-demo.mjs
-```
+The shots below are the real app in the Playwright mock harness. **Before:** the Inbox, where *Book the dentist* carries the classifier's **Work** label but has not been filed.
 
-```output
-Inbox task labelled Work  → drop on Work   ⇒  moveTask(→ work-folder)
-Inbox task labelled Work  → drop on Other  ⇒  moveTask(→ other-folder)
-Inbox task labelled Work  → drop on Inbox  ⇒  no-op
-Task filed in Work        → drop on Work   ⇒  no-op
-```
+![](drag-to-labelled-folder-image-1.png)
+
+**Action:** drag it onto **Work**, the folder it is already labelled with. The Work drop zone lights up (teal outline) under the drag ghost.
+
+![](drag-to-labelled-folder-image-2.png)
+
+**After:** the drop files it. It leaves the Inbox at once (the count goes from 2 to 1). Before the fix the row stayed where it was, which the new E2E test in `e2e/drag-to-folder.spec.ts` confirmed by failing against the old code.
+
+![](drag-to-labelled-folder-image-3.png)
+
+…and it now lives in **Work**, with its Inbox-only label chip gone.
+
+![](drag-to-labelled-folder-image-4.png)
