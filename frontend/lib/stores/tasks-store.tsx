@@ -12,6 +12,7 @@ import {
   normalizeDueTime,
   parseDueDate,
 } from '@/lib/date-utils';
+import { deploymentGate } from '@/lib/deployment';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { useNow } from '@/lib/hooks/use-now';
 import { rankByPriority } from '@/lib/priority';
@@ -462,7 +463,7 @@ export function TasksProvider({
   // that left the store between the guard and the dispatch is harmlessly dropped.
   React.useEffect(() => {
     const supabase = createClient();
-    const handleUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
+    const landUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
       const row = payload.new;
       const patch = classifierVerdictPatch(
         tasksRef.current.find((task) => task.id === row.id),
@@ -470,6 +471,11 @@ export function TasksProvider({
       );
       if (patch === null) return;
       dispatch({ type: 'patch', ids: [row.id], patch });
+    };
+    const handleUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
+      deploymentGate.land(() => {
+        landUpdate(payload);
+      });
     };
 
     const channel = supabase

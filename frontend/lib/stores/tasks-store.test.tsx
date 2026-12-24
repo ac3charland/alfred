@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import * as React from 'react';
 
 import * as apiClient from '@/lib/api-client';
+import { deploymentGate } from '@/lib/deployment';
 import { pinClock, setClockNow } from '@/lib/pin-clock';
 import { makeResearchPost } from '@/lib/reader/fixtures';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
@@ -3447,6 +3448,23 @@ describe('realtime items subscription', () => {
       folder_id: 'f1',
       classified_provider: 'anthropic',
     });
+  });
+
+  it('holds a verdict while the deployment gate does (ALF-297)', () => {
+    const waiting: (() => void)[] = [];
+    jest.spyOn(deploymentGate, 'land').mockImplementation((apply) => {
+      waiting.push(apply);
+    });
+    const row = unjudged();
+    const { result } = renderHook(useTasksTest, { wrapper: makeWrapper([row]) });
+
+    emitUpdate({ ...row, ...VERDICT });
+    expect(result.current.tasks[0]).toMatchObject({ item_type: 'unclassified' });
+
+    act(() => {
+      for (const apply of waiting) apply();
+    });
+    expect(result.current.tasks[0]).toMatchObject({ item_type: 'task' });
   });
 
   it('leaves the row where it is — a verdict labels, it never files', () => {

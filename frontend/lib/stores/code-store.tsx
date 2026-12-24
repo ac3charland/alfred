@@ -31,6 +31,7 @@ import {
   sessionsForStory,
 } from '@/lib/code/session-links';
 import { codeStoryStatusPatch } from '@/lib/code/status';
+import { deploymentGate } from '@/lib/deployment';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -772,12 +773,21 @@ export function CodeProvider({
       dispatch({ type: 'landSession', change: payload.new });
     };
 
+    /** Pushed data waits, as every read does, while a deployment check is due (lib/deployment). */
+    const landing =
+      <T,>(handle: (payload: T) => void) =>
+      (payload: T) => {
+        deploymentGate.land(() => {
+          handle(payload);
+        });
+      };
+
     const channel = supabase
       .channel('code_items')
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'code_items' },
-        handleUpdate,
+        landing(handleUpdate),
       );
 
     const epicsChannel = supabase
@@ -785,7 +795,7 @@ export function CodeProvider({
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'epics' },
-        handleEpicUpdate,
+        landing(handleEpicUpdate),
       );
 
     const sessionsChannel = supabase
@@ -793,7 +803,7 @@ export function CodeProvider({
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'code_sessions' },
-        handleSessionChange,
+        landing(handleSessionChange),
       );
 
     const cancelJoin = joinWhenAuthenticated(supabase.realtime, () => {

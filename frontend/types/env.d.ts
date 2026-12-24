@@ -19,6 +19,9 @@ declare namespace NodeJS {
     // The session-ledger key — accepted only by the two ledger routes; unset rejects every keyed call.
     LEDGER_API_KEY?: string;
     BASE_URL?: string;
+    // Vercel's id for this deployment, and the copy next.config.ts compiles into the bundle.
+    VERCEL_DEPLOYMENT_ID?: string;
+    NEXT_PUBLIC_DEPLOYMENT_ID?: string;
     // The Code Dashboard's GitHub measurements (over the projects' repos) — optional and
     // server-only; an unset token simply turns the feature off.
     GITHUB_TOKEN?: string;
