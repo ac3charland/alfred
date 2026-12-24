@@ -93,6 +93,9 @@ only **label** (`setFolder`, `setIntendedProject`, `setIntendedEpic`), and **Dis
 hidden and the menu's **Move to…** (`moveTask`) is the only mover: the two surfaces are
 complementary, so collapsing them strands one half of the model. Residency travels with the whole
 subtree, exactly like `folder_id` — every write that files rows stamps both on each of them.
+Any "is it already there?" check (a drop no-op, a move guard) compares against
+`residentFolderId(item)`, never raw `folder_id` — else an Inbox row can't be filed into its own
+labelled folder (ALF-216).
 
 ## Realtime: a push channel wherever a Worker is the second writer
 
