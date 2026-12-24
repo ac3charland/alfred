@@ -9,10 +9,16 @@
 -- 0031 made `code_items_priority_key` DEFERRABLE, so the sentinel is no longer needed: defer the
 -- check for this transaction and exchange the two ranks in a single statement. Each row is
 -- written exactly once, straight to its final rank; uniqueness is still enforced, at commit.
+-- Two swaps sharing a story (a second chevron burst reaching the server while the first is still
+-- committing) are serialised by a row lock, so the second applies on top of the first.
 create or replace function swap_code_priority(p_a text, p_b text)
 returns setof code_items language plpgsql security invoker as $$
 declare a_pri double precision; b_pri double precision;
 begin
+  -- Lock both rows (in a fixed order, so two swaps can't deadlock) BEFORE reading their ranks:
+  -- a second swap sharing a story then waits for the first and reads its result, instead of
+  -- handing out the shared story's old rank twice (a 23505 at commit).
+  perform 1 from code_items where ref in (p_a, p_b) order by ref for update;
   select priority into a_pri from code_items where ref = p_a;
   select priority into b_pri from code_items where ref = p_b;
   if a_pri is null or b_pri is null then

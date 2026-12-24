@@ -367,6 +367,58 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const overlappingSwapsResult = await attempt(
+    'overlapping swap_code_priority calls that share a story both land, in order (ALF-250)',
+    async () => {
+      // A second chevron burst can reach the server while the first is still committing; both
+      // swaps touch the clicked story. Without a lock the second reads that story's OLD rank and
+      // hands it out a second time — a 23505 at commit (the "arrows stop working" 409).
+      const a = await createStory(client, 'overlap A');
+      const c = await createStory(client, 'overlap C');
+      const d = await createStory(client, 'overlap D');
+      const config = {
+        host: client.host,
+        port: client.port,
+        user: client.user,
+        database: client.database,
+      };
+      const first = new pg.Client(config);
+      const second = new pg.Client(config);
+      await first.connect();
+      await second.connect();
+      try {
+        await first.query('begin');
+        await first.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]);
+        const secondSwap = second.query(`select swap_code_priority($1, $2)`, [a.ref, d.ref]);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await first.query('commit');
+        await secondSwap;
+      } finally {
+        await first.end();
+        await second.end();
+      }
+      const { rows: after } = await client.query<{ ref: string; priority: number }>(
+        `select ref, priority from code_items where ref = any($1)`,
+        [[a.ref, c.ref, d.ref]],
+      );
+      const ranks = new Map(after.map((row): [string, number] => [row.ref, row.priority]));
+      // A↔C, then A↔D on top of it: A ends on D's rank, D on C's, C on A's.
+      const want = new Map([
+        [a.ref, Number(d.priority)],
+        [c.ref, Number(a.priority)],
+        [d.ref, Number(c.priority)],
+      ]);
+      for (const [ref, rank] of want) {
+        if (ranks.get(ref) !== rank) {
+          throw new Error(
+            `expected ${JSON.stringify([...want])}, got ${JSON.stringify([...ranks])}`,
+          );
+        }
+      }
+      return 'the second swap waited for the first and applied on top of it';
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4870,6 +4922,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     outstandingProjectDefaultResult,
     outstandingProjectMoveResult,
     swapWritesOnceResult,
+    overlappingSwapsResult,
     respaceOnCreateResult,
     respaceOnMoveResult,
     taskItemsColumnsResult,
