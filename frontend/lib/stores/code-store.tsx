@@ -338,8 +338,10 @@ export interface CodeActions {
   /**
    * Commit a burst of `applyReorderOptimistic` swaps to the server, ONE `reorderCode` call per
    * step, strictly in order — each step's RPC must see the priorities the previous step in the
-   * burst left behind, exactly mirroring how the swaps were already applied locally. Reconciles
-   * each step's returned `code_items` rows as it goes. If a step fails, every step from that one
+   * burst left behind, exactly mirroring how the swaps were already applied locally. A burst
+   * committed while another is still syncing waits for it (ALF-250). Reconciles each step's
+   * returned `code_items` rows as it goes, except the priority of a story a later queued swap
+   * still moves (realtime echoes are held back the same way). If a step fails, every step from that one
    * onward is rolled back to its pre-swap priorities (in reverse order, so each rollback undoes
    * cleanly); steps that already committed before the failure are left as they are, since the
    * server already has them.
@@ -566,6 +568,14 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
+  // Backlog swaps don't commute, so every burst syncs strictly after the one before it (ALF-250).
+  const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
+  // How many committed-but-unsynced swaps still move each story (by item_id). Until a story's
+  // last one lands, any server priority for it (an earlier step's response, a realtime echo) is
+  // older than what the store already shows, and applying it rewinds the row, often onto a
+  // neighbour's rank, where the next swap between the two changes nothing.
+  const pendingReordersRef = React.useRef(new Map<string, number>());
+
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
   // `code_items` table (you can't subscribe to the `v_code_stories` view the board reads)
@@ -600,11 +610,9 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      dispatch({
-        type: 'patchStory',
-        itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
-      });
+      const patch = deliveredColumns(codeItemToStoryPatch(row));
+      if (pendingReordersRef.current.has(row.item_id)) delete patch.priority;
+      dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -1254,40 +1262,59 @@ export function CodeProvider({
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
-            for (const row of rows) {
-              dispatch({
-                type: 'patchStory',
-                itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
-              });
-            }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
-              });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
+      commitReorderBatch(steps) {
+        const pending = pendingReordersRef.current;
+        const settle = (itemId: string) => {
+          const left = (pending.get(itemId) ?? 0) - 1;
+          if (left > 0) pending.set(itemId, left);
+          else pending.delete(itemId);
+        };
+        for (const step of steps) {
+          for (const itemId of [step.aItemId, step.bItemId]) {
+            pending.set(itemId, (pending.get(itemId) ?? 0) + 1);
           }
         }
+        const run = async () => {
+          for (const [index, step] of steps.entries()) {
+            try {
+              const rows = await api.reorderCode(step.ref, step.neighbourRef);
+              settle(step.aItemId);
+              settle(step.bItemId);
+              // Apply each returned sidecar through the one projection (carries the real
+              // priority), keeping the local rank of a story a later swap still moves.
+              for (const row of rows) {
+                const patch = codeItemToStoryPatch(row);
+                if (pending.has(row.item_id)) delete patch.priority;
+                dispatch({ type: 'patchStory', itemId: row.item_id, patch });
+              }
+            } catch {
+              // This step and everything queued behind it never reached the server — undo them,
+              // in reverse, so each rollback exactly cancels its own swap. Steps before this one
+              // already committed, so they're left as they are.
+              for (let i = steps.length - 1; i >= index; i -= 1) {
+                const failed = steps[i];
+                if (failed === undefined) continue;
+                settle(failed.aItemId);
+                settle(failed.bItemId);
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.aItemId,
+                  patch: { priority: failed.aPriorityBefore },
+                });
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.bItemId,
+                  patch: { priority: failed.bPriorityBefore },
+                });
+              }
+              showToastRef.current("Couldn't reorder story");
+              return;
+            }
+          }
+        };
+        const synced = reorderQueueRef.current.then(run);
+        reorderQueueRef.current = synced;
+        return synced;
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;

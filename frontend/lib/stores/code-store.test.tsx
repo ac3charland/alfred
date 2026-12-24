@@ -2231,6 +2231,123 @@ describe('code-store', () => {
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
       });
+
+      describe('a burst stays where the clicks put it while it syncs (ALF-250)', () => {
+        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+        // The server's answer to swap #1 of a two-click burst: ALF-1 holds ALF-2's old rank.
+        const firstSwapRows = [
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+          makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+        ];
+        const secondSwapRows = [
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+          makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+        ];
+
+        function renderBurst() {
+          const rendered = renderHook(
+            () => ({
+              actions: useCodeActions(),
+              backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+            }),
+            {
+              wrapper: makeWrapper({
+                projects: [PROJECT_A],
+                epics: [epic],
+                stories: [high, low, third],
+              }),
+            },
+          );
+          // Two Down clicks on ALF-1: past ALF-2, then past ALF-3.
+          let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            stepOne = unwrap(
+              rendered.result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'),
+            );
+          });
+          act(() => {
+            stepTwo = unwrap(
+              rendered.result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'),
+            );
+          });
+          return { ...rendered, steps: [stepOne, stepTwo] as const };
+        }
+
+        it('ignores an earlier step’s response for a story a later step still moves', async () => {
+          let finishSecond!: (rows: CodeItem[]) => void;
+          mockReorderCode.mockResolvedValueOnce(firstSwapRows).mockReturnValueOnce(
+            new Promise<CodeItem[]>((resolve) => {
+              finishSecond = resolve;
+            }),
+          );
+          const { result, steps } = renderBurst();
+
+          let commit!: Promise<void>;
+          await act(async () => {
+            commit = result.current.actions.commitReorderBatch([...steps]);
+            await Promise.resolve();
+          });
+
+          // Swap #1 has answered, swap #2 hasn't. ALF-1 must stay last, not rewind onto ALF-3's
+          // rank (a tie, which makes the next swap between them a no-op).
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+
+          await act(async () => {
+            finishSecond(secondSwapRows);
+            await commit;
+          });
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+        });
+
+        it('ignores a realtime echo of an earlier step while the burst is still syncing', async () => {
+          mockReorderCode.mockReturnValue(new Promise<CodeItem[]>(() => {}));
+          const { result, steps } = renderBurst();
+          await act(async () => {
+            void result.current.actions.commitReorderBatch([...steps]);
+            await Promise.resolve();
+          });
+
+          // Realtime replays swap #1's write while swap #1 is still in flight.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        });
+
+        it('sends a second burst only once the first has finished syncing', async () => {
+          let finishFirst!: (rows: CodeItem[]) => void;
+          mockReorderCode
+            .mockReturnValueOnce(
+              new Promise<CodeItem[]>((resolve) => {
+                finishFirst = resolve;
+              }),
+            )
+            .mockResolvedValueOnce(secondSwapRows);
+          const {
+            result,
+            steps: [stepOne, stepTwo],
+          } = renderBurst();
+
+          let first!: Promise<void>;
+          let second!: Promise<void>;
+          await act(async () => {
+            first = result.current.actions.commitReorderBatch([stepOne]);
+            second = result.current.actions.commitReorderBatch([stepTwo]);
+            await Promise.resolve();
+          });
+
+          // Swaps don't commute: racing them lets the server apply them in the other order.
+          expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+          await act(async () => {
+            finishFirst(firstSwapRows);
+            await Promise.all([first, second]);
+          });
+          expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+        });
+      });
     });
 
     describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {
