@@ -216,8 +216,11 @@ const ABSTENTION_RULES =
   'capture that asks the owner to look up, try, or do something with an idea, or to read something ' +
   'it gives no link to, is a task, not knowledge. It may stay null. ' +
   'Research is an open question to be answered from outside sources and written up (“research…”, ' +
-  '“what’s the evidence on…”, “is X worth it for us”, “compare A vs B”). A quick lookup or errand ' +
-  '(“look up the dentist’s hours”) stays a task, and a thought to keep stays knowledge. When ' +
+  '“what’s the evidence on…”, “is X worth it for us”, “compare A vs B”). Asking which product to ' +
+  'buy is research too (“best robot vacuum under $400”, “find me a good desk lamp”): the choice ' +
+  'is the question. Buying something already settled (“buy milk”, “order more furnace filters”) ' +
+  'stays a task. A quick lookup or errand (“look up the dentist’s hours”) stays a task, and a ' +
+  'thought to keep stays knowledge. When ' +
   'unsure between task and research, answer null. A Research label that gets dispatched spends a ' +
   'research run, so abstain unless it is clearly research. ' +
   'Article is a capture whose point is to read the piece it links to (“read this”, a headline and ' +
