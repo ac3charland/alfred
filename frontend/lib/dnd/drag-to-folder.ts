@@ -1,8 +1,11 @@
+import { residentFolderId } from '@/lib/tasks/residency';
+import type { Item } from '@/lib/types';
+
 /**
  * Pure logic for the drag-a-task-to-a-folder interaction (see the dnd-kit skill).
  *
  * dnd-kit reports a drop only as `active.id` / `over.id`; this module turns that pair
- * (plus the task's current folder) into the move it should trigger, or a no-op. Keeping
+ * (plus where the task currently lives) into the move it should trigger, or a no-op. Keeping
  * it pure makes it unit-testable, since jsdom can't measure layout to drive a real drag.
  */
 
@@ -24,17 +27,20 @@ export interface FolderMove {
  * Resolve a drag-to-folder drop into the move it should trigger, or `null` for a no-op
  * (dropped on nothing, or onto the task's current location).
  *
- * @param itemId           the dragged task's id (`active.id`)
- * @param overId           the drop target's id (`over.id`), or `null` if dropped on nothing
- * @param currentFolderId  the dragged task's current `folder_id`
+ * "Current location" is where the task RESIDES, not its `folder_id`: an Inbox row can already
+ * carry a folder label (the classifier's guess), and dropping it on that folder is what files it.
+ *
+ * @param itemId  the dragged task's id (`active.id`)
+ * @param overId  the drop target's id (`over.id`), or `null` if dropped on nothing
+ * @param item    the dragged task, for its residency
  */
 export function resolveFolderDrop(
   itemId: string,
   overId: string | null,
-  currentFolderId: string | null,
+  item: Pick<Item, 'folder_id' | 'dispatched_at'>,
 ): FolderMove | null {
   if (overId === null) return null;
   const folderId = overId === INBOX_DROP_ID ? null : overId;
-  if (folderId === currentFolderId) return null;
+  if (folderId === residentFolderId(item)) return null;
   return { itemId, folderId };
 }

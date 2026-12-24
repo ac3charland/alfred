@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 
 import { makeFolder, makeItem } from './support/constants';
-import { boxOf, pickUp } from './support/drag';
+import { boxOf, clickAfterDrop, pickUp } from './support/drag';
 import { expect, test } from './support/fixtures';
 
 /**
@@ -51,6 +51,35 @@ test.describe('drag a task to a folder', () => {
     // ... and is now filed under Work (the store already reconciled; navigate client-side).
     await workFolder.click();
     await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Drag me')).toBeVisible();
+  });
+
+  test('files an inbox task into the folder it is already labelled with (ALF-216)', async ({
+    page,
+    seed,
+  }) => {
+    // The classifier fills in `folder_id` without dispatching, so the row still lives in the
+    // Inbox and its labelled folder is as good a destination as any other.
+    const work = makeFolder('Work');
+    await seed({
+      folders: [work],
+      items: [
+        makeItem('Already labelled', {
+          item_type: 'task',
+          folder_id: work.id,
+          dispatched_at: null,
+        }),
+      ],
+    });
+    await page.goto('/?view=inbox');
+
+    const list = page.getByRole('list', { name: 'Tasks' });
+    const workFolder = page.getByRole('link', { name: 'Work' });
+
+    await dragOnto(page, list.getByText('Already labelled'), workFolder);
+
+    await expect(list.getByText('Already labelled')).toBeHidden();
+    await clickAfterDrop(workFolder, page.getByRole('button', { name: 'Add task to Work' }));
+    await expect(list.getByText('Already labelled')).toBeVisible();
   });
 
   test('filing an unclassified capture by drag classifies it as a task (ALF-72)', async ({
