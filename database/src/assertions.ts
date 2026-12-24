@@ -324,6 +324,89 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  // ALF-250: two Backlog nudges in flight on one story must compose, not 409 — and a swap must
+  // never write a rank outside the pair it exchanges (realtime broadcasts every row version, so a
+  // parked sentinel flashed the story to the top of the Backlog mid-swap).
+  const concurrentSwapResult = await attempt(
+    'swap_code_priority composes two overlapping swaps on one story and writes no transient rank (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'overlap A');
+      const b = await createStory(client, 'overlap B');
+      const c = await createStory(client, 'overlap C');
+      const pa = await priorityOf(client, a.ref);
+      const pb = await priorityOf(client, b.ref);
+      const pc = await priorityOf(client, c.ref);
+
+      // A plain (not temporary) log table: the swaps run on other connections, which can't see a
+      // session-local temp table. Dropped in `finally` so no later assertion inherits the trigger.
+      await client.query(`create table alf250_writes (ref text, priority float8)`);
+      await client.query(`grant insert on alf250_writes to authenticated`);
+      await client.query(`create function alf250_log() returns trigger
+        language plpgsql as $$ begin
+          insert into alf250_writes values (new.ref, new.priority); return new;
+        end $$`);
+      await client.query(`create trigger alf250_log after update of priority on code_items
+        for each row execute function alf250_log()`);
+
+      try {
+        const connectionConfig = {
+          host: client.host,
+          port: client.port,
+          user: client.user,
+          database: client.database,
+        };
+        const first = new pg.Client(connectionConfig);
+        const second = new pg.Client(connectionConfig);
+        await first.connect();
+        await second.connect();
+        try {
+          await first.query('begin');
+          await first.query('set local role authenticated');
+          await first.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
+          // While the first swap is still uncommitted, nudge the same story again.
+          await second.query('set role authenticated');
+          const secondSwap = second.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]).then(
+            () => 'ok' as const,
+            (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          await first.query('commit');
+          const failure = await secondSwap;
+          if (failure !== 'ok') throw new Error(`the overlapping swap failed: ${failure.message}`);
+        } finally {
+          await first.end();
+          await second.end();
+        }
+
+        // a↔b then a↔c: a ends on c's rank, c on b's, b on a's.
+        const got = [
+          await priorityOf(client, a.ref),
+          await priorityOf(client, b.ref),
+          await priorityOf(client, c.ref),
+        ];
+        if (got[0] !== pc || got[1] !== pa || got[2] !== pb)
+          throw new Error(
+            `swaps did not compose: got ${got.join('/')}, want ${[pc, pa, pb].join('/')}`,
+          );
+
+        const { rows: writes } = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from alf250_writes`,
+        );
+        const legal = new Set([pa, pb, pc]);
+        const stray = writes.filter((w) => !legal.has(w.priority));
+        if (stray.length > 0)
+          throw new Error(
+            `swap wrote a transient rank: ${stray.map((w) => `${w.ref}=${String(w.priority)}`).join(', ')}`,
+          );
+        return `${String(writes.length)} row writes, all within {${[pa, pb, pc].join(', ')}}`;
+      } finally {
+        await client.query(`drop trigger alf250_log on code_items`);
+        await client.query(`drop function alf250_log()`);
+        await client.query(`drop table alf250_writes`);
+      }
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4821,6 +4904,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    concurrentSwapResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
