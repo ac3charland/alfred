@@ -30,7 +30,8 @@ import {
   writeSyncState,
 } from './store';
 
-export type WikiSyncEnv = WikiGithubEnv & SupabaseEnv;
+/** `WIKI_REPO` is a `[vars]` entry, so it may not have arrived; the run checks before using it. */
+export type WikiSyncEnv = Omit<WikiGithubEnv, 'WIKI_REPO'> & SupabaseEnv & { WIKI_REPO?: string };
 
 /**
  * How many changed pages one run takes, and separately how many removed pages it deletes; the
@@ -86,8 +87,12 @@ async function reconcile(
   doFetch: WikiFetch,
   syncedAt: string,
 ): Promise<Reconciled> {
+  const { WIKI_REPO: repo = '' } = env;
+  if (repo === '') throw new Error('WIKI_REPO is not set');
+  const github: WikiGithubEnv = { GITHUB_TOKEN: env.GITHUB_TOKEN, WIKI_REPO: repo };
+
   const stored = await fetchStoredPages(env, doFetch);
-  const tree = await fetchWikiTree(env, doFetch);
+  const tree = await fetchWikiTree(github, doFetch);
 
   const storedOids = new Map(stored.map((row) => [row.path, row.blob_oid]));
   const inTree = new Set(tree.entries.map((entry) => entry.path));
@@ -104,7 +109,7 @@ async function reconcile(
 
   if (taken.length > 0) {
     const blobs = await fetchWikiBlobs(
-      env,
+      github,
       doFetch,
       taken.map((entry) => entry.oid),
     );

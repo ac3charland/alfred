@@ -130,7 +130,7 @@ describe('runNotifyTick — configuration', () => {
     const error = jest.spyOn(console, 'error').mockImplementation(silence);
     const { CLASSIFIER_TIMEZONE: _unset, ...noZone } = env;
 
-    const result = await runNotifyTick(noZone as NotifyEnv, NOW);
+    const result = await runNotifyTick(noZone, NOW);
 
     expect(spy).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(CONFIG_FAILURE);
