@@ -177,6 +177,8 @@ export async function fetchEligibleItems(
     dispatched_at: 'is.null',
     classified_at: 'is.null',
     classify_attempts: `lt.${String(options.attemptCeiling)}`,
+    // Nothing is ever written onto an article, so judging one would waste a call.
+    item_type: 'neq.article',
     select:
       'id,title,notes,raw_capture,source_url,item_type,priority,due_date,due_time,folder_id,intended_project_id,intended_epic_id,classify_attempts',
     order: 'created_at.asc',

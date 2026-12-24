@@ -106,6 +106,8 @@ describe('fetchEligibleItems', () => {
     expect(parsed.searchParams.get('dispatched_at')).toBe('is.null');
     expect(parsed.searchParams.get('classified_at')).toBe('is.null');
     expect(parsed.searchParams.get('classify_attempts')).toBe('lt.3');
+    // Nothing is ever written onto an article, so judging one would waste a call.
+    expect(parsed.searchParams.get('item_type')).toBe('neq.article');
     expect(parsed.searchParams.get('select')).toBe(
       'id,title,notes,raw_capture,source_url,item_type,priority,due_date,due_time,folder_id,intended_project_id,intended_epic_id,classify_attempts',
     );

@@ -24,7 +24,7 @@ import {
 
 /** The prompt version stamped onto every verdict. Bump BY HAND when the prompt text or the
  *  output schema changes meaningfully — it is what makes a prompt change safely replayable. */
-export const PROMPT_VERSION = 5;
+export const PROMPT_VERSION = 6;
 
 /** How many worked examples the few-shot block carries. */
 export const EXAMPLE_LIMIT = 12;
@@ -46,6 +46,9 @@ export interface ClassifyRequest {
 }
 
 const PRIORITIES = ['high', 'medium', 'low'];
+
+/** A web link, as far as offering `article` needs to know. */
+const HAS_LINK = /https?:\/\/\S/i;
 
 /**
  * A `{ enum }` branch nullable via an explicit `{ type: 'null' }` sibling — never a bare
@@ -70,16 +73,23 @@ function nullableEnum(values: readonly string[]): Record<string, unknown> {
  * `heldType` PINS `item_type` to a single-value enum with no null branch, so echoing the type the
  * owner already chose is the only legal response. It has to be pinned rather than merely stated,
  * because a disagreement here is not one wrong field but a wasted call: every task-only field is
- * dropped by validation against a `code` (or `knowledge` or `research`) verdict, every code-only
- * field is dropped by the merge against a `task` (or `knowledge` or `research`) row, every field
- * but `item_type` itself is dropped on both sides of a `knowledge` or `research` row however the
- * model answered, and the row is stamped regardless. Echoing also keeps
+ * dropped by validation against any other verdict, every code-only field is dropped by the merge
+ * against any row but a `code` one, every field but `item_type` itself is dropped on both sides of
+ * a `knowledge`, `research` or `article` row however the model answered, and the row is stamped regardless. Echoing also keeps
  * `classified_guess.item_type` equal to the row's type, so the dispatch-time diff logs no phantom
  * correction. It is OPTIONAL rather than a required
  * `ItemType | undefined` because `unicorn/no-useless-undefined` autofixes a trailing `undefined`
  * argument away — a required parameter would be silently un-passed by `eslint --fix`.
+ *
+ * `offersArticle` puts `article` among the types the model may choose. An article is a link to
+ * read, so it is offered only for a capture that holds one (see {@link capturesLink}).
  */
-export function buildSchema(world: ClosedWorld, heldType?: ItemType): Record<string, unknown> {
+export function buildSchema(
+  world: ClosedWorld,
+  heldType?: ItemType,
+  offersArticle = false,
+): Record<string, unknown> {
+  const types = ITEM_TYPES.filter((type) => type !== 'article' || offersArticle);
   return {
     type: 'object',
     additionalProperties: false,
@@ -93,7 +103,7 @@ export function buildSchema(world: ClosedWorld, heldType?: ItemType): Record<str
       'intended_epic_id',
     ],
     properties: {
-      item_type: heldType === undefined ? nullableEnum(ITEM_TYPES) : { enum: [heldType] },
+      item_type: heldType === undefined ? nullableEnum(types) : { enum: [heldType] },
       priority: nullableEnum(PRIORITIES),
       due_date: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] },
       // A bare string: structured outputs have no `HH:MM` format, so the shape is checked in code
@@ -172,7 +182,7 @@ function renderClosedWorld(world: ClosedWorld): string {
  * preamble states the setting rather than naming it. Three things it must establish before any rule
  * below can be followed: WHERE this is happening (alfred, and what an Inbox capture is within it),
  * WHAT this step produces (metadata on one item — never an action taken on it), and WHY abstaining
- * is cheap while a confident wrong label is not. It also names the four `item_type` values
+ * is cheap while a confident wrong label is not. It also names the five `item_type` values
  * against the world they describe, which is what lets the abstention rule below say "work on
  * alfred itself" and be understood by a reader who has never seen this codebase.
  */
@@ -183,8 +193,9 @@ const SYSTEM_PREAMBLE =
   'somewhere. You go first, pre-filling those fields so that triage becomes a review instead of data ' +
   'entry. The owner also builds alfred itself, so a capture is sometimes an ordinary to-do (`task`), ' +
   "sometimes a piece of work on alfred's own codebase (`code`), sometimes an idea or piece of " +
-  'knowledge worth keeping, with nothing to do about it (`knowledge`), and sometimes a question ' +
-  'the owner wants researched on the web and written up as a report (`research`).\n\n' +
+  'knowledge worth keeping, with nothing to do about it (`knowledge`), sometimes a question ' +
+  'the owner wants researched on the web and written up as a report (`research`), and sometimes ' +
+  'a link to a piece of writing the owner wants to read (`article`).\n\n' +
   'You will be shown exactly one captured item. Decide the seven fields the response schema defines: ' +
   'item_type, priority, due_date, due_time, folder_id, intended_project_id, and intended_epic_id. Every field ' +
   'may be null — null is always a legal answer, and often the correct one.\n\n' +
@@ -201,13 +212,17 @@ const SYSTEM_PREAMBLE =
 const ABSTENTION_RULES =
   'Abstain rather than guess. Optimise for precision and accept low recall:\n' +
   '- item_type: answer only when the text clearly reads as a task, as work on alfred itself, as an ' +
-  'idea to keep with no action in it, or as a question to research. A capture that asks the owner ' +
-  'to read, look up, try, or do something with an idea is a task, not knowledge. It may stay null. ' +
+  'idea to keep with no action in it, as a question to research, or as an article to read. A ' +
+  'capture that asks the owner to look up, try, or do something with an idea, or to read something ' +
+  'it gives no link to, is a task, not knowledge. It may stay null. ' +
   'Research is an open question to be answered from outside sources and written up (“research…”, ' +
   '“what’s the evidence on…”, “is X worth it for us”, “compare A vs B”). A quick lookup or errand ' +
   '(“look up the dentist’s hours”) stays a task, and a thought to keep stays knowledge. When ' +
   'unsure between task and research, answer null. A Research label that gets dispatched spends a ' +
-  'research run, so abstain unless it is clearly research.\n' +
+  'research run, so abstain unless it is clearly research. ' +
+  'Article is a capture whose point is to read the piece it links to (“read this”, a headline and ' +
+  'its link). A link that only supports something to do (“book this hotel”, “fix the bug in this ' +
+  'PR”) stays a task or code. When unsure whether it is an article, answer null.\n' +
   '- due_date: answer only when the text actually states a date or a day. Never infer it from urgency.\n' +
   '- due_time: answer only when the text states a clock time (“at 3”, “3pm”, “15:30”, “noon”), as ' +
   '24-hour HH:MM. Never infer a time from a part of day (“tonight”, “this afternoon”, “first thing”) ' +
@@ -359,6 +374,15 @@ export function selectExamples(corrections: Correction[], world: ClosedWorld): C
   return drawn;
 }
 
+/**
+ * Whether the owner's own words hold a link. The notes and `source_url` don't count: an item
+ * captured from a Reader post carries that post's link in both, and "do something about this post"
+ * must not become "read it again".
+ */
+function capturesLink(item: SweepItem): boolean {
+  return HAS_LINK.test(item.title) || HAS_LINK.test(item.raw_capture ?? '');
+}
+
 /** Assemble everything one classification request carries: the system prompt (rules, the closed
  *  world, the few-shot block), the per-item user message, and the live output schema.
  *
@@ -379,6 +403,6 @@ export function buildRequest(input: {
   return {
     system: buildSystemPrompt(world, examples, referenceDate(timeZone, now)),
     user: buildUserMessage(item, heldType),
-    schema: buildSchema(world, heldType),
+    schema: buildSchema(world, heldType, capturesLink(item)),
   };
 }
