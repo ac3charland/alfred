@@ -260,9 +260,14 @@ it land, a new one reloads the page. Every way in goes through it:
   the dialog that awaits it. The reload waits for writes in flight instead.
 
 A due reload also waits for typed text. Edited fields are detected from the DOM, so a new form needs
-nothing — unless the field **stays open on its saved text** (task notes, the rubric), which must
-state `data-unsaved={isDirty}` or it holds the reload for as long as it is on screen. Give a query
-field `type="search"` or `role="combobox"` so it doesn't count as a draft.
+nothing, with two exceptions that must state `data-unsaved={isDirty}` themselves:
+
+- a field that **stays open on its saved text** (task notes, the rubric, a habit day's measured
+  value) — without it, the reload is held for as long as the field is on screen;
+- a form that **takes a closed field's text into its own state** (the habit sentence's criteria) —
+  without it, the reload destroys that text. Any element of the form can carry the attribute.
+
+Give a query field `type="search"` or `role="combobox"` so it doesn't count as a draft.
 
 ## A derived status must mirror the query that does the work
 
