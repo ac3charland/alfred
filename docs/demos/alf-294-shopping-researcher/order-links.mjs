@@ -3,8 +3,9 @@
 //
 //   docs/demos/alf-298-research/with-app.sh docs/demos/alf-294-shopping-researcher/order-links.mjs
 //
-// It PUTs report.md (a hand-written sample in the shopping shape, with placeholder products and shops) to the delivery route, reads back the
-// HTML alfred stored, and builds the Worker's own summary request from it. No model call.
+// It PUTs report.md (a hand-written sample in the shopping shape, with placeholder products and
+// shops) to the delivery route, reads back the HTML alfred stored, and builds the Worker's own
+// summary request from it. No model call.
 import { readFileSync } from 'node:fs';
 
 const { APP_URL, MOCK_URL, RESEARCH_DELIVERY_KEY } = process.env;
