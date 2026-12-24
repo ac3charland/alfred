@@ -179,7 +179,7 @@ a provider mounted at the shell would otherwise see.
 
 The reconcile itself stays as narrow as the store's own invariants demand. Code (`refreshStatuses`)
 holds heavy optimistic state, so it PATCHES only a small, deliberately-chosen field set (factory
-status fields) onto rows already held — never a full replace, and never an insert (a story created
+status fields, plus ranks via `prioritySync.beginRead`) onto rows already held — never a full replace, and never an insert (a story created
 elsewhere is out of scope for this reconcile; a race-rule no-op for any id not already in the
 store, same as a dropped realtime UPDATE). Comms and Reader already reconcile by full snapshot
 replace for their other triggers (poll; tab return), so their pathname effect just calls that same
@@ -268,7 +268,10 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   are relative to what's on screen, so they're sent **one at a time, in click order**; a failure
   undoes it and everything queued behind it. Server priority (write responses, realtime) is stale
   while writes are queued, so ranks are re-read (`listCode`) only once the queue is idle — which
-  also picks up rows the RPCs rewrote but didn't return (a respace).
+  also picks up rows the RPCs rewrote but didn't return (a respace). Requests time out, since one
+  hang would stall the shared queue.
+- **Jump buttons' disabled state comes from the whole store** (`useRankFlags`), never from the
+  filtered rows on screen.
 - The **view** picks the visible neighbour for a swap. `swap_code_priority` parks one row on a
   temporary rank to dodge `unique(priority)` — see the supabase skill.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
