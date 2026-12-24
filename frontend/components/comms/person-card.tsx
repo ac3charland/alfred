@@ -16,7 +16,7 @@ import {
   personPriority,
 } from '@/components/comms/settings-format';
 import { PRIORITY_BADGE, SETTINGS_CARD } from '@/components/comms/settings.styles';
-import { settle } from '@/components/comms/settle';
+import { settle } from '@/lib/settle';
 import { useCommsSettingsActions } from '@/lib/stores/comms-settings-store';
 import type { CommPersonWithHandles } from '@/lib/types';
 import { cn } from '@/lib/utils';

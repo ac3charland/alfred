@@ -265,13 +265,9 @@ what a reader who wasn't here needs.
   specs. The one exception that writes to comms is a test: `renderWithProviders` mounts every
   module's provider, so the Reader store's new health refetch had to be stubbed in
   `comms-queue-view.test.tsx`.
-- **`settle()` is duplicated, and that is a debt rather than a design.** The Reader needs comms'
-  promise-swallowing helper, and the honest fix is one shared `lib/` helper both callers import —
-  a behaviour helper's place under the frontend-architecture skill, which names "defined
-  identically in two files" as an anti-pattern. That fix edits comms' own files, which this story
-  deliberately does not, so `components/reader/publications-settle.ts` is a copy until the
-  consolidation happens. Same for `publications.styles.ts`'s three card strings, and next to
-  folding comms' `AccountDot` onto the new `StatusDot`.
+- **`publications.styles.ts` restates comms' three card strings.** Sharing them edits comms' own
+  files, which this story deliberately does not; it sits next to folding comms' `AccountDot` onto
+  the new `StatusDot`.
 - **The paywalled-teaser marker from Story 1's handoff was not built** — nothing detects the cut,
   and `headline` is still stored and unrendered.
 

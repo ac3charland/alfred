@@ -381,7 +381,8 @@ ids — single edit or cascade), `upsert` (replace present + add missing), `remo
    server-canonical ones (and `replace` a temp id for the saved id on create).
 5. On failure, **roll back**: `upsert` the captured rows (re-applies the originals, re-adding
    any that were removed), **fire an error toast** (below), and **re-throw** so the caller can
-   still react (keep an edit form open, reset a draft).
+   still react (keep an edit form open, reset a draft). A call site with nothing to add wraps
+   the action as `void settle(action(...))` (`lib/settle`).
 
 Reference: `tasks-store.tsx` (`addTask`/`completeTask`/`updateTask`/`moveTask`/`deleteTask`)
 and `folders-store.tsx`. Views update because the **selector filters the changed list** —
