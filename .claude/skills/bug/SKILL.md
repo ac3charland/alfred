@@ -40,19 +40,20 @@ wearing a diff.
    green. A fix that doesn't turn it green sends you back there, not to a second patch on top.
 4. **Check the blast radius.** Run the repo's own checks and re-read the diff for anything else
    that relied on the broken behaviour.
-5. **Run the postmortem** ([below](#the-postmortem)) once the fix is committed and green, and
+5. **Demo the fix**, before and after, where the repo calls for a demo (here, the `create-demo` skill).
+6. **Run the postmortem** ([below](#the-postmortem)) once the fix is committed and green, and
    commit its prevention changes and write-up.
-6. **Open the PR** with the `alfred` block below, linking the postmortem.
-7. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
+7. **Open the PR** with the `alfred` block below, linking the postmortem.
+8. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
    tool's `model: "opus"`, whatever model you are — briefed per the adversarial-review skill's
    checklist — it owns what the brief holds, the demo doc among them — but not your diagnosis: it
    judges whether the fix hits the root cause before it reads the postmortem. Tell it
    to report only. Dispatch it in the background and wait for its completion notification (the
    adversarial-review skill says how) — that wait is your own work, not a check-in.
-8. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones — a new
+9. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones — a new
    defect gets its own red test first — raise adjacent bugs with the human (they're new stories),
    and decline the rest only with evidence. Push through the normal gates.
-9. **Record the round.** Add an *Adversarial review* section to the PR description — every
+10. **Record the round.** Add an *Adversarial review* section to the PR description — every
    finding with its disposition — leaving the `alfred` block intact.
 
 One review round unless the ticket context says otherwise.

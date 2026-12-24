@@ -68,7 +68,8 @@ repo's full check suite** — not the slice's tests. A green subagent report is 
 
 Fix integration breaks yourself rather than dispatching a fix-it agent into a file three slices
 touched. Once the batch is green, **commit it locally** on the feature branch (a plain `git commit`)
-— that commit is the slice's durable record (below). Push once, when the epic is done.
+— that commit is the slice's durable record (below). When the epic is done, demo it against the epic
+spec where the repo calls for a demo (here, the `create-demo` skill), then push once.
 
 ## Keep a progress ledger — compaction erases your memory, not git
 
