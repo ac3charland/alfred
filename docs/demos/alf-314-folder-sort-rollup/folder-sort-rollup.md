@@ -19,3 +19,7 @@ A folder used to rank each top-level task by its OWN priority and due date, whil
 **After, sorted by Due date** — the same rollup leads on the date: the subtask due Dec 26 beats the task due Dec 28. (Before the fix, the undated parent sank to the bottom in this mode too.)
 
 ![](folder-sort-rollup-image-3.png)
+
+**The By-Priority screen, same data** — the order the folder now mirrors: Plan the offsite (Low, carrying the High subtask) above Read the postmortem (Medium).
+
+![](folder-sort-rollup-image-4.png)
