@@ -4,7 +4,7 @@ branch: claude/wonderful-thompson-bnlgvn
 
 # Bug-fix sessions run a postmortem (ALF-353)
 
-*2026-12-24T15:20:07.174Z*
+*2026-12-24T15:44:07.694Z*
 
 ALF-353: once a bug-fix session's fix is green, and before it opens its PR, it now dispatches a report-only Opus subagent that traces the bug back to the commit and pull request that introduced it, works out why the skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and proposes concrete prevention changes. The lead verifies and applies them in the bug PR, raises any too big for it, and commits a blameless write-up under docs/postmortems/. The step lives in the bug launch prompt (built by buildBugUrl) and points at the bug skill, whose new 'The postmortem' section owns the brief, the triage and the write-up's shape.
 
@@ -27,7 +27,7 @@ You are fixing the BUG ALF-42. This is a BUG-FIX session: there is no plan to re
 3. Follow the bug skill at `.claude/skills/bug/SKILL.md` (it auto-loads in a bug-fix session) — it owns this repo's conventions for reproducing, pinning and fixing a defect. If the skill is absent, follow the repo's own testing conventions.
 4. Pin the bug with a FAILING test first: one that fails for the reason the bug exists, and passes once it's fixed. A test written after the fix proves only that the code does what it now does.
 5. Fix the ROOT CAUSE, not the symptom, and keep the fix minimal — this defect and whatever else is broken for the same reason, nothing more. If you find adjacent bugs, tell me rather than folding them in.
-6. Once the fix is green, before you open the PR, run a POSTMORTEM: spawn a subagent with its model set to Opus (`model: "opus"`), report-only, to trace the bug back to the commit and pull request that introduced it, work out why our skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and propose concrete changes that would stop it happening again. Dispatch it in the background and wait for its completion notification. Then verify each proposal, apply the ones that hold up in this PR, raise any too big for it with me, and commit the write-up under `docs/postmortems/`. The bug skill at `.claude/skills/bug/SKILL.md` owns how to brief it and what the write-up holds.
+6. Once the fix is green, before you open the PR, run a POSTMORTEM: spawn a subagent with its model set to Opus (`model: "opus"`), report-only, to trace the bug back to the commit and pull request that introduced it, work out why our skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and propose concrete changes that would stop it happening again. Dispatch it in the background and wait for its completion notification. Then verify each proposal, apply the ones that hold up in this PR, raise any too big for it with me, and commit the write-up under `docs/postmortems/`. Follow the bug skill at `.claude/skills/bug/SKILL.md` where present — it owns how to brief it and what the write-up holds.
 7. When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:
 
 ```alfred
