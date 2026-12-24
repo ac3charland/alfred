@@ -54,7 +54,7 @@ wearing a diff.
    defect gets its own red test first — raise adjacent bugs with the human (they're new stories),
    and decline the rest only with evidence. Push through the normal gates.
 10. **Record the round.** Add an *Adversarial review* section to the PR description — every
-   finding with its disposition — leaving the `alfred` block intact.
+    finding with its disposition — leaving the `alfred` block intact.
 
 One review round unless the ticket context says otherwise.
 
