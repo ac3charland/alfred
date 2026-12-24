@@ -50,8 +50,11 @@ spec-path: docs/specs/ALF-42.html
 - An **implementation** PR implements the merged spec and opens with `phase: implementation`. It also
   **archives the now-consumed spec** — git-moving `docs/specs/<REF>.html` to
   `docs/specs/archive/<REF>.html` in the same PR — so the active `docs/specs/` directory only ever
-  holds specs still awaiting work. Opening the PR moves the story `in_development → ready_for_review`;
-  merging it moves it to `done`.
+  holds specs still awaiting work. The PR opens **as a draft**, which moves the story
+  `in_development → in_agent_review` and keeps GitHub from merging it while the agent runs its
+  review round; marking it ready moves it to `ready_for_review`, and merging it to `done`. A PR
+  that opens ready (a private repo on GitHub Free can't open drafts) goes straight to
+  `ready_for_review`, with no gate.
 - A **spike** PR answers a research question and writes a **findings document** — no code, no
   spec — opening with `phase: spike` + `spec-path: docs/spikes/<REF>-<short-slug>.html`. A spike
   reuses the ordinary states: opening the PR moves the story `in_development → ready_for_review`
@@ -64,10 +67,11 @@ spec-path: docs/specs/ALF-42.html
 
 - A **bug** PR fixes a defect on a `Bug: …` story and opens with `phase: implementation` and **no
   `spec-path`** — it needs no phase of its own, because its transitions already *are* an
-  implementation PR's: opening moves the story `in_development → ready_for_review`, merging moves
-  it to `done`, and closing it unmerged reverts to `ready_for_dev`, where the fix launch is
-  offered again. Like the bypass PR it writes no spec — its postmortem under `docs/postmortems/` is
-  a record, not a spec — so there is nothing to snapshot and nothing to archive.
+  implementation PR's: opening as a draft moves the story `in_development → in_agent_review`,
+  marking it ready moves it to `ready_for_review`, merging moves it to `done`, and closing it
+  unmerged reverts to `ready_for_dev`, where the fix launch is offered again. Like the bypass PR
+  it writes no spec — its postmortem under `docs/postmortems/` is a record, not a spec — so there
+  is nothing to snapshot and nothing to archive.
 
 > **Archive rule.** The enforcing check **fails an implementation PR whose `spec-path` still
 > resolves to a file in the active `docs/specs/` directory** (i.e. the spec was left un-archived).
@@ -119,7 +123,7 @@ Run once per project repo, in a local session (needs GitHub admin + the Worker s
 
 **Symptom:** every Software-Factory ticket for one project sits in place — PRs open with a
 valid `alfred` block and green checks, yet the story never moves (e.g. an implementation PR
-that never reaches `ready_for_review`). It affects the *whole repo*, not one PR.
+that never leaves `in_development`). It affects the *whole repo*, not one PR.
 
 **Cause (in order of likelihood):**
 

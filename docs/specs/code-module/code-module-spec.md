@@ -120,7 +120,8 @@ create type code_factory_state as enum (
   'in_refinement',     -- user launched the refinement session
   'ready_for_dev',     -- refinement PR merged; spec exists
   'in_development',    -- user launched the implementation session
-  'ready_for_review',  -- implementation PR open
+  'in_agent_review',   -- implementation PR open as a draft; its agent is still reviewing it
+  'ready_for_review',  -- implementation PR open and ready to merge
   'done',              -- implementation PR merged
   'blocked',           -- escape hatch (checks failing / manual)
   'abandoned'          -- escape hatch (won't ship / manual)
@@ -292,7 +293,7 @@ Completion, due dates, and subtasks are **task-only**, enforced in the **schema*
 
 ### 5.1 States (happy path)
 
-`needs_refinement → in_refinement → ready_for_dev → in_development → ready_for_review → done`
+`needs_refinement → in_refinement → ready_for_dev → in_development → in_agent_review → ready_for_review → done`
 
 Plus two escape states reachable manually (and, where noted, automatically): `blocked`, `abandoned`.
 
@@ -307,16 +308,27 @@ Plus two escape states reachable manually (and, where noted, automatically): `bl
 | `in_refinement` | refinement PR **merged** | `ready_for_dev` | webhook → Worker; snapshot spec (`spec_path`,`spec_sha`,`spec_markdown`) |
 | `in_refinement` | refinement PR **closed, unmerged** | `needs_refinement` | webhook → Worker (revert so user can retry; `abandoned` is manual) |
 | `ready_for_dev` | user clicks **implementation** link | `in_development` | client handler: await write → open tab (§11.3) |
-| `in_development` | implementation PR **opened** | `ready_for_review` | webhook → Worker |
+| `in_development` | implementation PR **opened as a draft** | `in_agent_review` | webhook → Worker records `implementation_pr_url` |
+| `in_development` | implementation PR **opened, not a draft** | `ready_for_review` | webhook → Worker records `implementation_pr_url` (no gate: GitHub already lets it merge) |
+| `in_development`/`in_agent_review` | implementation PR **marked ready for review** | `ready_for_review` | webhook → Worker, guarded on the From states |
+| `in_development`/`ready_for_review` | implementation PR **converted to draft** | `in_agent_review` | webhook → Worker, guarded on the From states |
 | `ready_for_review` | implementation PR **merged** | `done` | webhook → Worker |
-| `in_development`/`ready_for_review` | implementation PR **closed, unmerged** | `ready_for_dev` | webhook → Worker (revert) |
+| `in_development`/`in_agent_review`/`ready_for_review` | implementation PR **closed, unmerged** | `ready_for_dev` | webhook → Worker (revert) |
 | `needs_refinement`/`ready_for_dev` | user clicks **spike** link (a `Spike: …` story) | `in_development` | client handler: await write (also records `requires_refinement: false`) → open tab (§11.3) |
 | `in_development` | spike PR **opened** | `ready_for_review` | webhook → Worker records `implementation_pr_url` |
 | `ready_for_review` | spike PR **merged** | `done` | webhook → Worker; snapshot the findings (`spec_path`,`spec_sha`,`spec_markdown`) |
 | `in_development`/`ready_for_review` | spike PR **closed, unmerged** | `ready_for_dev` | webhook → Worker (revert; the spike link is offered again) |
 | `needs_refinement`/`ready_for_dev` | user clicks **bug** link (a `Bug: …` story) | `in_development` | client handler: await write (also records `requires_refinement: false`) → open tab (§11.3) |
-| `in_development`/`ready_for_review` | bug (fix) PR opened / merged / closed-unmerged | *(as implementation)* | webhook → Worker; a bug PR **is** an implementation PR — `phase: implementation`, no new rows |
+| `in_development`/`in_agent_review`/`ready_for_review` | bug (fix) PR opened / marked ready / converted to draft / merged / closed-unmerged | *(as implementation)* | webhook → Worker; a bug PR **is** an implementation PR — `phase: implementation`, no new rows |
 | any | manual action in detail modal | any (notably `blocked`, `abandoned`, or a corrective hop) | app: PATCH `/api/code/:ref` (§10, §13 fallback) |
+
+**The draft flag gates agent review.** The implementation, skip-refinement and bug prompts open
+their PR as a draft and mark it ready once their adversarial-review round is over. GitHub won't
+merge a draft, so the story sits in `in_agent_review` — no Review PR chip, absent from *Needs human
+action* — until then. The two draft flips are the only guarded transitions: GitHub doesn't
+guarantee delivery order, so one arriving after the merge (or on a `blocked` story) matches no row
+instead of dragging the story back. If an agent dies mid-review, GitHub's own **Ready for review**
+button is the way out. Refinement, spike and epic PRs run no review round and ignore the flag.
 
 **Manual fallback (required).** Research one-offs and abandoned items have no PR signal (a
 **spike** does — see the `spike` phase; a **bug** rides the `implementation` phase). The detail
@@ -459,8 +471,8 @@ opens the same New-project dialog as §8.1. Selecting a project routes to `/code
 
 For the selected project, render its **epics stacked vertically, each collapsible** (remember
 collapsed state per epic). Each expanded epic shows a **row of swimlanes** = the happy-path factory
-states (`Needs Refinement`, `In Refinement`, `Ready for Dev`, `In Development`, `Ready for Review`,
-`Done`); `blocked`/`abandoned` stories surface via a card treatment + a filter toggle, not a default
+states (`Needs Refinement`, `In Refinement`, `Ready for Dev`, `In Development`, `Agent Review`,
+`Ready for Review`, `Done`); `blocked`/`abandoned` stories surface via a card treatment + a filter toggle, not a default
 column. **Stories are cards** in their state's swimlane, showing **ref**, **title**, and a
 **phase-appropriate action** (the "open Claude Code" button, §11) when one applies. Columns are
 horizontally scrollable / condensable to fit the dense layout.
@@ -490,7 +502,7 @@ Opening a story card shows:
   `spec_markdown` is null (not yet captured) fall back to the repo link.
 - **Primary action:** the **phase-appropriate "Open Claude Code" button** (§11) — *refinement* in
   `needs_refinement`, *implementation* in `ready_for_dev`. Disabled/hidden in states where no session
-  applies (`in_refinement`, `in_development`, `ready_for_review`, `done`).
+  applies (`in_refinement`, `in_development`, `in_agent_review`, `ready_for_review`, `done`).
 - **PR links:** `refinement_pr_url` / `implementation_pr_url` when present.
 - **Manual controls (the §5.2 fallback):** *Block*, *Abandon*, and *Advance/Revert one step*, each a
   PATCH to `/api/code/:ref` updating `factory_state` (and `blocked_reason` for Block). These keep the
@@ -632,17 +644,22 @@ string-match + DB write. Because both phases end in a PR, this single Worker tra
 ### 13.2 Handling
 
 1. Handle only `pull_request` events (`X-GitHub-Event: pull_request`). Read `action`,
-   `pull_request.merged`, `pull_request.body`, `pull_request.html_url`, `repository.full_name`.
+   `pull_request.merged`, `pull_request.draft` (absent reads as false), `pull_request.body`, `pull_request.html_url`, `repository.full_name`.
 2. **Parse the frontmatter block** (regex over the body): extract `alfred-ticket` (→ list), `phase`,
    `spec-path`. Ignore PRs with no block (not ours).
 3. For **each** ref, load the `code_items` row (by `ref`) via Supabase REST using the
    **service_role/secret key** (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`), and apply the §5.2
-   transition by **`(phase, action, merged)`**:
+   transition by **`(phase, action, merged, draft)`**:
    - refinement + `opened` → no state change; record `refinement_pr_url`.
    - refinement + `closed` & merged → `ready_for_dev`; record `spec_path` + fetch & snapshot the spec
      (§13.3).
    - refinement + `closed` & !merged → `needs_refinement`.
-   - implementation + `opened` → `ready_for_review`; record `implementation_pr_url`.
+   - implementation + `opened` → `in_agent_review` for a draft, else `ready_for_review`; record
+     `implementation_pr_url`.
+   - implementation + `ready_for_review` → `ready_for_review`, only from `in_development` /
+     `in_agent_review` (a `factory_state=in.(…)` filter on the PATCH; a miss is a 200 no-op).
+   - implementation + `converted_to_draft` → `in_agent_review`, only from `in_development` /
+     `ready_for_review`.
    - implementation + `closed` & merged → `done`.
    - implementation + `closed` & !merged → `ready_for_dev`.
    - *(deferred)* checks-failing → `blocked` — needs `check_suite`/`check_run` events; mark future.
@@ -665,7 +682,7 @@ event to the default branch) touches the recorded `spec_path`.
 - Prefer **raw `fetch` to Supabase REST** over bundling `@supabase/supabase-js` (smaller Worker; see
   the `cloudflare-workers` skill). Parse frontmatter with a small regex — **no `yaml` dep**.
 - Tests (`workers/src/*.test.ts`, jest, the package's `check:fast`): HMAC verify (valid/invalid),
-  frontmatter parsing (single ref, list, malformed, missing), the `(phase, action, merged)` →
+  frontmatter parsing (single ref, list, malformed, missing), the `(phase, action, merged, draft)` →
   state-transition table, and the spec-snapshot fetch (mock `fetch`). This is pure logic — high
   unit-test value; cover every transition row.
 - **Setup (one-time, per repo):** add the GitHub webhook (`pull_request` events, the shared
