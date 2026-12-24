@@ -5,7 +5,7 @@ import { installRealtimeStub, realtimeJoinToken, waitForRealtimeJoin } from './s
 /**
  * The Code module (shell + board): the Tasks ⇄ Code switcher reaches the `(code)` route
  * group, and a seeded project renders its board — epics stacked & collapsible, each
- * expanded into the six happy-path swimlanes, with stories as cards (ref + title) in the
+ * expanded into the happy-path swimlanes, with stories as cards (ref + title) in the
  * lane matching their factory_state.
  *
  * A code story only surfaces in `v_code_stories` when a backing `items` row with the same

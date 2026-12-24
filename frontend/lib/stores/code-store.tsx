@@ -70,6 +70,7 @@ export const HAPPY_PATH_STATES = [
   'in_refinement',
   'ready_for_dev',
   'in_development',
+  'in_agent_review',
   'ready_for_review',
   'done',
 ] as const satisfies readonly CodeFactoryState[];
@@ -82,6 +83,7 @@ export const STATE_LABELS: Record<HappyPathState, string> = {
   in_refinement: 'In Refinement',
   ready_for_dev: 'Ready for Dev',
   in_development: 'In Development',
+  in_agent_review: 'Agent Review',
   ready_for_review: 'Ready for Review',
   done: 'Done',
 };
@@ -116,7 +118,7 @@ export function laneStateFor(
 }
 
 /**
- * Display label for ANY factory state — the six happy-path lanes plus the off-board escape
+ * Display label for ANY factory state — the happy-path lanes plus the off-board escape
  * states (Blocked / Abandoned, which have no lane). The realtime swimlane-move notification
  * needs a label for whatever state a transition lands in, so it can't use the lane-only
  * `STATE_LABELS`.
@@ -128,7 +130,7 @@ export const FACTORY_STATE_LABELS: Record<CodeFactoryState, string> = {
 };
 
 /**
- * Every factory state in display order — the six happy-path lanes (board order) followed by the
+ * Every factory state in display order — the happy-path lanes (board order) followed by the
  * two off-board escape states. The Backlog's "Filter by status" dropdown lists these as checkboxes.
  */
 export const ALL_FACTORY_STATES = [
@@ -151,6 +153,8 @@ export const DEFAULT_BACKLOG_STATUSES: readonly CodeFactoryState[] = ALL_FACTORY
  * and the two ready-for gates (`ready_for_dev`, `ready_for_review`). These back the "Needs human
  * action" view (ALF-103), a dedicated sidebar destination listing exactly these three states —
  * promoted from the Backlog's old one-click filter macro into its own navigable view.
+ * `in_agent_review` is deliberately not one of them: its agent is still changing the code, and
+ * listing it would invite merging mid-review.
  */
 export const HUMAN_REVIEW_STATUSES = [
   'in_refinement',
@@ -168,7 +172,7 @@ export interface BoardLane {
 /** One epic on the board: its row plus its swimlanes and any abandoned stories. */
 export interface BoardEpic {
   epic: Epic;
-  /** The 6 happy-path swimlanes, always present and in board order (may be empty). */
+  /** The happy-path swimlanes, always present and in board order (may be empty). */
   lanes: BoardLane[];
   /** Stories in `abandoned` — surfaced via the Show-abandoned toggle, not a lane. */
   abandonedStories: CodeStory[];
@@ -1819,7 +1823,7 @@ function byEpicRank(a: BoardEpic, b: BoardEpic): number {
 }
 
 /**
- * Group one epic's stories into the 6 happy-path swimlanes + the abandoned bucket. Every lane
+ * Group one epic's stories into the happy-path swimlanes + the abandoned bucket. Every lane
  * (and the bucket) is sorted by global `priority` so the board reflects the Backlog rank.
  *
  * Lane membership goes through `laneStateFor`, not a bare `factory_state` match, so a blocked

@@ -3,8 +3,8 @@
  *
  * dnd-kit reports a drop only as `active.id` / `over.id`, so each swimlane registers as a
  * droppable whose id encodes both halves of "which lane": the state, and the epic whose row it
- * belongs to (every epic on the board renders its own six lanes, so the state alone would name
- * six lanes at once). This module turns that id plus the dragged story into the transition it
+ * belongs to (every epic on the board renders its own lanes, so the state alone would name
+ * several lanes at once). This module turns that id plus the dragged story into the transition it
  * should trigger, or a no-op. Keeping it pure makes it unit-testable, since jsdom can't measure
  * layout to drive a real drag.
  */

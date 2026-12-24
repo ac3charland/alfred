@@ -652,12 +652,13 @@ export const listEpicsQuerySchema = z.object({
 
 export type ListEpicsQuery = z.infer<typeof listEpicsQuerySchema>;
 
-/** The eight factory states — the full set a manual/link-click transition may set. */
+/** The factory states — the full set a manual/link-click transition may set. */
 const codeFactoryState = z.enum([
   'needs_refinement',
   'in_refinement',
   'ready_for_dev',
   'in_development',
+  'in_agent_review',
   'ready_for_review',
   'done',
   'blocked',

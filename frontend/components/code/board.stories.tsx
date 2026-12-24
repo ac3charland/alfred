@@ -127,7 +127,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * A seeded project board: two epics, each expanded into its six happy-path swimlanes. The
+ * A seeded project board: two epics, each expanded into its happy-path swimlanes. The
  * project has no description yet, so the header carries the placeholder that advertises it.
  */
 export const Seeded: Story = {};
@@ -184,6 +184,48 @@ export const WithBlockedStories: Story = {
         initialStories={BLOCKED_STORIES}
       >
         <div data-testid="board-frame" className="w-[1100px] bg-background">
+          <StoryComponent />
+        </div>
+      </CodeProvider>
+    ),
+  ],
+};
+
+// ── Agent review ───────────────────────────────────────────────────────────────
+/** One story in each of the lanes either side of Agent Review, each review-stage PR recorded. */
+const AGENT_REVIEW_STORIES: CodeStory[] = [
+  story('i10', 'e1', 'ALF-302', 'Inline subtask rows', 'in_development'),
+  {
+    ...story('i11', 'e1', 'ALF-301', 'Snooze from the card menu', 'in_agent_review'),
+    implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/63',
+  },
+  {
+    ...story('i12', 'e1', 'ALF-298', 'Telegram digest pause', 'ready_for_review'),
+    implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/62',
+  },
+];
+
+/**
+ * A story whose agent is still reviewing its own PR waits in **Agent Review**, between In
+ * Development and Ready for Review. Both review-stage stories have a PR on record, but only the
+ * ready one carries the **Review PR** chip. The frame is wide enough to show every lane.
+ */
+export const AgentReview: Story = {
+  // Its own target: the meta decorator wraps this one, and its 1100px frame would clip the lane.
+  parameters: {
+    visualTest: {
+      target: '[data-testid="board-wide-frame"]',
+      viewport: { width: 1840, height: 600 },
+    },
+  },
+  decorators: [
+    (StoryComponent) => (
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={EPICS.slice(0, 1)}
+        initialStories={AGENT_REVIEW_STORIES}
+      >
+        <div data-testid="board-wide-frame" className="w-[1840px] bg-background">
           <StoryComponent />
         </div>
       </CodeProvider>

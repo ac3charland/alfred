@@ -80,6 +80,7 @@ describe('reviewPrUrlFor', () => {
     'needs_refinement',
     'ready_for_dev',
     'in_development',
+    'in_agent_review',
     'done',
     'blocked',
     'abandoned',

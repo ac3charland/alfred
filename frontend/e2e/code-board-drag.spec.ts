@@ -40,7 +40,7 @@ async function dragOnto(page: Page, source: Locator, target: Locator): Promise<v
   await expect(async () => {
     const to = await boxOf(target);
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
-    // Assert on the target's OWN marker, not just "some lane lit up" — with six lanes under an
+    // Assert on the target's OWN marker, not just "some lane lit up" — with every lane under an
     // auto-scrolling row, the wrong one arming is exactly the failure worth catching.
     await expect(target).toHaveAttribute('data-drop-over', 'true', { timeout: 750 });
   }).toPass({ timeout: 10_000 });
@@ -106,6 +106,43 @@ test('moves a story to the lane it is dropped on, and the move survives a reload
   ).toBeVisible();
 });
 
+test('a card dropped on Agent Review persists there, with no Review PR chip', async ({
+  page,
+  seed,
+}) => {
+  const epic = makeEpic('Communication Firewall', {
+    id: 'e1',
+    project_id: 'p1',
+    ref_number: 1,
+    ref: 'ALF-1',
+  });
+  const item = makeItem('Snooze from the card menu', { id: 'i1', item_type: 'code' });
+  const story = makeCodeStory({
+    item_id: 'i1',
+    project_id: 'p1',
+    epic_id: 'e1',
+    ref_number: 3,
+    ref: 'ALF-3',
+    factory_state: 'ready_for_review',
+    implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/62',
+  });
+
+  await seed({ projects: [PROJECT], epics: [epic], items: [item], codeItems: [story] });
+  await page.goto('/code/p1');
+
+  const agentReview = page.getByRole('region', { name: 'Agent Review' });
+  const readyForReview = page.getByRole('region', { name: 'Ready for Review' });
+  await expect(readyForReview.getByRole('link', { name: /review pr/i })).toBeVisible();
+
+  await dragOnto(page, readyForReview.getByText('Snooze from the card menu'), agentReview);
+  await expect(agentReview.getByText('ALF-3')).toBeVisible();
+
+  await page.reload();
+  await expect(agentReview.locator('[data-factory-state="in_agent_review"]')).toBeVisible();
+  await expect(readyForReview.getByText('ALF-3')).toBeHidden();
+  await expect(page.getByRole('link', { name: /review pr/i })).toBeHidden();
+});
+
 test("lifts a ghost that wears the project's colour, like the card it came from", async ({
   page,
   seed,
@@ -149,7 +186,7 @@ test('refuses a drop on another epic lane, leaving the story where it was', asyn
   page,
   seed,
 }) => {
-  // Two epics, so the board renders two rows of six lanes. The gesture is state-only: a lane
+  // Two epics, so the board renders two rows of lanes. The gesture is state-only: a lane
   // belonging to the OTHER epic is not a target, so nothing moves.
   const epicOne = makeEpic('Communication Firewall', {
     id: 'e1',
