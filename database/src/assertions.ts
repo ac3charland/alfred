@@ -324,6 +324,98 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapWritesOnceResult = await attempt(
+    'swap_code_priority writes each story once, at its final rank — no sentinel for realtime to echo (ALF-250)',
+    async () => {
+      // Realtime broadcasts every row write. A swap that parks a story on a `min - 1` sentinel
+      // first tells every open Backlog the story jumped to the very top, then slides it back down.
+      const a = await createStory(client, 'swap echo A');
+      const b = await createStory(client, 'swap echo B');
+      await client.query(`create table swap_write_log (ref text, priority double precision)`);
+      await client.query(
+        `create function log_swap_write() returns trigger language plpgsql as $$
+         begin insert into swap_write_log values (new.ref, new.priority); return new; end; $$`,
+      );
+      await client.query(
+        `create trigger log_swap_write after update of priority on code_items
+           for each row execute function log_swap_write()`,
+      );
+      await client.query(`grant insert on swap_write_log to authenticated`);
+      try {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+        const { rows } = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from swap_write_log`,
+        );
+        const writes = rows.map((row) => `${row.ref}=${String(row.priority)}`);
+        const expected = [`${a.ref}=${b.priority}`, `${b.ref}=${a.priority}`];
+        if (writes.length !== expected.length || !expected.every((w) => writes.includes(w)))
+          throw new Error(`swap wrote ${writes.join(', ')}; expected only ${expected.join(', ')}`);
+        return `wrote only ${writes.join(', ')}`;
+      } finally {
+        await client.query(`drop trigger log_swap_write on code_items`);
+        await client.query(`drop function log_swap_write()`);
+        await client.query(`drop table swap_write_log`);
+      }
+    },
+  );
+
+  const concurrentSwapResult = await attempt(
+    'two overlapping swaps sharing a story serialise instead of 409ing on a stale rank (ALF-250)',
+    async () => {
+      // The Backlog commits each click burst as soon as it settles, so a second burst on the same
+      // story can reach the database while the first one's swap is still in flight.
+      const a = await createStory(client, 'overlap A');
+      const b = await createStory(client, 'overlap B');
+      const c = await createStory(client, 'overlap C');
+      const connectionConfig = {
+        host: client.host,
+        port: client.port,
+        user: client.user,
+        database: client.database,
+      };
+      const first = new pg.Client(connectionConfig);
+      const second = new pg.Client(connectionConfig);
+      await first.connect();
+      await second.connect();
+      try {
+        await first.query('begin');
+        await first.query(`set local role authenticated`);
+        await first.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
+
+        await second.query(`set role authenticated`);
+        const secondPromise = second.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]);
+        // Hold `first` open long enough for `second` to have run as far as it can.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await first.query('commit');
+        await secondPromise;
+
+        const after = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from code_items where ref = any($1)`,
+          [[a.ref, b.ref, c.ref]],
+        );
+        const byRef = new Map(after.rows.map((row): [string, number] => [row.ref, row.priority]));
+        // A↔B, then A↔C: A takes C's rank, B takes A's, C takes B's.
+        const expected = new Map([
+          [a.ref, Number(c.priority)],
+          [b.ref, Number(a.priority)],
+          [c.ref, Number(b.priority)],
+        ]);
+        for (const [ref, priority] of expected) {
+          if (byRef.get(ref) !== priority)
+            throw new Error(
+              `${ref} ended at ${String(byRef.get(ref))}, expected ${String(priority)}`,
+            );
+        }
+        return 'the second swap waited for the first and swapped from its committed ranks';
+      } finally {
+        await first.end();
+        await second.end();
+      }
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4820,6 +4912,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapWritesOnceResult,
+    concurrentSwapResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
