@@ -343,6 +343,11 @@ export interface CodeActions {
    * onward is rolled back to its pre-swap priorities (in reverse order, so each rollback undoes
    * cleanly); steps that already committed before the failure are left as they are, since the
    * server already has them.
+   *
+   * Batches run one after another, never overlapping: swaps don't commute, so a burst flushed
+   * while an earlier one is still syncing waits for it (ALF-250). And a story with swaps still
+   * pending keeps its optimistic priority — a step's response (or realtime echo) carries the rank
+   * as of THAT swap, which a later queued swap has already moved past locally.
    */
   commitReorderBatch: (steps: ReorderStep[]) => Promise<void>;
   /**
@@ -552,6 +557,11 @@ export function CodeProvider({
   // pre-mutation rows for rollback without going stale (synced via an effect, not a
   // render-body write — actions fire from user events after commit, so it's current).
   const stateRef = React.useRef(state);
+  // ALF-250: how many applied-but-unconfirmed chevron swaps touch each story (by item_id), and
+  // the tail of the serialized reorder commits. While a story has swaps pending, its optimistic
+  // priority is the truth — a server answer for an earlier swap would snap it back.
+  const pendingSwapsRef = React.useRef(new Map<string, number>());
+  const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   React.useEffect(() => {
     stateRef.current = state;
   }, [state]);
@@ -603,7 +613,11 @@ export function CodeProvider({
       dispatch({
         type: 'patchStory',
         itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
+        patch: withoutPendingPriority(
+          deliveredColumns(codeItemToStoryPatch(row)),
+          pendingSwapsRef.current,
+          row.item_id,
+        ),
       });
       if (!changedState) return;
 
@@ -1252,42 +1266,53 @@ export function CodeProvider({
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
+        adjustPendingSwaps(pendingSwapsRef.current, [aItemId, bItemId], 1);
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
-            for (const row of rows) {
-              dispatch({
-                type: 'patchStory',
-                itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
-              });
+      commitReorderBatch(steps) {
+        const pending = pendingSwapsRef.current;
+        const run = async () => {
+          for (const [index, step] of steps.entries()) {
+            try {
+              const rows = await api.reorderCode(step.ref, step.neighbourRef);
+              adjustPendingSwaps(pending, [step.aItemId, step.bItemId], -1);
+              // Apply each returned sidecar through the one projection (carries the real
+              // priority) — less the priority of a story a later swap still has in flight.
+              for (const row of rows) {
+                dispatch({
+                  type: 'patchStory',
+                  itemId: row.item_id,
+                  patch: withoutPendingPriority(codeItemToStoryPatch(row), pending, row.item_id),
+                });
+              }
+            } catch {
+              // This step and everything queued behind it never reached the server — undo them,
+              // in reverse, so each rollback exactly cancels its own swap. Steps before this one
+              // already committed, so they're left as they are.
+              for (let i = steps.length - 1; i >= index; i -= 1) {
+                const failed = steps[i];
+                if (failed === undefined) continue;
+                adjustPendingSwaps(pending, [failed.aItemId, failed.bItemId], -1);
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.aItemId,
+                  patch: { priority: failed.aPriorityBefore },
+                });
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.bItemId,
+                  patch: { priority: failed.bPriorityBefore },
+                });
+              }
+              showToastRef.current("Couldn't reorder story");
+              return;
             }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
-              });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
           }
-        }
+        };
+        // `run` never rejects (every failure is caught above), so the chain can't wedge.
+        const next = reorderQueueRef.current.then(run);
+        reorderQueueRef.current = next;
+        return next;
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1492,6 +1517,30 @@ function byPriorityAsc(a: CodeStory, b: CodeStory): number {
  */
 function byRecentlyUpdatedDesc(a: CodeStory, b: CodeStory): number {
   return (b.code_updated_at ?? '').localeCompare(a.code_updated_at ?? '');
+}
+
+/** Add `delta` to each item's pending-swap count, dropping an entry that reaches zero (ALF-250). */
+function adjustPendingSwaps(pending: Map<string, number>, itemIds: string[], delta: number) {
+  for (const itemId of itemIds) {
+    const count = (pending.get(itemId) ?? 0) + delta;
+    if (count > 0) pending.set(itemId, count);
+    else pending.delete(itemId);
+  }
+}
+
+/**
+ * `patch` less its `priority` while `itemId` still has chevron swaps pending (ALF-250): a server
+ * rank for an earlier swap would drag the story back over the later swaps already applied.
+ */
+function withoutPendingPriority<T extends { priority?: number | null }>(
+  patch: T,
+  pending: Map<string, number>,
+  itemId: string,
+): T {
+  if (!pending.has(itemId)) return patch;
+  const rest = { ...patch };
+  delete rest.priority;
+  return rest;
 }
 
 /**

@@ -327,6 +327,38 @@ function unwrap<T>(value: T | null): T {
   return value;
 }
 
+/** The `code_items` row for story `ALF-<n>` (item `i<n>`) at `priority`. */
+function sidecar(n: number, priority: number): CodeItem {
+  return makeSavedSidecar({ item_id: `i${String(n)}`, ref: `ALF-${String(n)}`, priority });
+}
+
+/** Make every reorderCode call wait for the test to answer it by hand; returns the answerers. */
+function deferReorders(): ((rows: CodeItem[]) => void)[] {
+  const pending: ((rows: CodeItem[]) => void)[] = [];
+  mockReorderCode.mockImplementation(
+    () =>
+      new Promise<CodeItem[]>((resolve) => {
+        pending.push(resolve);
+      }),
+  );
+  return pending;
+}
+
+/** Answer the `n`th reorderCode call (0-based) once it has gone out, then let it settle. */
+async function answer(
+  pending: ((rows: CodeItem[]) => void)[],
+  n: number,
+  rows: CodeItem[],
+): Promise<void> {
+  await waitFor(() => {
+    expect(pending.length).toBeGreaterThan(n);
+  });
+  await act(async () => {
+    pending[n]?.(rows);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 describe('code-store', () => {
   describe('HAPPY_PATH_STATES', () => {
     it('lists the six happy-path states in board order and excludes the escape states', () => {
@@ -2230,6 +2262,124 @@ describe('code-store', () => {
         // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+      });
+    });
+
+    // ALF-250: a burst of chevron clicks on one story (or a click landing while an earlier burst
+    // is still syncing) must keep the list where the clicks put it. The server answers each swap
+    // with the ranks AS OF THAT SWAP, so letting an earlier step's answer — or its realtime echo —
+    // overwrite a story that later, still-pending swaps have already moved snapped it back up,
+    // and a click made in that snapped-back state swapped with the wrong neighbour.
+    describe('chevron swaps that are still pending (ALF-250)', () => {
+      const epic = makeEpic('e1', 'p1');
+      const stories = [
+        makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 }),
+        makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 }),
+        makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 }),
+        makeStory('i4', 'e1', 'p1', { ref: 'ALF-4', priority: 4 }),
+      ];
+
+      function renderBacklog() {
+        return renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories }) },
+        );
+      }
+
+      type Rendered = ReturnType<typeof renderBacklog>['result'];
+
+      /** Click ALF-1's Down chevron: swap with whichever story is VISIBLY below it right now. */
+      function clickDown(result: Rendered) {
+        const order = result.current.backlog.map((s) => s.ref);
+        const below = order[order.indexOf('ALF-1') + 1];
+        if (below === undefined || below === null) throw new Error('ALF-1 is already last');
+        let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        act(() => {
+          step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', below));
+        });
+        return step;
+      }
+
+      const refs = (result: Rendered) => result.current.backlog.map((s) => s.ref);
+
+      it("an earlier swap's response does not snap the story back over a later queued swap", async () => {
+        const pending = deferReorders();
+        const { result } = renderBacklog();
+        const steps = [clickDown(result), clickDown(result)];
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+        act(() => {
+          void result.current.actions.commitReorderBatch(steps);
+        });
+        // Step one lands: the server's ranks after ONLY the first swap (ALF-1 second).
+        await answer(pending, 0, [sidecar(1, 2), sidecar(2, 1)]);
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+        await answer(pending, 1, [sidecar(1, 3), sidecar(3, 2)]);
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
+      });
+
+      it("a realtime echo of a swap does not move a story whose swaps haven't all landed", async () => {
+        const pending = deferReorders();
+        const { result } = renderBacklog();
+        const steps = [clickDown(result), clickDown(result)];
+        act(() => {
+          void result.current.actions.commitReorderBatch(steps);
+        });
+
+        // The swap RPC's own row writes echo back: ALF-1 parked below everything, then on its
+        // first-swap rank. Neither may drag it out of the slot the clicks put it in.
+        emitUpdate(sidecar(1, 0));
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+        emitUpdate(sidecar(1, 2));
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+        await answer(pending, 0, [sidecar(1, 2), sidecar(2, 1)]);
+        await answer(pending, 1, [sidecar(1, 3), sidecar(3, 2)]);
+        // Once nothing is pending, an echo applies as normal.
+        emitUpdate(sidecar(4, 0));
+        expect(refs(result)).toEqual(['ALF-4', 'ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it('a burst that flushes while an earlier one is still syncing waits its turn, then lands where it was clicked', async () => {
+        const pending = deferReorders();
+        const { result } = renderBacklog();
+
+        const first = [clickDown(result)];
+        act(() => {
+          void result.current.actions.commitReorderBatch(first);
+        });
+        // A second click, flushed as its own burst while the first swap is still in flight.
+        const second = [clickDown(result)];
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+        act(() => {
+          void result.current.actions.commitReorderBatch(second);
+        });
+        await waitFor(() => {
+          expect(mockReorderCode).toHaveBeenCalledTimes(1);
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        // Swaps don't commute, so the second must not reach the server before the first lands.
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await answer(pending, 0, [sidecar(1, 2), sidecar(2, 1)]);
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+        expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+
+        await answer(pending, 1, [sidecar(1, 3), sidecar(3, 2)]);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
+
+        // And the story can keep going down: the next click swaps with the story now below it.
+        const third = [clickDown(result)];
+        expect(third[0]?.neighbourRef).toBe('ALF-4');
+        expect(refs(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-4', 'ALF-1']);
       });
     });
 
