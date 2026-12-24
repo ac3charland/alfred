@@ -132,14 +132,14 @@ start-state you set with a reset in **both**.
 ## Wiring into alfred (the part that makes this a skill, not a doc)
 
 **Drag-to-folder is nearly free.** The tasks store already exposes
-`moveTask(id, folderId: string | null)` (optimistic patch of the subtree's `folder_id`, with
-reconcile/rollback — see data-flow skill). So the *only* new code is the DnD plumbing: a
-`DndContext` around the `(tasks)` layout, `useDroppable` on each folder `ViewLink` + an Inbox
-drop zone, `useDraggable` on `TaskRow`, and `onDragEnd → moveTask(active.id, over?.id ?? null)`.
-"Already there, so no-op" compares `residentFolderId(item)`, never `folder_id`: on an Inbox row
-`folder_id` is only a label, and dropping onto that folder must still file it.
+`moveTask(id, folderId: string | null)` (optimistic patch of the subtree's `folder_id` and
+`dispatched_at`, with reconcile/rollback — see data-flow skill). So the *only* new code is the DnD
+plumbing: a `DndContext` around the `(tasks)` layout, `useDroppable` on each folder `ViewLink` + an
+Inbox drop zone, `useDraggable` on `TaskRow`, and `onDragEnd → moveTask(active.id, over?.id ?? null)`.
 Re-parenting a subtask is the same idea against `parent_id` (a `reparentTask` action you'd add
 following the optimistic recipe).
+"Already there, so no-op" compares `residentFolderId(item)`, never `folder_id`: on an Inbox row
+`folder_id` is only a label, and dropping onto that folder must still file it.
 
 **Reorder rides on a fractional rank, not `arrayMove`.** Both reorderable lists carry a
 `double precision sort_order` — `items` (subtasks, migration 0018) and `folders` (the sidebar,
