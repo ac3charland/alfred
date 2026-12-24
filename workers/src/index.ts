@@ -217,6 +217,8 @@ interface PullRequestPayload {
     body: string | null;
     html_url: string;
     merged: boolean;
+    /** Absent reads as `false`: not a draft. */
+    draft?: boolean;
     merge_commit_sha: string | null;
   };
   repository: {
@@ -541,11 +543,12 @@ async function handleWebhook(request: Request, env: Env, ctx: ExecutionContext):
     return json(200, { ignored: 'no alfred frontmatter block' });
   }
 
-  // 5. Plan the transition from (phase, action, merged); undefined → a no-op action.
+  // 5. Plan the transition from (phase, action, merged, draft); undefined → a no-op action.
   const plan = planTransition({
     phase: frontmatter.phase,
     action: payload.action,
     merged: payload.pull_request.merged,
+    draft: payload.pull_request.draft ?? false,
     prUrl: payload.pull_request.html_url,
     specPath: frontmatter.specPath,
   });
@@ -559,7 +562,7 @@ async function handleWebhook(request: Request, env: Env, ctx: ExecutionContext):
   const results = await Promise.all(
     frontmatter.tickets.map(async (ref) => ({
       ref,
-      count: await patch(env, ref, plan.updates),
+      count: await patch(env, ref, plan.updates, plan.fromStates),
     })),
   );
   const matched = results.filter((result) => result.count > 0).map((result) => result.ref);
