@@ -73,3 +73,22 @@ test('each folder keeps its own ordering across a view switch', async ({ page, s
     page.getByRole('list', { name: 'Tasks' }).getByRole('listitem').nth(0),
   ).toContainText('Renew the domain');
 });
+
+test('a parent ranks by the highest-priority subtask hiding inside it (ALF-314)', async ({
+  page,
+  seed,
+}) => {
+  await seed({
+    folders: [makeFolder('Work', { id: 'work' })],
+    items: [
+      task('Draft the board deck', { folder_id: 'work', priority: 'medium' }),
+      task('Launch the site', { id: 'launch', folder_id: 'work', priority: 'low' }),
+      task('Fix the checkout bug', { folder_id: 'work', parent_id: 'launch', priority: 'high' }),
+    ],
+  });
+  await page.goto('/folders/work');
+
+  const rows = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem');
+  await expect(rows.nth(0)).toContainText('Launch the site');
+  await expect(rows.nth(1)).toContainText('Draft the board deck');
+});

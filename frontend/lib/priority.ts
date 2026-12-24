@@ -1,7 +1,6 @@
 import { ChevronsDown, ChevronsUp, Equal, type LucideIcon } from 'lucide-react';
 
 import type { BadgeProperties } from '@/components/atoms/badge';
-import { stableSorted } from '@/lib/sort';
 import type { Item, ItemPriority } from '@/lib/types';
 
 /**
@@ -125,40 +124,4 @@ export function compareKeyByDue(a: PriorityKey, b: PriorityKey): number {
 /** The more URGENT of two keys: the earlier due date wins, then the higher level. */
 export function bestKeyByDue(a: PriorityKey, b: PriorityKey): PriorityKey {
   return compareKeyByDue(a, b) <= 0 ? a : b;
-}
-
-/**
- * Rank the top-level (parentless) tasks of a flat item list for the By-Priority view (ALF-37):
- * High → Medium → Low → unprioritised, earlier due date first within a level, `created_at` as
- * the final stable tiebreak. Completed tasks are dropped unless `showCompleted`.
- *
- * Each task is ranked by its **effective key** — the best (most important, then most urgent) of
- * the task itself and its *active* descendants (recursively). So a Low-priority parent hiding a
- * High-priority, overdue active subtask floats up; a completed subtask's urgency is moot. Pure
- * and framework-free so the `useTasksByPriority` hook and the demo can share one ranking.
- */
-export function rankByPriority(items: readonly Item[], showCompleted: boolean): Item[] {
-  // Index children so a task's key can roll up over its subtree.
-  const childrenOf = new Map<string, Item[]>();
-  for (const i of items) {
-    if (i.parent_id === null) continue;
-    const list = childrenOf.get(i.parent_id) ?? [];
-    list.push(i);
-    childrenOf.set(i.parent_id, list);
-  }
-  const effectiveKey = (node: Item): PriorityKey => {
-    let key = ownKey(node);
-    for (const child of childrenOf.get(node.id) ?? []) {
-      if (child.status === 'active') key = bestKey(key, effectiveKey(child));
-    }
-    return key;
-  };
-  const top = items.filter((i) => i.parent_id === null);
-  const visible = showCompleted ? top : top.filter((i) => i.status === 'active');
-  return stableSorted(
-    visible,
-    (a, b) =>
-      compareKey(effectiveKey(a), effectiveKey(b)) ||
-      Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
 }

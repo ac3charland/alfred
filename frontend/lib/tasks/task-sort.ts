@@ -1,11 +1,18 @@
 import { CalendarClock, ListOrdered, type LucideIcon } from 'lucide-react';
 
-import { type PriorityKey, compareKey, compareKeyByDue, ownKey } from '@/lib/priority';
+import {
+  type PriorityKey,
+  bestKey,
+  bestKeyByDue,
+  compareKey,
+  compareKeyByDue,
+  ownKey,
+} from '@/lib/priority';
 import { stableSorted } from '@/lib/sort';
 import type { Item } from '@/lib/types';
 
 /**
- * How a folder orders its top-level tasks: by **priority** (importance first) or by **due date**
+ * How a task list orders its top-level tasks: by **priority** (importance first) or by **due date**
  * (urgency first). Both fall back on the other signal, so the choice is which one leads — not
  * which one is used.
  */
@@ -37,29 +44,49 @@ export function taskSortOption(mode: TaskSortMode): TaskSortOption {
   return OPTIONS[mode];
 }
 
-const COMPARATORS: Record<TaskSortMode, (a: PriorityKey, b: PriorityKey) => number> = {
-  priority: compareKey,
-  due: compareKeyByDue,
+/** Each mode's rule: which of two keys wins a subtree, and how two tasks' winners compare. */
+const RANKINGS: Record<
+  TaskSortMode,
+  {
+    best: (a: PriorityKey, b: PriorityKey) => PriorityKey;
+    compare: (a: PriorityKey, b: PriorityKey) => number;
+  }
+> = {
+  priority: { best: bestKey, compare: compareKey },
+  due: { best: bestKeyByDue, compare: compareKeyByDue },
 };
 
 /**
- * Order the **top-level** nodes it's handed by `mode`, returning a new array. Each node is ranked
- * by its **own** key — no rollup from its subtree — with `created_at` (oldest first) as the final
- * stable tiebreak. Children are left **exactly as received**: a subtask group keeps the
- * `sort_order` order `buildTree` applied (creation order by default, the manual order once
- * dragged), so neither mode reorders a subtask list.
+ * The key a task ranks by: the best of its own and every **active** descendant's, at any depth.
+ * A completed subtask is skipped along with its subtree — its urgency is moot.
+ */
+function subtreeKey<T extends Item & { children: T[] }>(node: T, mode: TaskSortMode): PriorityKey {
+  let key = ownKey(node);
+  for (const child of node.children) {
+    if (child.status === 'active') key = RANKINGS[mode].best(key, subtreeKey(child, mode));
+  }
+  return key;
+}
+
+/**
+ * **The** task ranking: every view that orders tasks by priority or urgency calls this. Orders the
+ * top-level nodes it's handed by `mode`, returning a new array. Each node is ranked by the best key
+ * in its subtree (see {@link subtreeKey}), so a Low parent hiding a High subtask ranks as High;
+ * `created_at` (oldest first) is the final stable tiebreak. The rollup affects ordering only.
  *
- * Pure and framework-free, so the Folder view's selector and a test can share one ordering.
+ * Children are left **exactly as received**: a subtask group keeps the `sort_order` order
+ * `buildTree` applied (creation order by default, the manual order once dragged), so neither mode
+ * reorders a subtask list.
  */
 export function sortNodesBy<T extends Item & { children: T[] }>(
   nodes: readonly T[],
   mode: TaskSortMode,
 ): T[] {
-  const compare = COMPARATORS[mode];
+  const keyed = nodes.map((node) => ({ node, key: subtreeKey(node, mode) }));
   return stableSorted(
-    nodes,
+    keyed,
     (a, b) =>
-      compare(ownKey(a), ownKey(b)) ||
-      (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0),
-  );
+      RANKINGS[mode].compare(a.key, b.key) ||
+      Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
+  ).map(({ node }) => node);
 }
