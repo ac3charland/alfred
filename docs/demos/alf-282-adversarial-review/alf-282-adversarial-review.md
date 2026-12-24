@@ -22,7 +22,7 @@ buildImplementationUrl:
 buildBypassUrl:
   6. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 buildBugUrl:
-  8. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
+  9. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 buildRefinementUrl:
   (none)
 buildSpikeUrl:
@@ -93,8 +93,12 @@ grep -oE '^[0-9]+\. \*\*[^*]+\*\*' .claude/skills/implement-spec/SKILL.md .claud
 .claude/skills/bug/SKILL.md:3. **Fix the cause**
 .claude/skills/bug/SKILL.md:4. **Check the blast radius.**
 .claude/skills/bug/SKILL.md:5. **Demo the fix**
-.claude/skills/bug/SKILL.md:6. **Open the PR**
-.claude/skills/bug/SKILL.md:7. **Dispatch the adversarial reviewer.**
-.claude/skills/bug/SKILL.md:8. **Repair.**
-.claude/skills/bug/SKILL.md:9. **Record the round.**
+.claude/skills/bug/SKILL.md:6. **Run the postmortem**
+.claude/skills/bug/SKILL.md:7. **Open the PR**
+.claude/skills/bug/SKILL.md:8. **Dispatch the adversarial reviewer.**
+.claude/skills/bug/SKILL.md:9. **Repair.**
+.claude/skills/bug/SKILL.md:10. **Record the round.**
+.claude/skills/bug/SKILL.md:1. **Origin.**
+.claude/skills/bug/SKILL.md:2. **Why it got through**
+.claude/skills/bug/SKILL.md:3. **Prevention**
 ```

@@ -174,7 +174,7 @@ cd .claude/skills && grep -hE '^[0-9]\. \*\*(Demo|.*pen the PR)' implement-spec/
 4. **Demo it against the spec.** Follow the create-demo skill: its coverage table carries a row for
 5. **Archive the spec and open the PR** with its `alfred` block (see below).
 5. **Demo the fix**, before and after, where the repo calls for a demo (here, the `create-demo` skill).
-6. **Open the PR** with the `alfred` block below.
+7. **Open the PR** with the `alfred` block below, linking the postmortem.
 — that commit is the slice's durable record (below). When the epic is done, demo it against the epic
 spec where the repo calls for a demo (here, the `create-demo` skill), then push once.
 ```
