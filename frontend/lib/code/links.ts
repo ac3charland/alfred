@@ -242,7 +242,7 @@ function adversarialReviewStep(): string {
  * load-bearing details (explicit model, report-only, the wait) for the reason the review step does.
  */
 function postmortemStep(): string {
-  return `Once the fix is green, before you open the PR, run a POSTMORTEM: spawn a subagent with its model set to Opus (\`model: "opus"\`), report-only, to trace the bug back to the commit and pull request that introduced it, work out why our skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and propose concrete changes that would stop it happening again. Dispatch it in the background and wait for its completion notification. Then verify each proposal, apply the ones that hold up in this PR, raise any too big for it with me, and commit the write-up under \`docs/postmortems/\`. The bug skill at \`${BUG_SKILL_PATH}\` owns how to brief it and what the write-up holds.`;
+  return `Once the fix is green, before you open the PR, run a POSTMORTEM: spawn a subagent with its model set to Opus (\`model: "opus"\`), report-only, to trace the bug back to the commit and pull request that introduced it, work out why our skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and propose concrete changes that would stop it happening again. Dispatch it in the background and wait for its completion notification. Then verify each proposal, apply the ones that hold up in this PR, raise any too big for it with me, and commit the write-up under \`docs/postmortems/\`. Follow the bug skill at \`${BUG_SKILL_PATH}\` where present — it owns how to brief it and what the write-up holds.`;
 }
 
 /**

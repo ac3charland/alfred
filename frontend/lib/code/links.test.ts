@@ -775,7 +775,9 @@ describe('buildBugUrl', () => {
     it('commits the write-up under docs/postmortems/ and defers the details to the bug skill', () => {
       const line = postmortemLine(bugPrompt());
       expect(line).toContain('docs/postmortems/');
-      expect(line).toMatch(/bug skill/i);
+      expect(line).toContain('.claude/skills/bug/SKILL.md');
+      // The prompt serves any project repo, so it can't assume the skill is committed there.
+      expect(line).toMatch(/bug skill at .* where present/i);
     });
 
     it('is checked off in the pre-PR self-check', () => {
