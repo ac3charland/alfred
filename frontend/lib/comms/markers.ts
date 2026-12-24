@@ -1,4 +1,7 @@
-import type { CommMessage } from '@/lib/types';
+import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
+
+import { resolvePerson } from './people';
+import { isReclassifyPending } from './rerun';
 
 /**
  * The per-row markers the queue draws beside a message — all DERIVED, none stored. Each one
@@ -74,4 +77,84 @@ export function attachmentNotRead(message: CommMessage): boolean {
  */
 export function decodeFailed(message: CommMessage): boolean {
   return !message.body_extracted;
+}
+
+/**
+ * Every marker a row can carry, as data. The row's chips and a collapsed conversation's rolled-up
+ * chips are both rendered from these, so a chip can't look different on a conversation and on
+ * the message it came from.
+ */
+export type RowMarkerKind =
+  | 'rerun-pending'
+  | 'priority'
+  | 'unjudged'
+  | 'attachment'
+  | 'decode-failed'
+  | 'expiry'
+  | 'refused'
+  | 'filtered';
+
+/**
+ * The markers one row carries, in the order the row draws them.
+ *
+ * A pending re-run leads, because it qualifies every other chip: they describe a verdict that is
+ * about to be replaced. The expiry marker is dropped once a row has left the queue, and refused
+ * and filtered are shelf-only — a queued row can never be either.
+ */
+export function rowMarkerKinds(
+  message: CommMessage,
+  people: CommPersonWithHandles[],
+  now: Date,
+  shelved: boolean,
+): RowMarkerKind[] {
+  const kinds: RowMarkerKind[] = [];
+  if (isReclassifyPending(message)) kinds.push('rerun-pending');
+  if (resolvePerson(message.sender_handle, people)?.priority === 'high') kinds.push('priority');
+  if (isUnjudged(message)) kinds.push('unjudged');
+  if (attachmentNotRead(message)) kinds.push('attachment');
+  if (decodeFailed(message)) kinds.push('decode-failed');
+  if (expiresSoon(message, now).soon && message.cleared_at === null) kinds.push('expiry');
+  if (shelved && isRefused(message)) kinds.push('refused');
+  if (shelved && isFiltered(message)) kinds.push('filtered');
+  return kinds;
+}
+
+/** Row order, so a rollup reads in the same order as the chips on the rows inside it. */
+const MARKER_ORDER: readonly RowMarkerKind[] = [
+  'rerun-pending',
+  'priority',
+  'unjudged',
+  'attachment',
+  'decode-failed',
+  'expiry',
+  'refused',
+  'filtered',
+];
+
+/**
+ * The union of a shelf conversation's markers, each with how many of its messages carry it — so
+ * collapsing a refused or unreadable message into a conversation can't hide that it is there.
+ *
+ * Two are treated differently. The priority marker is counted once: it describes a sender, and
+ * "Priority person · 5" would read as five priority people. The expiry marker does not roll up at
+ * all: in any conversation old enough, its oldest message always carries one, so it would sit on
+ * most old conversations and say nothing; it stays on the message rows inside, where it says
+ * WHICH message is about to go.
+ */
+export function rollUpMarkers(
+  messages: CommMessage[],
+  people: CommPersonWithHandles[],
+  now: Date,
+): { kind: RowMarkerKind; count: number }[] {
+  const counts = new Map<RowMarkerKind, number>();
+  for (const message of messages) {
+    for (const kind of rowMarkerKinds(message, people, now, true)) {
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
+  }
+  return MARKER_ORDER.flatMap((kind) => {
+    const count = counts.get(kind);
+    if (count === undefined || kind === 'expiry') return [];
+    return [{ kind, count: kind === 'priority' ? 1 : count }];
+  });
 }

@@ -1,4 +1,6 @@
-import { makeCommMessage, resetCommFixtureClock } from './fixtures';
+import type { CommPersonWithHandles } from '@/lib/types';
+
+import { makeCommHandle, makeCommMessage, makeCommPerson, resetCommFixtureClock } from './fixtures';
 import {
   EXPIRY_WARNING_DAYS,
   RETENTION_DAYS,
@@ -8,6 +10,8 @@ import {
   isFiltered,
   isRefused,
   isUnjudged,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
 
 const ACCOUNT = '00000000-0000-4000-8000-00000000000a';
@@ -82,5 +86,96 @@ describe('the can-not-judge markers', () => {
   it('flags a body that never decoded', () => {
     expect(decodeFailed(makeCommMessage(ACCOUNT, { body_extracted: false }))).toBe(true);
     expect(decodeFailed(makeCommMessage(ACCOUNT))).toBe(false);
+  });
+});
+
+/** A high-priority roster person who owns `mom@example.com`. */
+function priorityPerson(): CommPersonWithHandles {
+  const person = makeCommPerson('Mom', { priority: 'high' });
+  return { ...person, comm_handles: [makeCommHandle(person.id, 'mom@example.com')] };
+}
+
+/** A message carrying every marker at once. */
+function everything(): ReturnType<typeof makeCommMessage> {
+  return makeCommMessage(ACCOUNT, {
+    sender_handle: 'mom@example.com',
+    reclassify_requested_at: NOW.toISOString(),
+    judged_by: 'unjudged',
+    has_attachments: true,
+    body: '',
+    body_extracted: false,
+    filtered_reason: 'newsletter',
+    received_at: new Date(NOW.getTime() - 58 * MS_PER_DAY).toISOString(),
+  });
+}
+
+describe('rowMarkerKinds', () => {
+  const PRIORITY = priorityPerson();
+
+  it('lists every marker a row carries, in the order the row draws them', () => {
+    expect(rowMarkerKinds(everything(), [PRIORITY], NOW, true)).toEqual([
+      'rerun-pending',
+      'priority',
+      'unjudged',
+      'attachment',
+      'decode-failed',
+      'expiry',
+      'filtered',
+    ]);
+    expect(
+      rowMarkerKinds(makeCommMessage(ACCOUNT, { judged_by: 'refusal' }), [], NOW, true),
+    ).toEqual(['refused']);
+  });
+
+  it('leaves the shelf-only markers off a queued row', () => {
+    expect(rowMarkerKinds(everything(), [PRIORITY], NOW, false)).not.toContain('filtered');
+    expect(
+      rowMarkerKinds(makeCommMessage(ACCOUNT, { judged_by: 'refusal' }), [], NOW, false),
+    ).toEqual([]);
+  });
+
+  it('drops the expiry marker once a row has left the queue', () => {
+    const cleared = makeCommMessage(ACCOUNT, {
+      cleared_at: NOW.toISOString(),
+      received_at: new Date(NOW.getTime() - 58 * MS_PER_DAY).toISOString(),
+    });
+    expect(rowMarkerKinds(cleared, [], NOW, true)).toEqual([]);
+  });
+});
+
+describe('rollUpMarkers', () => {
+  const PRIORITY = priorityPerson();
+
+  it('counts each marker across a conversation, in row order', () => {
+    const messages = [
+      makeCommMessage(ACCOUNT, { judged_by: 'refusal' }),
+      makeCommMessage(ACCOUNT, { has_attachments: true, body: '' }),
+      makeCommMessage(ACCOUNT, { has_attachments: true, body: '', judged_by: 'refusal' }),
+      makeCommMessage(ACCOUNT, { body_extracted: false }),
+    ];
+
+    expect(rollUpMarkers(messages, [], NOW)).toEqual([
+      { kind: 'attachment', count: 2 },
+      { kind: 'decode-failed', count: 1 },
+      { kind: 'refused', count: 2 },
+    ]);
+  });
+
+  it('never counts the priority marker: it describes a sender, not a message', () => {
+    const messages = [
+      makeCommMessage(ACCOUNT, { sender_handle: 'mom@example.com' }),
+      makeCommMessage(ACCOUNT, { sender_handle: 'mom@example.com' }),
+    ];
+
+    expect(rollUpMarkers(messages, [PRIORITY], NOW)).toEqual([{ kind: 'priority', count: 1 }]);
+  });
+
+  it('drops the expiry marker, which would sit on every old conversation', () => {
+    const old = makeCommMessage(ACCOUNT, {
+      received_at: new Date(NOW.getTime() - 58 * MS_PER_DAY).toISOString(),
+    });
+
+    expect(rowMarkerKinds(old, [], NOW, true)).toEqual(['expiry']);
+    expect(rollUpMarkers([old], [], NOW)).toEqual([]);
   });
 });
