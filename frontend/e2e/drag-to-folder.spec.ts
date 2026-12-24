@@ -71,9 +71,15 @@ test.describe('drag a task to a folder', () => {
     const workFolder = page.getByRole('link', { name: 'Work' });
     await dragOnto(page, page.getByText('Hinted task'), workFolder);
 
-    await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Hinted task')).toBeHidden();
+    const list = page.getByRole('list', { name: 'Tasks' });
+    await expect(list.getByText('Hinted task')).toBeHidden();
     await workFolder.click();
-    await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Hinted task')).toBeVisible();
+    await expect(list.getByText('Hinted task')).toBeVisible();
+
+    // The dispatch was saved, not just painted: a fresh load still finds it out of the Inbox.
+    await page.goto('/?view=inbox');
+    await expect(page.getByRole('link', { name: 'Work' })).toBeVisible();
+    await expect(list.getByText('Hinted task')).toBeHidden();
   });
 
   test('filing an unclassified capture by drag classifies it as a task (ALF-72)', async ({

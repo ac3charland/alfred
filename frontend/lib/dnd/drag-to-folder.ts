@@ -2,8 +2,9 @@
  * Pure logic for the drag-a-task-to-a-folder interaction (see the dnd-kit skill).
  *
  * dnd-kit reports a drop only as `active.id` / `over.id`; this module turns that pair
- * (plus the task's current folder) into the move it should trigger, or a no-op. Keeping
- * it pure makes it unit-testable, since jsdom can't measure layout to drive a real drag.
+ * (plus the task's location and Inbox residency) into the move it should trigger, or a
+ * no-op. Keeping it pure makes it unit-testable, since jsdom can't measure layout to drive a
+ * real drag.
  */
 import { residentFolderId } from '@/lib/tasks/residency';
 import type { Item } from '@/lib/types';
