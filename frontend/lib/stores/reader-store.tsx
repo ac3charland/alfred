@@ -235,7 +235,8 @@ export interface ReaderActions {
   /**
    * Save ticked Further reading links to Instapaper — into "To Reader" for the Reader, or to
    * Unread. Not optimistic, like the wiki send: the row takes the server's answer whole, with the
-   * links that landed marked. A partial send resolves (some links went) and toasts how many, with
+   * links that landed marked, and each link sent to the Reader joins the list as its own post,
+   * waiting for its article. A partial send resolves (some links went) and toasts how many, with
    * what stopped the rest; the caller keeps the unsent ones ticked. A send that saved nothing
    * toasts the route's sentence and rethrows. One send per post at a time.
    */
@@ -775,6 +776,13 @@ export function ReaderProvider({
         beginWrite(id);
         try {
           const result = await api.sendFurtherReading(id, { destination, urls: [...urls] });
+          // Rows this tab never held: a read already in the air left before they were written, and
+          // would drop them. Registering each as a write holds them back from exactly those reads.
+          for (const article of result.articles) {
+            beginWrite(article.id);
+            endWrite(article.id);
+          }
+          dispatch({ type: 'posts', action: { type: 'upsert', items: result.articles } });
           dispatch({ type: 'posts', action: { type: 'replace', id, item: result.post } });
           if (result.unsent.length > 0) {
             showToastRef.current(partialSendToast(destination, result));

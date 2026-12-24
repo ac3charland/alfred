@@ -1,3 +1,4 @@
+import { isAwaitingArticle } from '@/lib/reader/article-arrival';
 import { postWebUrl } from '@/lib/reader/open-link';
 import { isResearchPost } from '@/lib/reader/research';
 import { isInstapaperPost } from '@/lib/reader/source';
@@ -21,21 +22,28 @@ export const NOTHING_TO_SEND = 'No link and no stored text to send.';
 export const REPORT_NOT_ARRIVED = "The report hasn't arrived yet.";
 
 /**
+ * An article's Send, until its text is in: sending takes the bookmark out of To Reader, which is
+ * where the Worker fetches the article from.
+ */
+export const ARTICLE_NOT_ARRIVED = "The article hasn't arrived yet.";
+
+/**
  * Why Send can't run for this post on this deployment, or `undefined` when it can. An article
- * from To Reader is always sendable on a configured deployment: its send moves the owner's own
- * bookmark back to Unread, which needs neither a link nor a body in hand. A research post is
+ * from To Reader is sendable on a configured deployment once it has arrived: its send moves the
+ * owner's own bookmark back to Unread, which needs no link and no stored text. A research post is
  * sendable once its report has arrived — it has no link, so the body is what goes, and a swept
  * report reads as nothing to send like any other post whose text is gone.
  */
 export function sendUnavailable(
   post: Pick<
     ReaderPostListItem,
-    'canonical_url' | 'source' | 'research_state' | 'text_swept_at' | 'word_count'
+    'canonical_url' | 'source' | 'research_state' | 'summary_state' | 'text_swept_at' | 'word_count'
   >,
   instapaperConfigured: boolean,
 ): string | undefined {
   if (!instapaperConfigured) return NOT_CONFIGURED;
   if (isResearchPost(post) && post.research_state !== 'done') return REPORT_NOT_ARRIVED;
+  if (isAwaitingArticle(post)) return ARTICLE_NOT_ARRIVED;
   if (isInstapaperPost(post)) return undefined;
   const hasBody = post.text_swept_at === null && post.word_count > 0;
   return postWebUrl(post) === undefined && !hasBody ? NOTHING_TO_SEND : undefined;

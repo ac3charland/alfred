@@ -1608,6 +1608,140 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
   });
 });
 
+describe('runReaderTick — the To Reader leg, a post waiting for its article', () => {
+  /** The post the app wrote when the link was sent, as the "already a post?" read answers it. */
+  const WAITING = {
+    id: 'post-waiting',
+    source: 'instapaper',
+    summary_state: 'pending',
+    word_count: 0,
+    archived_at: WIRE_NULL,
+    instapaper_bookmark_id: 11,
+  };
+
+  it('fills that post instead of inserting a second, then archives the bookmark and summarises it', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'POST')).toEqual([]);
+    const [fill, done] = restCalls(calls, 'reader_posts', 'PATCH');
+    // Taken only while it is still waiting, so of two ticks one fills it. Its title and arrival
+    // are not rewritten: the owner has been looking at both.
+    expect(decodeURIComponent(fill?.url ?? '')).toMatch(
+      /id=eq\.post-waiting&summary_state=eq\.pending&word_count=eq\.0$/,
+    );
+    expect(payload(fill)).toEqual({
+      canonical_url: 'https://www.worksinprogress.co/issue/quiet-cities',
+      site: 'worksinprogress.co',
+      text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+      word_count: 10,
+      html_extracted: true,
+      html: ARTICLE_HTML,
+      summary_state: 'pending',
+      summarizing_since: NOW_ISO,
+    });
+    expect(done?.url).toContain('post-waiting');
+    expect(payload(done)).toMatchObject({ summary_state: 'done' });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarizedTitles(summarized)).toEqual(['Cities Are Getting Quieter']);
+    expect(summary.instapaper).toMatchObject({ taken: 1, archived: 1, restored: 0 });
+  });
+
+  it('summarises one the owner has archived, and leaves it archived', async () => {
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(summarized).toHaveBeenCalledTimes(1);
+    for (const patch of restCalls(calls, 'reader_posts', 'PATCH')) {
+      expect(payload(patch)).not.toHaveProperty('archived_at');
+    }
+    expect(summary.instapaper).toMatchObject({ taken: 1, restored: 0 });
+  });
+
+  it('writes nothing onto an archived one until its bookmark is out of To Reader', async () => {
+    // Filled with the bookmark still in the folder, it would read next tick as an article the
+    // owner had moved back there, and return to the list.
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        texts: { 11: ARTICLE_HTML },
+        fail: { 'bookmarks/archive': { status: 503, body: 'down' } },
+      },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({
+      taken: 0,
+      archived: 0,
+      restored: 0,
+      failures: ['bookmark 11: bookmarks/archive: unavailable (HTTP 503)'],
+    });
+  });
+
+  it('files it failed when Instapaper has no text for the page', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()] },
+    });
+    const summarized = mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
+      summary_state: 'failed',
+      last_error: 'no readable body',
+    });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarized).not.toHaveBeenCalled();
+  });
+
+  it('moves on when another tick filled it first', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      leased: 0,
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({ taken: 0, archived: 0 });
+  });
+
+  it('leaves it waiting, and the bookmark in To Reader, when get_text fails', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        failTexts: { 11: { status: 503, body: 'down' } },
+      },
+    });
+    mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
+  });
+});
+
 describe('runReaderTick — the To Reader leg, a failed archive', () => {
   it('keeps and summarises the post, stamps the error, and carries on with the next bookmark', async () => {
     const calls = harness({

@@ -2896,7 +2896,9 @@ function handleInstapaper(req, res, url, raw) {
     return;
   }
   const bookmarkId = unarchive ? Number(params['bookmark_id']) : 1000 + instapaperRequests.length;
-  sendJson(res, 200, [{ type: 'bookmark', bookmark_id: bookmarkId }]);
+  sendJson(res, 200, [
+    { type: 'bookmark', bookmark_id: bookmarkId, ...(add ? { url: params['url'] ?? '' } : {}) },
+  ]);
 }
 
 // ── server ───────────────────────────────────────────────────────────────────

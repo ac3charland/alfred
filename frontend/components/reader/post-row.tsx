@@ -8,6 +8,7 @@ import { Button } from '@/components/atoms/button';
 import { ClickableCard } from '@/components/atoms/clickable-card';
 import { formatPostDate, formatReadMinutes } from '@/components/reader/reader-format';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
+import { articleArrivalLine, isAwaitingArticle } from '@/lib/reader/article-arrival';
 import { readerHotkeyAction } from '@/lib/reader/hotkeys';
 import { postOpenLink } from '@/lib/reader/open-link';
 import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/overview';
@@ -53,7 +54,8 @@ import { RoundupOverview } from './roundup-overview';
  * overview. Its primary verb sends the post to the owner's Instapaper, which is where they read;
  * the original stays one quiet link away. An article that came in through Instapaper's To Reader
  * folder is the same row with its site as the eyebrow and "via Instapaper" closing the meta line —
- * every verb, Send included, is the one a newsletter row has.
+ * every verb, Send included, is the one a newsletter row has. One just sent from another post's
+ * Further reading is here before its text: a waiting line, no read time, and Send held.
  *
  * A research post is the same row in four more states. While its report is being written it is
  * the question with a waiting line, Send held (there is nothing to save yet) and a Session link —
@@ -309,6 +311,9 @@ export function PostRow({
   // goes: running, refused, or silent. It has no summary state worth reading until then.
   const awaitingReport = phase !== undefined && phase !== 'done';
   const noReport = researchRetryable(phase);
+  // An article sent to the Reader is on the list before its text is fetched.
+  const awaitingArticle = isAwaitingArticle(post);
+  const awaitingBody = awaitingReport || awaitingArticle;
   // A re-summarising row keeps its previous overview too: the panel is about the summary that is
   // being replaced, and pulling it out from under the owner mid-run would be the same blanking
   // the pending gist avoids.
@@ -492,18 +497,25 @@ export function PostRow({
                 <span className={eyebrowClass}>{postEyebrow(post, publications)}</span>
                 <span className={metaClass}>
                   {formatPostDate(post.received_at, now)}
-                  {/* No body until the report lands, so no read time to promise. */}
-                  {!awaitingReport && ` · ${formatReadMinutes(post.word_count)}`}
+                  {/* No body yet, so no read time to promise. */}
+                  {!awaitingBody && ` · ${formatReadMinutes(post.word_count)}`}
                   {isInstapaperPost(post) && ` · ${VIA_INSTAPAPER}`}
                 </span>
-                <PostMarkers state={state} phase={phase} sent={post.instapaper_sent_at !== null} />
+                <PostMarkers
+                  state={state}
+                  phase={phase}
+                  fetching={awaitingArticle}
+                  sent={post.instapaper_sent_at !== null}
+                />
               </div>
               <p className={titleClass}>{post.title}</p>
               {alertsRow ? (
                 <AlertsLine read={read} superseded={state === 'pending'} />
               ) : (
-                <p className={awaitingReport ? placeholderGistClass : gistLineClass(post, state)}>
-                  {researchLine(post, phase) ?? gistOrPlaceholder(post, state, now)}
+                <p className={awaitingBody ? placeholderGistClass : gistLineClass(post, state)}>
+                  {awaitingArticle
+                    ? articleArrivalLine(post, now)
+                    : (researchLine(post, phase) ?? gistOrPlaceholder(post, state, now))}
                 </p>
               )}
             </ClickableCard>

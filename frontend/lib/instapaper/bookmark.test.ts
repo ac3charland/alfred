@@ -197,6 +197,17 @@ describe('addBookmark', () => {
     });
   });
 
+  it('carries the address Instapaper resolved the link to, when it gave one', async () => {
+    respond(
+      json([{ type: 'bookmark', bookmark_id: 1_234_567, url: 'https://example.com/resolved' }]),
+    );
+    await expect(addBookmark(CONFIG, PARAMS)).resolves.toEqual({
+      kind: 'saved',
+      bookmarkId: 1_234_567,
+      url: 'https://example.com/resolved',
+    });
+  });
+
   it.each([
     [1221, 'opted-out'],
     [1220, 'needs-content'],

@@ -306,11 +306,16 @@ export type FurtherReadingDestination = 'reader' | 'instapaper';
  * Instapaper confirmed and those that did not go, and — when some did not — what stopped them, in
  * words that finish the owner's toast ("Sent 1 of 2 to Reader — Instapaper didn't answer for the
  * other"). A ticked link a re-summarise has since dropped is in neither list.
+ *
+ * `articles` are the reading-list posts of the links sent to the Reader, there before their text
+ * is. One whose post could not be written is simply missing: the link is saved, so the Worker's
+ * tick brings it in. Empty for a send to Instapaper.
  */
 export interface FurtherReadingSendResult {
   post: ReaderPostListItem;
   sent: string[];
   unsent: string[];
+  articles: ReaderPostListItem[];
   failure?: string;
 }
 

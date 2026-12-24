@@ -133,7 +133,7 @@ import { type RetryRow, fetchFresh, fetchRetries } from './worklist';
  * | Per tick, To Reader leg | Instapaper `folders/list` · `bookmarks/list` · the "already a post?" read | 3 |
  * | Per tick, feed leg | the feed GET · the "already a post?" read · the feed stamp PATCH | 3 |
  * | Per fresh post | Gmail `messages.get` · insert post · stamp comms row · Anthropic ×2 (one SDK retry) · terminal patch | 6 |
- * | Per new bookmark | Instapaper `get_text` · insert post · Instapaper `archive` · Anthropic ×2 · terminal patch | 6 |
+ * | Per new bookmark | Instapaper `get_text` · insert post (or fill the waiting one) · Instapaper `archive` · Anthropic ×2 · terminal patch | 6 |
  * | Per new feed entry | (the entry page GET, for an excerpt only) · insert post · Anthropic ×2 · terminal patch | ≤ 5 |
  * | Per bookmark already a post | (restore PATCH) · Instapaper `archive` | ≤ 2 |
  * | Per retried pending post | lease CAS · Anthropic ×2 · terminal patch | 4 |
@@ -179,7 +179,7 @@ const MISSING_GMAIL_BINDINGS = [
 export interface ReaderInstapaperTally {
   /** Bookmarks in To Reader, however many of them this tick took. */
   listed: number;
-  /** Articles stored as new posts — including one filed `failed` because Instapaper had no text. */
+  /** Articles stored, as new posts or onto ones waiting for them — including one filed `failed` because Instapaper had no text. */
   taken: number;
   /** Bookmarks archived in Instapaper, for new posts and for ones that were already posts. */
   archived: number;
@@ -557,8 +557,9 @@ function noteArchive(
 
 /**
  * Carry out one bookmark's plan (`planBookmark`), and say whether there is now a post for the
- * model. Only a freshly taken article with text is; a bookmark that is already a post is only
- * archived — restored first, when the owner had archived its post in the Reader.
+ * model. Only a freshly taken article with text is — into a new post, or the one already waiting
+ * for it; a bookmark whose post has its article is only archived — restored first, when the owner
+ * had archived its post in the Reader.
  */
 async function prepareBookmark(
   env: ReaderEnv,
@@ -595,10 +596,16 @@ async function prepareBookmark(
     }
   }
 
-  const taken = await intakeBookmark(env, leg.api, item.bookmark, context.now);
+  const taken = await intakeBookmark(
+    env,
+    leg.api,
+    item.bookmark,
+    context.now,
+    plan.kind === 'fill' ? plan.post : undefined,
+  );
   switch (taken.kind) {
     case 'unread': {
-      // Nothing was written, so the bookmark is still in To Reader and still no post's. Unless
+      // Nothing was written, so the bookmark is still in To Reader for the next tick. Unless
       // Instapaper's answer is one every later call would get too (a rejected credential, a lapsed
       // Premium, a rate limit — `legFailure` stops the leg for those), the tick moves on: the
       // bookmarks are taken oldest first, so an article Instapaper can never read would otherwise

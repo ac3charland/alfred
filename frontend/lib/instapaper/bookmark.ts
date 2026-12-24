@@ -105,10 +105,11 @@ export type InstapaperRefusal =
 /**
  * What one send came to. `code` is Instapaper's `error_code` when it gave one — the only part of
  * its answer that is logged. Its `message` is documented as not intended for users and is read by
- * nothing here.
+ * nothing here. `url` is the address Instapaper holds for the bookmark — past the redirect a
+ * newsletter's wrapped link is — when its answer carried one.
  */
 export type AddBookmarkOutcome =
-  | { kind: 'saved'; bookmarkId: number }
+  | { kind: 'saved'; bookmarkId: number; url?: string }
   | { kind: 'refused'; refusal: InstapaperRefusal; code: number | undefined }
   | { kind: 'unavailable'; code: number | undefined };
 
@@ -160,9 +161,11 @@ function readAnswer(status: number, raw: string): AddBookmarkOutcome {
 
   const bookmark = answerItems(raw).find((item) => item['type'] === 'bookmark');
   const bookmarkId = bookmark?.['bookmark_id'];
-  return typeof bookmarkId === 'number'
-    ? { kind: 'saved', bookmarkId }
-    : { kind: 'unavailable', code: undefined };
+  if (typeof bookmarkId !== 'number') return { kind: 'unavailable', code: undefined };
+  const url = bookmark?.['url'];
+  return typeof url === 'string' && url !== ''
+    ? { kind: 'saved', bookmarkId, url }
+    : { kind: 'saved', bookmarkId };
 }
 
 /**

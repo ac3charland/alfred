@@ -9,6 +9,12 @@ describe('PostMarkers', () => {
     expect(screen.getByText('summarising…')).toBeInTheDocument();
   });
 
+  it('says an article with no text yet is being fetched, not summarised', () => {
+    render(<PostMarkers state="pending" fetching sent={false} />);
+    expect(screen.getByText('fetching…')).toBeInTheDocument();
+    expect(screen.queryByText('summarising…')).not.toBeInTheDocument();
+  });
+
   it('shows the failed badge', () => {
     render(<PostMarkers state="failed" sent={false} />);
     expect(screen.getByText('summary failed')).toBeInTheDocument();

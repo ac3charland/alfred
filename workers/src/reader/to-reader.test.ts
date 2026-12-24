@@ -145,22 +145,36 @@ describe('takeOldest', () => {
 describe('planBookmark', () => {
   it('leaves a bookmark in To Reader on a capped day, whatever else is true', () => {
     expect(planBookmark(undefined, true)).toEqual({ kind: 'leave' });
-    expect(planBookmark({ id: 'p', archived: true, bookmarkId: 1 }, true)).toEqual({
+    expect(
+      planBookmark({ id: 'p', archived: true, awaitingText: false, bookmarkId: 1 }, true),
+    ).toEqual({
       kind: 'leave',
     });
   });
 
   it('restores an archived post that already holds the bookmark, then archives the bookmark', () => {
-    expect(planBookmark({ id: 'post-1', archived: true, bookmarkId: 1 }, false)).toEqual({
+    expect(
+      planBookmark({ id: 'post-1', archived: true, awaitingText: false, bookmarkId: 1 }, false),
+    ).toEqual({
       kind: 'restore',
       postId: 'post-1',
     });
   });
 
   it('only archives the bookmark when its post is already on the list', () => {
-    expect(planBookmark({ id: 'post-1', archived: false, bookmarkId: 1 }, false)).toEqual({
+    expect(
+      planBookmark({ id: 'post-1', archived: false, awaitingText: false, bookmarkId: 1 }, false),
+    ).toEqual({
       kind: 'archive',
     });
+  });
+
+  it('fills the post waiting for this bookmark, leaving it archived if the owner archived it', () => {
+    for (const archived of [false, true]) {
+      expect(
+        planBookmark({ id: 'post-1', archived, awaitingText: true, bookmarkId: 1 }, false),
+      ).toEqual({ kind: 'fill', post: { id: 'post-1', archived } });
+    }
   });
 
   it('takes a bookmark no post holds into the Reader', () => {

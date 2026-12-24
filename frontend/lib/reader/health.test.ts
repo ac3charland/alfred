@@ -564,6 +564,17 @@ describe('readerBanner', () => {
     ).toEqual({ kind: 'ceiling', cap: 30, waiting: 2 });
   });
 
+  it('counts an article still in To Reader: a capped tick leaves it there for tomorrow', () => {
+    const health = makeReaderHealth('ceiling', { daily_cap: 30, calls_today: 30 }, NOW);
+    const sent = waiting(90, { source: 'instapaper', word_count: 0 });
+
+    expect(readerBanner({ health, account: undefined }, [waiting(90), sent], NOW)).toEqual({
+      kind: 'ceiling',
+      cap: 30,
+      waiting: 2,
+    });
+  });
+
   it('skips the mailbox check entirely when no account was ever provisioned', () => {
     const health = makeReaderHealth('ceiling', { daily_cap: 30, calls_today: 30 }, NOW);
 
