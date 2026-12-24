@@ -29,7 +29,7 @@ work these steps in order:
    as executable back-pressure once the document is gone. (CLAUDE.md owns the TDD workflow.)
 4. **Demo it against the spec.** Follow the create-demo skill: its coverage table carries a row for
    every acceptance criterion, *Review focus* included.
-5. **Archive the spec and open the PR** with its `alfred` block (see below).
+5. **Archive the spec and open the PR as a draft** with its `alfred` block (see below).
 6. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
    tool's `model: "opus"`, whatever model you are — briefed per the adversarial-review skill's
    checklist — it owns what the brief holds, the demo doc among them — but not your reasoning.
@@ -39,7 +39,8 @@ work these steps in order:
    raise real out-of-scope ones with the human, and decline the rest only with evidence. Push
    through the normal gates.
 8. **Record the round.** Add an *Adversarial review* section to the PR description — every
-   finding with its disposition — leaving the `alfred` block intact.
+   finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
+   review.
 
 One review round unless the ticket context says otherwise. Past that, don't proactively schedule
 a check-in on the PR (CLAUDE.md's "No scheduled check-ins" rule): respond to CI failures or

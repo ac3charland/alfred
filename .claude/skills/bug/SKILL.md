@@ -43,7 +43,7 @@ wearing a diff.
 5. **Demo the fix**, before and after, where the repo calls for a demo (here, the `create-demo` skill).
 6. **Run the postmortem** ([below](#the-postmortem)) once the fix is committed and green, and
    commit its prevention changes and write-up.
-7. **Open the PR** with the `alfred` block below, linking the postmortem.
+7. **Open the PR as a draft** with the `alfred` block below, linking the postmortem.
 8. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
    tool's `model: "opus"`, whatever model you are — briefed per the adversarial-review skill's
    checklist — it owns what the brief holds, the demo doc among them — but not your diagnosis: it
@@ -54,7 +54,8 @@ wearing a diff.
    defect gets its own red test first — raise adjacent bugs with the human (they're new stories),
    and decline the rest only with evidence. Push through the normal gates.
 10. **Record the round.** Add an *Adversarial review* section to the PR description — every
-    finding with its disposition — leaving the `alfred` block intact.
+    finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
+    review.
 
 One review round unless the ticket context says otherwise.
 
@@ -93,10 +94,11 @@ raised).
 
 ## The PR
 
-A bug's PR is an **implementation** PR — the ticket goes `in_development → ready_for_review` when
-it opens and `→ done` when it merges, exactly as an ordinary story's does. So the block carries
-`phase: implementation`, and **no `spec-path`**: the postmortem isn't a spec, and naming one
-would point at a file that doesn't exist.
+A bug's PR is an **implementation** PR, opened **as a draft** — the ticket goes `in_development →
+in_agent_review` when it opens, `→ ready_for_review` when you mark it ready and `→ done` when it
+merges, exactly as an ordinary story's does. So the block carries `phase: implementation`, and
+**no `spec-path`**: the postmortem isn't a spec, and naming one would point at a file that doesn't
+exist.
 
 ````markdown
 ```alfred
