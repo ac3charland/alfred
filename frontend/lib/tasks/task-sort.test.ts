@@ -91,11 +91,24 @@ describe('sortNodesBy, in priority mode', () => {
     expect(sorted[0]?.children.map((child) => child.id)).toStrictEqual(['c-low', 'c-high']);
   });
 
-  it('ranks by each node OWN priority (no subtree rollup) — a Low parent stays below Medium', () => {
+  it('ranks a parent by its best ACTIVE descendant — a Low parent hiding a High child beats Medium', () => {
     const tree = [
       node('medium', { priority: 'medium' }),
       node('low-parent', { priority: 'low' }, [
-        node('child', { priority: 'high', parent_id: 'low-parent' }),
+        node('child', { priority: 'low', parent_id: 'low-parent' }, [
+          node('grandchild', { priority: 'high', parent_id: 'child' }),
+        ]),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['low-parent', 'medium']);
+  });
+
+  it('does NOT let a completed subtask lift its parent', () => {
+    const tree = [
+      node('medium', { priority: 'medium' }),
+      node('low-parent', { priority: 'low' }, [
+        node('done', { priority: 'high', status: 'completed', parent_id: 'low-parent' }),
       ]),
     ];
 
@@ -104,6 +117,33 @@ describe('sortNodesBy, in priority mode', () => {
 });
 
 describe('sortNodesBy, in due-date mode', () => {
+  it('ranks a parent by its most urgent ACTIVE descendant — an undated parent with a due child leads', () => {
+    const tree = [
+      node('dated', { due_date: '2026-03-01' }),
+      node('undated-parent', {}, [
+        node('due-child', { due_date: '2026-02-01', parent_id: 'undated-parent' }),
+        node('done-child', {
+          due_date: '2026-01-01',
+          status: 'completed',
+          parent_id: 'undated-parent',
+        }),
+      ]),
+      node('other-parent', {}, [
+        node('done-only', {
+          due_date: '2026-01-01',
+          status: 'completed',
+          parent_id: 'other-parent',
+        }),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual([
+      'undated-parent',
+      'dated',
+      'other-parent',
+    ]);
+  });
+
   it('ranks by date first, so a Low task due today beats a High one due next month', () => {
     const tree = [
       node('high-later', { priority: 'high', due_date: '2026-03-01' }),

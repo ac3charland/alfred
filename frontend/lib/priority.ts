@@ -128,37 +128,71 @@ export function bestKeyByDue(a: PriorityKey, b: PriorityKey): PriorityKey {
 }
 
 /**
- * Rank the top-level (parentless) tasks of a flat item list for the By-Priority view (ALF-37):
- * High → Medium → Low → unprioritised, earlier due date first within a level, `created_at` as
- * the final stable tiebreak. Completed tasks are dropped unless `showCompleted`.
- *
- * Each task is ranked by its **effective key** — the best (most important, then most urgent) of
- * the task itself and its *active* descendants (recursively). So a Low-priority parent hiding a
- * High-priority, overdue active subtask floats up; a completed subtask's urgency is moot. Pure
- * and framework-free so the `useTasksByPriority` hook and the demo can share one ranking.
+ * Which signal leads a ranking: the **priority** level (importance first, due date breaking a tie)
+ * or the **due** date (urgency first, the level breaking a tie). Every task ranking in the app —
+ * By-Priority, Today, and a folder's sort — is one of these two.
  */
-export function rankByPriority(items: readonly Item[], showCompleted: boolean): Item[] {
-  // Index children so a task's key can roll up over its subtree.
-  const childrenOf = new Map<string, Item[]>();
-  for (const i of items) {
-    if (i.parent_id === null) continue;
-    const list = childrenOf.get(i.parent_id) ?? [];
-    list.push(i);
-    childrenOf.set(i.parent_id, list);
+export type RankLead = 'priority' | 'due';
+
+const RULES: Record<
+  RankLead,
+  {
+    compare: (a: PriorityKey, b: PriorityKey) => number;
+    best: (a: PriorityKey, b: PriorityKey) => PriorityKey;
   }
-  const effectiveKey = (node: Item): PriorityKey => {
-    let key = ownKey(node);
-    for (const child of childrenOf.get(node.id) ?? []) {
-      if (child.status === 'active') key = bestKey(key, effectiveKey(child));
-    }
-    return key;
-  };
-  const top = items.filter((i) => i.parent_id === null);
-  const visible = showCompleted ? top : top.filter((i) => i.status === 'active');
+> = {
+  priority: { compare: compareKey, best: bestKey },
+  due: { compare: compareKeyByDue, best: bestKeyByDue },
+};
+
+/** The minimal tree shape a ranking walks: an item plus its (built) children. */
+export type RankNode = Item & { children: readonly RankNode[] };
+
+/**
+ * A task's **effective key** — the single rollup every ranking uses (ALF-314): the best of the
+ * task's own key and every *active* descendant's, recursively, by `lead`. So a Low parent hiding a
+ * High (or overdue) active subtask ranks as that subtask does; a completed subtask — and the
+ * subtree beneath it — is moot. The row's badge still shows the task's OWN values; the rollup
+ * affects ordering only.
+ */
+export function effectiveKey(node: RankNode, lead: RankLead = 'priority'): PriorityKey {
+  const { best } = RULES[lead];
+  let key = ownKey(node);
+  for (const child of node.children) {
+    if (child.status === 'active') key = best(key, effectiveKey(child, lead));
+  }
+  return key;
+}
+
+/**
+ * Order top-level nodes by their {@link effectiveKey} under `lead`, `created_at` (oldest first) as
+ * the final stable tiebreak, returning a new array. Children are left exactly as received. The one
+ * ranking behind By-Priority, Today, and the folder sort, so the screens can never disagree.
+ */
+export function rankNodes<T extends RankNode>(nodes: readonly T[], lead: RankLead): T[] {
+  const { compare } = RULES[lead];
+  // Key each node once up front — the rollup walks a whole subtree, so recomputing it per
+  // comparison would re-walk it O(n) times.
+  const keyed = nodes.map((node) => ({ node, key: effectiveKey(node, lead) }));
   return stableSorted(
-    visible,
+    keyed,
     (a, b) =>
-      compareKey(effectiveKey(a), effectiveKey(b)) ||
-      Date.parse(a.created_at) - Date.parse(b.created_at),
+      compare(a.key, b.key) || Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
+  ).map(({ node }) => node);
+}
+
+/**
+ * Rank the top-level roots of a built forest for the By-Priority view (ALF-37): High → Medium →
+ * Low → unprioritised by {@link effectiveKey}, earlier due date first within a level, `created_at`
+ * as the final stable tiebreak. Only parentless roots are ranked (a row whose parent is missing
+ * from the list is not a top-level task), and completed ones are dropped unless `showCompleted`.
+ */
+export function rankByPriority<T extends RankNode>(
+  roots: readonly T[],
+  showCompleted: boolean,
+): T[] {
+  const visible = roots.filter(
+    (node) => node.parent_id === null && (showCompleted || node.status === 'active'),
   );
+  return rankNodes(visible, 'priority');
 }

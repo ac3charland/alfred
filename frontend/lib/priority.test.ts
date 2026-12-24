@@ -9,6 +9,7 @@ import {
   rankByPriority,
 } from '@/lib/priority';
 import { stableSorted } from '@/lib/sort';
+import { buildTree } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
 /** A minimal item carrying only the fields the priority key reads. */
@@ -148,9 +149,14 @@ function task(id: string, overrides: Partial<Item> = {}): Item {
   };
 }
 
+/** Rank a flat list the way the store does: build the forest, then rank its roots. */
+function rank(items: Item[], showCompleted: boolean): string[] {
+  return rankByPriority(buildTree(items), showCompleted).map((t) => t.id);
+}
+
 describe('rankByPriority', () => {
   it('lists top-level tasks only, ordered High → Medium → Low → unprioritised', () => {
-    const ranked = rankByPriority(
+    const ranked = rank(
       [
         task('none'),
         task('low', { priority: 'low' }),
@@ -160,11 +166,11 @@ describe('rankByPriority', () => {
       ],
       false,
     );
-    expect(ranked.map((t) => t.id)).toStrictEqual(['high', 'medium', 'low', 'none']);
+    expect(ranked).toStrictEqual(['high', 'medium', 'low', 'none']);
   });
 
   it('rolls a High/overdue ACTIVE subtask up so its Low parent outranks a Medium task', () => {
-    const ranked = rankByPriority(
+    const ranked = rank(
       [
         task('medium', { priority: 'medium' }),
         task('lowParent', { priority: 'low' }),
@@ -172,11 +178,11 @@ describe('rankByPriority', () => {
       ],
       false,
     );
-    expect(ranked.map((t) => t.id)).toStrictEqual(['lowParent', 'medium']);
+    expect(ranked).toStrictEqual(['lowParent', 'medium']);
   });
 
   it('does NOT let a completed subtask lift its parent', () => {
-    const ranked = rankByPriority(
+    const ranked = rank(
       [
         task('medium', { priority: 'medium' }),
         task('lowParent', { priority: 'low' }),
@@ -184,7 +190,13 @@ describe('rankByPriority', () => {
       ],
       false,
     );
-    expect(ranked.map((t) => t.id)).toStrictEqual(['medium', 'lowParent']);
+    expect(ranked).toStrictEqual(['medium', 'lowParent']);
+  });
+
+  it('ranks only parentless roots, never an orphan whose parent is missing from the list', () => {
+    expect(rank([task('root'), task('orphan', { parent_id: 'gone' })], false)).toStrictEqual([
+      'root',
+    ]);
   });
 
   it('hides completed top-level tasks unless showCompleted is set', () => {
@@ -192,7 +204,7 @@ describe('rankByPriority', () => {
       task('active', { priority: 'high' }),
       task('done', { priority: 'high', status: 'completed' }),
     ];
-    expect(rankByPriority(items, false).map((t) => t.id)).toStrictEqual(['active']);
-    expect(rankByPriority(items, true).map((t) => t.id)).toStrictEqual(['active', 'done']);
+    expect(rank(items, false)).toStrictEqual(['active']);
+    expect(rank(items, true)).toStrictEqual(['active', 'done']);
   });
 });
