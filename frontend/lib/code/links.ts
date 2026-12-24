@@ -231,6 +231,21 @@ function adversarialReviewStep(): string {
 }
 
 /**
+ * The bug lane's POSTMORTEM step: once the fix is green and before the PR opens, an Opus subagent
+ * traces the defect to the commit and PR that introduced it and asks why the skills, steering
+ * (CLAUDE.md) and back-pressure let it through — so each bug fixed also closes the gap it slipped
+ * through, rather than waiting to be rediscovered. Before the PR, not after, so the prevention
+ * changes land in the bug PR and the adversarial reviewer judges them with the fix. Report-only:
+ * the lead, who holds the bug's context and owns the skill-editing house style, verifies and
+ * applies each proposal, and raises one too big for a bug PR (a new linter, say) instead of
+ * widening the diff. The bug skill owns the brief and the write-up's shape; the prompt carries the
+ * load-bearing details (explicit model, report-only, the wait) for the reason the review step does.
+ */
+function postmortemStep(): string {
+  return `Once the fix is green, before you open the PR, run a POSTMORTEM: spawn a subagent with its model set to Opus (\`model: "opus"\`), report-only, to trace the bug back to the commit and pull request that introduced it, work out why our skills, steering (CLAUDE.md) and back-pressure (tests, lints, checks) let it through, and propose concrete changes that would stop it happening again. Dispatch it in the background and wait for its completion notification. Then verify each proposal, apply the ones that hold up in this PR, raise any too big for it with me, and commit the write-up under \`docs/postmortems/\`. The bug skill at \`${BUG_SKILL_PATH}\` owns how to brief it and what the write-up holds.`;
+}
+
+/**
  * Assemble the final claude.ai/code URL with the repo + the URL-encoded prompt, plus the project's
  * cloud environment (name or id, ALF-279) when it names one — omitted otherwise, so claude.ai/code
  * keeps its own pick rather than receiving an empty value.
@@ -353,7 +368,7 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
  * the whole ticket in one session, with no refinement phase in between.
  *
  * Structurally it is the BYPASS prompt, not the spike one: a bug produces CODE, so it writes no
- * document, names no `spec-path`, has nothing to archive and nothing to render — hence no
+ * spec, names no `spec-path`, has nothing to archive and nothing to render — hence no
  * html-preview step — and its block carries `phase: implementation`, which is what makes this
  * cost the Worker nothing. A bug PR's transitions ARE an implementation PR's (open → review,
  * merge → done, closed-unmerged → back to `ready_for_dev`, where the fix launch is offered
@@ -365,7 +380,8 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
  * happily patch the first suspicious line it reads, leaving a green suite that never went red and
  * a symptom fixed in place of a cause. The clarification gate is therefore keyed to reproduction
  * ("if you cannot reproduce it, ask") rather than to scope, since an unreproducible bug is the
- * case where guessing is most tempting and least useful.
+ * case where guessing is most tempting and least useful. Last before the PR comes the POSTMORTEM
+ * (see `postmortemStep`), whose write-up is a postmortem under `docs/postmortems/`, not a spec.
  */
 export function buildBugUrl(project: Project, story: CodeStory): string {
   const ref = refOf(story);
@@ -380,12 +396,13 @@ export function buildBugUrl(project: Project, story: CodeStory): string {
     `3. Follow the bug skill at \`${BUG_SKILL_PATH}\` (it auto-loads in a bug-fix session) — it owns this repo's conventions for reproducing, pinning and fixing a defect. If the skill is absent, follow the repo's own testing conventions.`,
     `4. Pin the bug with a FAILING test first: one that fails for the reason the bug exists, and passes once it's fixed. A test written after the fix proves only that the code does what it now does.`,
     `5. Fix the ROOT CAUSE, not the symptom, and keep the fix minimal — this defect and whatever else is broken for the same reason, nothing more. If you find adjacent bugs, tell me rather than folding them in.`,
-    `6. When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
+    `6. ${postmortemStep()}`,
+    `7. When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
     '',
     frontmatterBlock(ref, 'implementation'),
     '',
-    `7. Before opening the PR, confirm the test you wrote now passes, the rest of the suite is green, and the block above is reproduced exactly.`,
-    `8. ${adversarialReviewStep()}`,
+    `8. Before opening the PR, confirm the test you wrote now passes, the rest of the suite is green, the postmortem is committed, and the block above is reproduced exactly.`,
+    `9. ${adversarialReviewStep()}`,
     noScheduledCheckInsStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
