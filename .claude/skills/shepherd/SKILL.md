@@ -18,7 +18,21 @@ description: >
 Once your PR is open, **events wake you; you don't go looking.** Repeated polling spends tokens
 finding nothing new. If the human hasn't responded, there is nothing to do, and they'll nudge you.
 
+**This replaces the harness's own schedule.** The message you get on subscribing may tell you to keep
+a safety-net check-in and re-arm it every few hours. Don't: the human has settled on the limit below.
+The rest of that message (what to do about red CI, reviews and approvals) still applies.
+
 A stricter instruction from the human ("no check-ins", "don't watch it") wins over anything here.
+
+## Contents
+
+- [When the PR opens](#when-the-pr-opens)
+- [When something wakes you](#when-something-wakes-you)
+- [Fixing a conflict](#fixing-a-conflict)
+- **scripts/**
+  - [wait-for-conflict.mjs](./scripts/wait-for-conflict.mjs): waits in the background for a merge
+    that conflicts with your branch
+  - [wait-for-conflict.test.mjs](./scripts/wait-for-conflict.test.mjs)
 
 ## When the PR opens
 

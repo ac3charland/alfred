@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -32,9 +32,16 @@ function mergeToMain(file, text, message) {
   git(other, 'push', '-q', 'origin', 'main');
 }
 
-/** Start the watcher; `done` resolves with its exit code and output. */
+/**
+ * Start the watcher; `done` resolves with its exit code and output. One that should have exited and
+ * didn't is killed (exit code null), so a regression fails the gate instead of hanging it.
+ */
 function watch(...args) {
-  const child = spawn(process.execPath, [SCRIPT, '--interval', '0.05', ...args], { cwd: work, env });
+  const child = spawn(process.execPath, [SCRIPT, '--interval', '0.05', ...args], {
+    cwd: work,
+    env,
+    timeout: 10_000,
+  });
   children.push(child);
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
@@ -120,4 +127,41 @@ test('fails loudly when the merge cannot be computed', async () => {
   const { code, output } = await watch().done;
   assert.equal(code, 1);
   assert.match(output, /WATCH FAILED/);
+});
+
+test('rides out a brief network failure', async () => {
+  const origin = path.join(root, 'origin.git');
+  mergeToMain('unrelated.txt', 'fine\n', 'feat: unrelated work');
+  renameSync(origin, `${origin}.away`);
+  const watcher = watch('--interval', '0.4');
+  assert.equal(await stillRunningAfter(watcher, 700), true);
+
+  renameSync(`${origin}.away`, origin);
+  mergeToMain('shared.txt', 'theirs\n', 'feat: their edit');
+  const { code, output } = await watcher.done;
+  assert.equal(code, 0);
+  assert.match(output, /CONFLICT/);
+});
+
+test('names a non-ASCII file and the commit that touched it', async () => {
+  commit(work, 'é.txt', 'ours\n', 'feat: our accent');
+  mergeToMain('é.txt', 'theirs\n', 'feat: their accent');
+  const { output } = await watch().done;
+  assert.match(output, /é\.txt/);
+  assert.match(output, /feat: their accent/);
+});
+
+test('refuses to start on a detached HEAD', async () => {
+  git(work, 'checkout', '-q', '--detach');
+  const { code, output } = await watch().done;
+  assert.equal(code, 1);
+  assert.match(output, /WATCH FAILED: not on a branch/);
+});
+
+test('rejects an interval that would fetch without pause', async () => {
+  for (const bad of ['abc', '0']) {
+    const { code, output } = await watch('--interval', bad).done;
+    assert.equal(code, 1);
+    assert.match(output, /WATCH FAILED: --interval/);
+  }
 });

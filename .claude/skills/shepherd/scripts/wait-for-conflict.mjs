@@ -8,7 +8,8 @@
  * report one. Run this as a background command: it costs nothing while it waits, and its exit is
  * the notification. The conflict test is `git merge-tree`, which never touches the checkout.
  *
- * Exits 0 on CONFLICT or LANDED, 1 on WATCH FAILED.
+ * Exits 0 on CONFLICT or LANDED, 1 on WATCH FAILED. A squash or rebase merge gives the commits new
+ * SHAs, so LANDED can't see one: check the PR is still open before acting on a CONFLICT.
  */
 import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,10 +24,14 @@ const { values, positionals } = parseArgs({
 });
 const base = positionals[0] ?? 'main';
 const upstream = `refs/remotes/origin/${base}`;
-const branch = git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+const interval = Number(values.interval);
+if (!(interval > 0)) finish(1, 'WATCH FAILED: --interval must be a positive number of seconds.');
+const branch = git('branch', '--show-current').stdout.trim();
+// A detached HEAD (mid-rebase, say) would follow whatever gets checked out next.
+if (branch === '') finish(1, 'WATCH FAILED: not on a branch.');
 
 function git(...args) {
-  return spawnSync('git', args, { encoding: 'utf8' });
+  return spawnSync('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf8' });
 }
 
 function finish(code, message) {
@@ -50,7 +55,7 @@ for (;;) {
   } else if (++fetchFailures >= MAX_FETCH_FAILURES) {
     finish(1, `WATCH FAILED: could not fetch ${base}: ${fetched.stderr.trim()}`);
   }
-  await sleep(Number(values.interval) * 1000);
+  await sleep(interval * 1000);
 }
 
 function check() {
