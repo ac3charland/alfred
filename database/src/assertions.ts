@@ -324,6 +324,46 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapStreamResult = await attempt(
+    'swap_code_priority writes each row once, straight to its final rank (ALF-250)',
+    async () => {
+      // Realtime streams every row change to the browser, so a parked intermediate rank (the
+      // old sentinel dance) reached the Backlog as a story flashing to the very top.
+      const a = await createStory(client, 'stream A');
+      const b = await createStory(client, 'stream B');
+      await client.query(`create temp table swap_stream (n serial, ref text, priority float8)`);
+      await client.query(
+        `create function pg_temp.log_swap() returns trigger language plpgsql as $$
+           begin insert into swap_stream (ref, priority) values (new.ref, new.priority);
+           return new; end $$`,
+      );
+      await client.query(
+        `create trigger log_swap after update on code_items
+           for each row execute function pg_temp.log_swap()`,
+      );
+      await client.query(`grant all on swap_stream, swap_stream_n_seq to authenticated`);
+      try {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+      } finally {
+        await client.query(`drop trigger log_swap on code_items`);
+      }
+      const { rows } = await client.query<{ ref: string; priority: number }>(
+        `select ref, priority from swap_stream order by n`,
+      );
+      await client.query(`drop table swap_stream`);
+      const stream = rows.map((r) => `${r.ref}:${String(r.priority)}`).join(', ');
+      const expected = new Map([
+        [a.ref, Number(b.priority)],
+        [b.ref, Number(a.priority)],
+      ]);
+      const exact = rows.length === 2 && rows.every((r) => expected.get(r.ref) === r.priority);
+      if (!exact) throw new Error(`expected one final write per story, got [${stream}]`);
+      return stream;
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4820,6 +4860,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapStreamResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
