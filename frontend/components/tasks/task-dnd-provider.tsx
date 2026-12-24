@@ -26,7 +26,6 @@ import {
 } from '@/lib/dnd/reorder-folder';
 import { isReorderGap, parseReorderGapId, resolveReorder } from '@/lib/dnd/reorder-subtask';
 import { resolveReparent } from '@/lib/dnd/reparent';
-import { stableSorted } from '@/lib/sort';
 import { useFolderActions, useFolders } from '@/lib/stores/folders-store';
 import { useTaskActions, useTasks } from '@/lib/stores/tasks-store';
 import { collectSubtree, getItemDepth, isTempId } from '@/lib/tree';
@@ -234,10 +233,9 @@ export function TaskDndProvider({ children }: { children: React.ReactNode }) {
       // siblings. resolveReorder wants them EXCLUDING the dragged row, and an insertIndex in that
       // excluded space; the rendered gap index counts the dragged row, so drop one when the gap
       // sits below the dragged row's current position.
-      const fullSiblings = stableSorted(
-        tasks.filter((item) => item.parent_id === gap.parentId && item.status === 'active'),
-        (a, b) => a.sort_order - b.sort_order,
-      );
+      const fullSiblings = tasks
+        .filter((item) => item.parent_id === gap.parentId && item.status === 'active')
+        .toSorted((a, b) => a.sort_order - b.sort_order);
       const draggedPos = fullSiblings.findIndex((item) => item.id === draggedId);
       const orderedSiblings = fullSiblings
         .filter((item) => item.id !== draggedId)

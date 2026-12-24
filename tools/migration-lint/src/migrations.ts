@@ -44,21 +44,6 @@ export interface MigrationsContext {
   readonly viewSelectGrants: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/**
- * A lexicographic sort that returns a copy. `unicorn/no-array-sort` forbids the
- * mutating `.sort()`, and `toSorted()` needs ES2023 while this package targets
- * ES2022 — so use an explicit insertion loop (matching `tools/demo-lint`).
- */
-function sorted(items: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const item of items) {
-    const insertAt = out.findIndex((existing) => existing > item);
-    if (insertAt === -1) out.push(item);
-    else out.splice(insertAt, 0, item);
-  }
-  return out;
-}
-
 // src/migrations.ts → repo root is three levels up, then into the migrations directory.
 export const DEFAULT_MIGRATIONS_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -290,27 +275,15 @@ function parseViewEvents(stripped: string, ident: string): ViewEvent[] {
     }
   }
 
-  return sortedByOffset(events);
-}
-
-/** Sort view events by source offset, returning a copy (`unicorn/no-array-sort` forbids in-place). */
-function sortedByOffset(events: readonly ViewEvent[]): ViewEvent[] {
-  const out: ViewEvent[] = [];
-  for (const event of events) {
-    const insertAt = out.findIndex((existing) => existing.offset > event.offset);
-    if (insertAt === -1) out.push(event);
-    else out.splice(insertAt, 0, event);
-  }
-  return out;
+  return events.toSorted((a, b) => a.offset - b.offset);
 }
 
 /** Names of the `*.sql` files in `dir`, sorted by filename. */
 function listSqlFiles(dir: string): string[] {
-  return sorted(
-    readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
-      .map((entry) => entry.name),
-  );
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
+    .map((entry) => entry.name)
+    .toSorted();
 }
 
 /**

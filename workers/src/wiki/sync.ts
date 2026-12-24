@@ -21,7 +21,7 @@
  */
 import type { SupabaseEnv } from '../supabase';
 import { type WikiFetch, type WikiGithubEnv, fetchWikiBlobs, fetchWikiTree } from './graphql';
-import { parsePage, sortedBy, unreadablePage } from './page';
+import { parsePage, unreadablePage } from './page';
 import {
   type WikiPageRow,
   deletePages,
@@ -91,14 +91,14 @@ async function reconcile(
 
   const storedOids = new Map(stored.map((row) => [row.path, row.blob_oid]));
   const inTree = new Set(tree.entries.map((entry) => entry.path));
-  const changed = sortedBy(
-    tree.entries.filter((entry) => storedOids.get(entry.path) !== entry.oid),
-    (entry) => entry.path,
-  );
-  const removed = sortedBy(
-    stored.filter((row) => !inTree.has(row.path)).map((row) => row.path),
-    (path) => path,
-  );
+  // Plain code-unit path order (stable whatever the locale): tree paths are unique.
+  const changed = tree.entries
+    .filter((entry) => storedOids.get(entry.path) !== entry.oid)
+    .toSorted((a, b) => (a.path < b.path ? -1 : 1));
+  const removed = stored
+    .filter((row) => !inTree.has(row.path))
+    .map((row) => row.path)
+    .toSorted();
   const taken = changed.slice(0, WIKI_SYNC_PAGE_CAP);
   const deleted = removed.slice(0, WIKI_SYNC_PAGE_CAP);
 

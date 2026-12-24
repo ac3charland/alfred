@@ -137,8 +137,5 @@ build step — which imposes the same constraints as `tools/showboat`:
   properties, or `import =`.
 - **No `process.exit()`** (`unicorn/no-process-exit`) — return a code from `main` and set
   `process.exitCode`.
-- **No mutating `.sort()`** (`unicorn/no-array-sort`). `toSorted()` would need ES2023 but
-  the package targets ES2022, so `skill.ts` uses a small non-mutating insertion-sort
-  helper, mirroring `frontend/lib/tree.ts`. Reach for that helper rather than re-deriving
-  the workaround.
+- **No mutating `.sort()`** (`unicorn/no-array-sort`) — use `toSorted()`.
 - Tests run under ts-jest ESM (`NODE_OPTIONS=--experimental-vm-modules`).

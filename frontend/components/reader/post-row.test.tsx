@@ -14,7 +14,6 @@ import {
   makeRoundupOverview,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import { stableSorted } from '@/lib/sort';
 import { useArchivedPosts, useReaderPosts } from '@/lib/stores/reader-store';
 import type { Item, ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
@@ -277,11 +276,11 @@ describe('PostRow — floor-state placeholders and badges', () => {
 /** Every button and link inside `container`, by label, in the order they are drawn. */
 function verbsIn(container: HTMLElement): (string | null)[] {
   const scope = within(container);
-  return stableSorted(
-    [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')],
-    (left, right) =>
+  return [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')]
+    .toSorted((left, right) =>
       left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  ).map((element) => element.textContent);
+    )
+    .map((element) => element.textContent);
 }
 
 /** The verbs directly under the card, in the order drawn — the panel's footer is not among them. */

@@ -130,38 +130,21 @@ function parseHeadings(body: string): Heading[] {
   return headings;
 }
 
-/**
- * A lexicographic sort that returns a copy. `unicorn/no-array-sort` forbids the
- * mutating `.sort()`, and `toSorted()` needs ES2023 while this package targets
- * ES2022 — so, like `frontend/lib/tree.ts`, use an explicit insertion loop.
- */
-function sorted(items: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const item of items) {
-    const insertAt = out.findIndex((existing) => existing > item);
-    if (insertAt === -1) out.push(item);
-    else out.splice(insertAt, 0, item);
-  }
-  return out;
-}
-
 function listResourceDirs(dir: string): string[] {
-  return sorted(
-    readdirSync(dir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name),
-  );
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .toSorted();
 }
 
 /** A copy per HTML file under `assets/` whose `<style>` block carries the section markers. */
 function readHouseStylesheets(dir: string): HouseStylesheet[] {
   const assets = path.join(dir, 'assets');
   if (!existsSync(assets)) return [];
-  const files = sorted(
-    readdirSync(assets, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
-      .map((entry) => path.relative(assets, path.join(entry.parentPath, entry.name))),
-  );
+  const files = readdirSync(assets, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.html'))
+    .map((entry) => path.relative(assets, path.join(entry.parentPath, entry.name)))
+    .toSorted();
   return files.flatMap((file): HouseStylesheet[] => {
     const lines = readFileSync(path.join(assets, file), 'utf8').split(/\r?\n/);
     const style = lines.findIndex((line) => /^\s*<style\b/.test(line));
@@ -245,7 +228,7 @@ export function resolveSkillMdPaths(
   const found = new Set<string>();
   if (inputs.length === 0) {
     addSkillMd(path.resolve(defaultDir), found);
-    return sorted([...found]);
+    return [...found].toSorted();
   }
   for (const pattern of inputs) {
     const matches = globSync(pattern, { cwd });
@@ -256,7 +239,7 @@ export function resolveSkillMdPaths(
     }
     for (const match of matches) addSkillMd(path.resolve(cwd, match), found);
   }
-  return sorted([...found]);
+  return [...found].toSorted();
 }
 
 /** The SKILL.md files beside the given ones: every other skill in each one's skills directory. */
@@ -266,7 +249,7 @@ function siblingSkillMdPaths(skillMdPaths: readonly string[], cwd: string): stri
     [...given].map((skillMdPath) => path.dirname(path.dirname(skillMdPath))),
   );
   const found = [...libraries].flatMap((library) => resolveSkillMdPaths([], cwd, library));
-  return sorted([...new Set(found)].filter((sibling) => !given.has(sibling)));
+  return [...new Set(found)].filter((sibling) => !given.has(sibling)).toSorted();
 }
 
 /**

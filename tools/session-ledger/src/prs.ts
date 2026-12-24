@@ -1,6 +1,5 @@
 import { parseFrontmatter } from '../../../workers/src/frontmatter.ts';
 import type { AlfredFrontmatter } from '../../../workers/src/frontmatter.ts';
-import { sortedBy } from './sort.ts';
 
 /**
  * Pull requests: which PR each session produced, and the `alfred` block that PR carries. Read
@@ -55,8 +54,7 @@ export function linkSessions(pulls: readonly PullRequest[]): Map<string, Session
 
   const links = new Map<string, SessionLink>();
   for (const [id, prs] of candidates) {
-    const byAge = sortedBy(
-      prs,
+    const byAge = prs.toSorted(
       (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.number - b.number,
     );
     const owner = byAge.find((pr) => parseFrontmatter(pr.body ?? '') !== undefined) ?? byAge[0];
@@ -64,10 +62,10 @@ export function linkSessions(pulls: readonly PullRequest[]): Map<string, Session
     links.set(id, {
       pr: owner,
       block: parseFrontmatter(owner.body ?? ''),
-      extraPrs: sortedBy(
-        byAge.filter((pr) => pr !== owner).map((pr) => pr.number),
-        (a, b) => a - b,
-      ),
+      extraPrs: byAge
+        .filter((pr) => pr !== owner)
+        .map((pr) => pr.number)
+        .toSorted((a, b) => a - b),
     });
   }
   return links;

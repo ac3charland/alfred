@@ -1,4 +1,3 @@
-import { sortedBy } from './sort.ts';
 import type { LaunchLane, LedgerRow } from './types.ts';
 
 /**
@@ -53,10 +52,9 @@ function coverageLine(label: string, count: number, tail: string): string {
 }
 
 function laneLines(name: string, rows: readonly LedgerRow[], lane: LaneGroup): string[] {
-  const costs = sortedBy(
-    rows.flatMap((row) => (row.cost_usd === null ? [] : [row.cost_usd])),
-    (a, b) => a - b,
-  );
+  const costs = rows
+    .flatMap((row) => (row.cost_usd === null ? [] : [row.cost_usd]))
+    .toSorted((a, b) => a - b);
   const median = costs.length === 0 ? DASH : quantile(costs, 0.5).toFixed(2);
   const p90 = rows.length >= P90_MIN_N && costs.length > 0 ? quantile(costs, 0.9).toFixed(2) : DASH;
   const noPr = lane === 'no-pr';
@@ -83,12 +81,11 @@ function laneLines(name: string, rows: readonly LedgerRow[], lane: LaneGroup): s
 }
 
 function dateRange(rows: readonly LedgerRow[]): string {
-  const dates = sortedBy(
-    rows.flatMap((row) =>
+  const dates = rows
+    .flatMap((row) =>
       row.session_created_at === null ? [] : [row.session_created_at.slice(0, 10)],
-    ),
-    (a, b) => (a < b ? -1 : Number(a > b)),
-  );
+    )
+    .toSorted();
   const first = dates[0];
   const last = dates.at(-1);
   return first === undefined || last === undefined ? 'no dates' : `${first} → ${last}`;
@@ -101,9 +98,10 @@ function warningLine(rows: readonly LedgerRow[]): string {
   }
   const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
   if (total === 0) return 'warnings: 0';
-  const top = sortedBy(counts.entries(), ([codeA, a], [codeB, b]) =>
-    b === a ? Number(codeA > codeB) - Number(codeA < codeB) : b - a,
-  )
+  const top = [...counts.entries()]
+    .toSorted(([codeA, a], [codeB, b]) =>
+      b === a ? Number(codeA > codeB) - Number(codeA < codeB) : b - a,
+    )
     .slice(0, 3)
     .map(([code, count]) => `${code} ${String(count)}`);
   return `warnings: ${String(total)} · top: ${top.join(' · ')}`;
