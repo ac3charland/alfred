@@ -278,6 +278,10 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   reconciles to.
 - `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
   cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+- Swaps don't commute, and a burst's server answers trail its clicks. `commitReorderBatch`
+  queues each burst behind the last, and, while a story still has a swap queued, drops the
+  `priority` from any response or realtime echo for it. Applying one rewinds the row, often onto
+  a neighbour's rank, and the next swap between two tied rows changes nothing (ALF-250).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
