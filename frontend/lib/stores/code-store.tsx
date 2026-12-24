@@ -480,6 +480,27 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
   }
 }
 
+/** Count one chevron swap of `itemId` on (`delta` 1) or off (-1) the pending tally (ALF-250). */
+function holdSwap(pending: Map<string, number>, itemId: string, delta: 1 | -1): void {
+  const count = (pending.get(itemId) ?? 0) + delta;
+  if (count > 0) pending.set(itemId, count);
+  else pending.delete(itemId);
+}
+
+/**
+ * `patch` less its `priority` while `itemId` still has a chevron swap pending: that priority
+ * predates what the screen shows, and applying it would pull the row back mid-burst (ALF-250).
+ */
+function withoutPendingPriority(
+  pending: ReadonlyMap<string, number>,
+  itemId: string,
+  patch: Partial<CodeStory>,
+): Partial<CodeStory> {
+  if (!pending.has(itemId)) return patch;
+  const { priority: _withheld, ...rest } = patch;
+  return rest;
+}
+
 /**
  * The sidecar fields a `code_items` row contributes to its flattened `CodeStory`. The single
  * source of truth for the sidecar→story projection: both `reconcileStory` (the optimistic
@@ -566,6 +587,12 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
+  // Chevron swaps applied on screen but not yet acknowledged, counted per story (ALF-250). While
+  // a story has one pending, any priority the server echoes for it — an earlier burst step's
+  // response, or a realtime UPDATE — is older than what the screen shows, so it's withheld; the
+  // response to the story's LAST pending swap carries its settled rank.
+  const pendingSwapsRef = React.useRef(new Map<string, number>());
+
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
   // `code_items` table (you can't subscribe to the `v_code_stories` view the board reads)
@@ -603,7 +630,11 @@ export function CodeProvider({
       dispatch({
         type: 'patchStory',
         itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
+        patch: withoutPendingPriority(
+          pendingSwapsRef.current,
+          row.item_id,
+          deliveredColumns(codeItemToStoryPatch(row)),
+        ),
       });
       if (!changedState) return;
 
@@ -1249,6 +1280,8 @@ export function CodeProvider({
         if (aItemId === null || bItemId === null) return null;
         const aPriorityBefore = a.priority;
         const bPriorityBefore = b.priority;
+        holdSwap(pendingSwapsRef.current, aItemId, 1);
+        holdSwap(pendingSwapsRef.current, bItemId, 1);
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
@@ -1258,12 +1291,19 @@ export function CodeProvider({
         for (const [index, step] of steps.entries()) {
           try {
             const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
+            holdSwap(pendingSwapsRef.current, step.aItemId, -1);
+            holdSwap(pendingSwapsRef.current, step.bItemId, -1);
+            // Apply each returned sidecar through the one projection — its real priority only
+            // once no later swap of that story is still pending (ALF-250).
             for (const row of rows) {
               dispatch({
                 type: 'patchStory',
                 itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
+                patch: withoutPendingPriority(
+                  pendingSwapsRef.current,
+                  row.item_id,
+                  codeItemToStoryPatch(row),
+                ),
               });
             }
           } catch {
@@ -1273,6 +1313,8 @@ export function CodeProvider({
             for (let i = steps.length - 1; i >= index; i -= 1) {
               const failed = steps[i];
               if (failed === undefined) continue;
+              holdSwap(pendingSwapsRef.current, failed.aItemId, -1);
+              holdSwap(pendingSwapsRef.current, failed.bItemId, -1);
               dispatch({
                 type: 'patchStory',
                 itemId: failed.aItemId,
