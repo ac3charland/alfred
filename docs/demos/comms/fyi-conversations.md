@@ -20,11 +20,11 @@ The FYI shelf used to draw one row per shelved message, so a busy group chat or 
 
 ![](fyi-conversations-image-3.png)
 
-**Walking in with the keyboard** — from the selected header, `j` three times steps into the thread's messages (newest → Ana → Lee); Lee's row opens with its verbs as any shelf row does. Stepping past the last message would close the conversation.
+**Walking in with the keyboard** — from the selected header, `j` three times steps into the thread's messages (newest → Ana → Lee); Lee's row opens with its verbs as any shelf row does. Stepping past the last message closes it, and Esc does too (shown further down).
 
 ![](fyi-conversations-image-4.png)
 
-**The open/close motion** — the conversation opens and closes on the existing height collapse (honours reduced motion):
+**The open/close motion** — clicking the header opens the conversation, a second click closes it, on the existing height collapse (honours reduced motion):
 
 ![Opening and closing a conversation on the shelf](fyi-conversations-video-5.gif)
 
@@ -45,3 +45,31 @@ And the conversation component on its own, collapsed then opened:
 After 'Show more', the next conversation is appended below the thread (rather than the thread growing in place):
 
 ![](fyi-conversations-image-10.png)
+
+**Counted chips** — a second seed: the potluck thread now carries two refused replies and one attachment nothing could read. The collapsed row rolls them up as **Refused · 2** and **Attachment · not read** (counted only when more than one message carries a chip):
+
+![](fyi-conversations-image-11.png)
+
+**Keyboard: in, past, back, Esc.** `j` walks from the header down to the thread's last (oldest) message:
+
+![](fyi-conversations-image-12.png)
+
+One more `j` steps past it: the thread closes and the next conversation's header (Northwind, 2 messages) is selected, which opens it — only one conversation is ever open:
+
+![](fyi-conversations-image-13.png)
+
+`k` comes back onto the thread's header, reopening it; Esc then drops the selection and everything closes:
+
+![](fyi-conversations-image-14.png)
+
+![](fyi-conversations-image-15.png)
+
+**Promoting out of a conversation.** Open the 2-message Northwind conversation, select its older message and pick Today from its tier picker:
+
+![](fyi-conversations-image-16.png)
+
+![](fyi-conversations-image-17.png)
+
+Just that message moves to Today; the conversation is left with one message, so it is drawn as a plain shelf row (no header, no count):
+
+![](fyi-conversations-image-18.png)
