@@ -314,3 +314,97 @@ test.describe('the Comms triage queue', () => {
     await expect(page.getByLabel(/erroring/)).toBeHidden();
   });
 });
+
+const HOUR = 60 * 60 * 1000;
+
+function hoursAgo(hours: number): string {
+  return new Date(Date.now() - hours * HOUR).toISOString();
+}
+
+/** A shelf row, judged and owing nothing. */
+function shelved(accountId: string, overrides: Parameters<typeof makeCommMessage>[1]) {
+  return makeCommMessage(accountId, { tier: 'fyi', judged_by: 'model', ...overrides });
+}
+
+test.describe('the FYI shelf as conversations', () => {
+  const THREAD = ['Saturday potluck — who’s in?', 'Re: count me in', 'Re: final headcount'].map(
+    (subject, index) =>
+      shelved(PERSONAL.id, {
+        thread_key: 'thread-potluck',
+        sender_handle: 'dana@example.com',
+        sender_name: 'Dana Whitfield',
+        subject,
+        received_at: hoursAgo(3 - index),
+      }),
+  );
+
+  // One chat, texted in two bursts more than six hours apart: two conversations.
+  const CHAT = [
+    { body: 'Morning!', at: 20 },
+    { body: 'Call me when you’re up', at: 19.5 },
+    { body: 'Dad says the gutters are done', at: 1 },
+    { body: 'And the ladder is back', at: 0.5 },
+  ].map(({ body, at }) =>
+    shelved(IMESSAGE.id, {
+      thread_key: 'chat-mom',
+      sender_handle: '+15550119876',
+      sender_name: 'Mom',
+      body,
+      received_at: hoursAgo(at),
+    }),
+  );
+
+  test('draws one row per conversation, and opens a thread to its messages', async ({
+    page,
+    seed,
+  }) => {
+    await seed({ ...BAD_DAY, commMessages: [...THREAD, ...CHAT] });
+    await page.goto('/comms');
+
+    // The summary still counts messages; the rows inside are conversations.
+    await page.getByRole('button', { name: /FYI · 7 messages/ }).click();
+    const conversations = page.getByTestId('shelf-conversation');
+    await expect(conversations).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Dana Whitfield, 3 messages' })).toBeVisible();
+    // Two bursts of one chat, each its own conversation.
+    await expect(page.getByRole('button', { name: 'Mom, 2 messages' })).toHaveCount(2);
+
+    const thread = page.getByRole('button', { name: 'Dana Whitfield, 3 messages' });
+    await thread.click();
+    await expect(thread).toHaveAttribute('aria-expanded', 'true');
+    const inside = page.getByTestId('shelf-conversation-collapse').filter({ visible: true });
+    await expect(inside.getByTestId('comms-row')).toHaveCount(3);
+    await expect(inside.getByTestId('comms-row').first()).toContainText('Re: final headcount');
+  });
+
+  test('never cuts a conversation at the page edge: the oldest one held arrives whole', async ({
+    page,
+    seed,
+  }) => {
+    // Forty-nine newer receipts, then a five-reply thread: a page of fifty ends one reply into it.
+    const receipts = Array.from({ length: 49 }, (_, index) =>
+      shelved(PERSONAL.id, {
+        sender_handle: `receipts${String(index)}@example.com`,
+        subject: `Receipt ${String(index)}`,
+        received_at: hoursAgo(1 + index / 100),
+      }),
+    );
+    const thread = Array.from({ length: 5 }, (_, index) =>
+      shelved(PERSONAL.id, {
+        thread_key: 'thread-long',
+        sender_handle: 'lee@example.com',
+        sender_name: 'Lee Park',
+        subject: `Re: plans ${String(index)}`,
+        received_at: hoursAgo(5 + index),
+      }),
+    );
+    const older = shelved(PERSONAL.id, { subject: 'An older receipt', received_at: hoursAgo(30) });
+    await seed({ ...BAD_DAY, commMessages: [...receipts, ...thread, older] });
+    await page.goto('/comms');
+
+    await page.getByRole('button', { name: /FYI · 55 messages/ }).click();
+    await expect(page.getByRole('button', { name: 'Lee Park, 5 messages' })).toBeVisible();
+    // Only the row below the completed thread is left to load.
+    await expect(page.getByRole('button', { name: 'Show more (1 older)' })).toBeVisible();
+  });
+});
