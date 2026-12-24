@@ -1890,6 +1890,36 @@ export type Database = {
         Args: { p_days?: number; p_limit?: number }
         Returns: number
       }
+      reorder_code_priorities: {
+        Args: { p_priorities: number[]; p_refs: string[] }
+        Returns: {
+          blocked_from: Database["public"]["Enums"]["code_factory_state"] | null
+          blocked_reason: string | null
+          created_at: string
+          done_at: string | null
+          epic_id: string
+          factory_state: Database["public"]["Enums"]["code_factory_state"]
+          implementation_pr_url: string | null
+          item_id: string
+          lane: Database["public"]["Enums"]["code_lane"]
+          priority: number
+          project_id: string
+          ref: string
+          ref_number: number
+          refinement_pr_url: string | null
+          requires_refinement: boolean
+          spec_markdown: string | null
+          spec_path: string | null
+          spec_sha: string | null
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "code_items"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       respace_code_priorities: { Args: never; Returns: undefined }
       search_wiki_pages: {
         Args: { p_limit?: number; p_query: string }

@@ -324,6 +324,65 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const reorderBurstResult = await attempt(
+    'reorder_code_priorities writes a burst’s final ranks once per row, and refuses a stale one (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'burst A');
+      const b = await createStory(client, 'burst B');
+      const c = await createStory(client, 'burst C');
+      const [pa, pb, pc] = [a.priority, b.priority, c.priority].map(Number);
+      // Log every row write the RPC makes — the stream a realtime subscriber would receive.
+      await client.query(`create table reorder_writes (ref text, priority double precision)`);
+      await client.query(`create function log_reorder_write() returns trigger language plpgsql
+        security definer as $$ begin
+          insert into reorder_writes values (new.ref, new.priority); return new;
+        end; $$`);
+      await client.query(`create trigger log_reorder_write after update of priority on code_items
+        for each row execute function log_reorder_write()`);
+      try {
+        // A moves down past B then C: A takes C's rank, B takes A's, C takes B's.
+        await asRole(client, 'authenticated', () =>
+          client.query(`select * from reorder_code_priorities($1, $2)`, [
+            [a.ref, b.ref, c.ref],
+            [pc, pa, pb],
+          ]),
+        );
+        const writes = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from reorder_writes order by ref`,
+        );
+        const seen = writes.rows.map((row) => `${row.ref}=${String(row.priority)}`).join(', ');
+        const expected = new Map([
+          [a.ref, pc],
+          [b.ref, pa],
+          [c.ref, pb],
+        ]);
+        const exact =
+          writes.rows.length === expected.size &&
+          new Set(writes.rows.map((row) => row.ref)).size === expected.size &&
+          writes.rows.every((row) => expected.get(row.ref) === row.priority);
+        if (!exact) throw new Error(`expected exactly one final write per row, saw ${seen}`);
+        // Replaying the same burst is stale now — its ranks aren't the rows' current ones.
+        const stale = await asRole(client, 'authenticated', () =>
+          client
+            .query(`select * from reorder_code_priorities($1, $2)`, [
+              [a.ref, b.ref],
+              [pa, pb],
+            ])
+            .then(
+              () => 'applied',
+              () => 'refused',
+            ),
+        );
+        if (stale === 'applied') throw new Error('a stale burst was applied instead of refused');
+        return `one write per row (${seen}); a stale replay was refused`;
+      } finally {
+        await client.query(`drop trigger log_reorder_write on code_items`);
+        await client.query(`drop function log_reorder_write()`);
+        await client.query(`drop table reorder_writes`);
+      }
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4820,6 +4879,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    reorderBurstResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
