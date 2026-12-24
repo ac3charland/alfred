@@ -33,10 +33,7 @@ const OPTIONS: Record<TaskSortMode, TaskSortOption> = {
 /** The modes in menu order. */
 export const TASK_SORT_OPTIONS: readonly TaskSortOption[] = [OPTIONS.priority, OPTIONS.due];
 
-/**
- * The mode a folder rests at until you pick another — priority, the order every folder has shown
- * since tasks gained a level, so nothing moves for a user who never opens the sort menu.
- */
+/** The mode a folder rests at until you pick another. */
 export const DEFAULT_TASK_SORT: TaskSortMode = 'priority';
 
 /** The option metadata for a mode. Total over the union, so it never misses. */
