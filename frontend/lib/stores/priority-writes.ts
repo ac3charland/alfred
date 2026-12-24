@@ -1,4 +1,4 @@
-import type { CodeItem, CodeStory } from '@/lib/types';
+import type { CodeItem, CodeRank } from '@/lib/types';
 
 /**
  * The one channel every Backlog rank write goes through (ALF-250). The store has already applied
@@ -11,6 +11,9 @@ import type { CodeItem, CodeStory } from '@/lib/types';
  *   clicks, so writing it would rewind them, and the next click would swap against that rewind.
  * - **Once the queue empties, every rank is re-read.** A reply names only the rows it was asked
  *   about, while a respace rewrites them all, and another tab or device can move any of them.
+ *
+ * Each request carries a deadline (`api-client`), so one the server never answers fails like any
+ * other instead of holding the queue.
  */
 
 export interface PriorityWrite {
@@ -24,7 +27,7 @@ interface PriorityWritesStore {
   /** Reconcile a reply's rows; `withPriority` is false while later writes are still queued. */
   applyRows: (rows: CodeItem[], withPriority: boolean) => void;
   setPriority: (itemId: string, priority: number | null) => void;
-  fetchStories: () => Promise<CodeStory[]>;
+  fetchRanks: () => Promise<CodeRank[]>;
 }
 
 export interface PriorityWrites {
@@ -49,18 +52,16 @@ export function createPriorityWrites(store: PriorityWritesStore): PriorityWrites
       stale = false;
       const enqueuedBefore = enqueued;
       try {
-        const stories = await store.fetchStories();
+        const ranks = await store.fetchRanks();
         // A click landed while this was in flight, so the answer may predate it.
         if (enqueued !== enqueuedBefore) {
           stale = true;
           continue;
         }
-        for (const story of stories) {
-          if (story.item_id !== null) store.setPriority(story.item_id, story.priority);
-        }
+        for (const { item_id, priority } of ranks) store.setPriority(item_id, priority);
       } catch {
-        // The ranks on screen stay as they are; the next write or echo tries again.
-        break;
+        // The ranks on screen stay as they are until the next write, echo or foregrounding
+        // asks again; one that asked while this read was failing is honoured by the loop.
       }
     }
     syncing = false;

@@ -13,6 +13,10 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  listCodeRanks,
+  moveCode,
+  moveCodeInProject,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -257,5 +261,33 @@ describe('fetchCommsSnapshot', () => {
     await expect(read).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
+  });
+});
+
+// The store sends rank writes one at a time, so one request that never settles would hold back
+// every later click (ALF-250).
+describe('rank requests give up on a server that never answers', () => {
+  it.each([
+    ['reorderCode', () => reorderCode('ALF-1', 'ALF-2')],
+    ['moveCode', () => moveCode('ALF-1', true)],
+    ['moveCodeInProject', () => moveCodeInProject('ALF-1', true)],
+    ['listCodeRanks', () => listCodeRanks()],
+  ])('%s aborts after 15 seconds', async (_name, send) => {
+    const deadline = new AbortController();
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    globalThis.fetch = jest.fn(
+      (_path: unknown, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+
+    const request = send();
+    deadline.abort();
+
+    await expect(request).rejects.toThrow('aborted');
+    expect(timeout).toHaveBeenCalledWith(15_000);
   });
 });

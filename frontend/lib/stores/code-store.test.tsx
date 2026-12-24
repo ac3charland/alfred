@@ -5,7 +5,7 @@ import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
 import { stableSorted } from '@/lib/sort';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
-import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
+import type { CodeItem, CodeRank, CodeStory, Epic, Project } from '@/lib/types';
 
 import {
   ALL_FACTORY_STATES,
@@ -42,6 +42,7 @@ const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
 const mockListCode = jest.mocked(api.listCode);
+const mockListCodeRanks = jest.mocked(api.listCodeRanks);
 
 // Capture the realtime UPDATE handler the CodeProvider subscribes, so tests can drive a
 // simulated `code_items` change through it without a live Realtime channel. (Overrides the
@@ -4300,8 +4301,11 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
       },
       rank: (ref: string) => ranks.get(ref) ?? 0,
       row,
-      list: (): CodeStory[] =>
-        stories.map((story) => ({ ...story, priority: ranks.get(story.ref ?? '') ?? 0 })),
+      list: (): CodeRank[] =>
+        stories.map((story) => ({
+          item_id: story.item_id ?? '',
+          priority: ranks.get(story.ref ?? '') ?? 0,
+        })),
       order: (): string[] => stableSorted([...ranks], ([, a], [, b]) => a - b).map(([ref]) => ref),
     };
   }
@@ -4331,7 +4335,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
     mockReorderCode
       .mockReturnValueOnce(first.promise)
       .mockImplementation((a, b) => Promise.resolve(server.swap(a, b)));
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     clickSwap(result, 'ALF-1', 'ALF-2');
@@ -4353,7 +4357,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
     const first = deferred<CodeItem[]>();
     const second = deferred<CodeItem[]>();
     mockReorderCode.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     // Two clicks walk ALF-1 down two places.
@@ -4375,7 +4379,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
   it('does not let a realtime echo of an older state move a row', async () => {
     const server = makeServer();
     mockReorderCode.mockImplementation((a, b) => Promise.resolve(server.swap(a, b)));
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     clickSwap(result, 'ALF-1', 'ALF-2');
@@ -4390,7 +4394,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
 
   it('picks up a rank changed elsewhere, announced over realtime', async () => {
     const server = makeServer();
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     server.move('ALF-4', true);
@@ -4408,7 +4412,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
       server.respace();
       return Promise.resolve([server.row(ref)]);
     });
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     act(() => {
@@ -4426,7 +4430,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
     const server = makeServer();
     const first = deferred<CodeItem[]>();
     mockReorderCode.mockReturnValueOnce(first.promise);
-    mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
     const { result } = renderStore();
 
     clickSwap(result, 'ALF-1', 'ALF-2');
@@ -4439,6 +4443,90 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
     expect(mockReorderCode).toHaveBeenCalledTimes(1);
     expect(shownOrder(result)).toEqual(server.order());
     expect(mockShowToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws away a re-read that a click overtook', async () => {
+    const server = makeServer();
+    const reads = [deferred<CodeRank[]>(), deferred<CodeRank[]>()];
+    mockListCodeRanks
+      .mockReturnValueOnce(reads[0]?.promise ?? Promise.resolve([]))
+      .mockReturnValueOnce(reads[1]?.promise ?? Promise.resolve([]));
+    mockReorderCode.mockImplementation((a, b) => Promise.resolve(server.swap(a, b)));
+    const { result } = renderStore();
+
+    // An echo starts a read; its answer is from before the click that follows.
+    emitUpdate({ ...server.row('ALF-1'), priority: 0 });
+    const beforeClick = server.list();
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    await flush();
+    reads[0]?.resolve(beforeClick);
+    await flush();
+
+    expect(shownOrder(result)).toEqual(['ALF-2', 'ALF-1', 'ALF-3', 'ALF-4']);
+    expect(mockListCodeRanks).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a whole respace’s worth of echoes with two reads, not one per row', async () => {
+    const server = makeServer();
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
+    renderStore();
+
+    act(() => {
+      for (const ref of server.order()) {
+        mockRealtimeHandler?.({ new: { ...server.row(ref), priority: server.rank(ref) + 100 } });
+      }
+    });
+    await flush();
+
+    expect(mockListCodeRanks).toHaveBeenCalledTimes(2);
+  });
+
+  it('undoes queued writes newest first, without waiting on the server', async () => {
+    const first = deferred<CodeItem[]>();
+    mockReorderCode.mockReturnValueOnce(first.promise);
+    // The re-read never answers, so only the undo itself can put the rows back.
+    mockListCodeRanks.mockReturnValue(deferred<CodeRank[]>().promise);
+    const { result } = renderStore();
+
+    clickSwap(result, 'ALF-1', 'ALF-2');
+    clickSwap(result, 'ALF-1', 'ALF-3');
+    first.reject(new Error('swap failed'));
+    await flush();
+
+    expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3, i4: 4 });
+  });
+
+  it('reads again when another change is announced while a read is failing', async () => {
+    const server = makeServer();
+    const failing = deferred<CodeRank[]>();
+    mockListCodeRanks
+      .mockReturnValueOnce(failing.promise)
+      .mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+
+    server.move('ALF-4', true);
+    emitUpdate(server.row('ALF-4'));
+    emitUpdate(server.row('ALF-4'));
+    failing.reject(new Error('offline'));
+    await flush();
+
+    expect(shownOrder(result)).toEqual(server.order());
+  });
+
+  // A sleeping tab loses its socket, and with it every rank change made meanwhile.
+  it('re-reads the ranks when the tab comes back to the foreground', async () => {
+    const server = makeServer();
+    mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
+    const { result } = renderStore();
+    server.move('ALF-4', true);
+
+    setHidden(false);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await flush();
+
+    expect(shownOrder(result)).toEqual(server.order());
   });
 
   // Random clicking with slow replies and late realtime echoes: whatever the timing, the screen
@@ -4463,7 +4551,7 @@ describe('Backlog priority writes stay in step with the server (ALF-250)', () =>
       };
       mockReorderCode.mockImplementation((a, b) => request(() => server.swap(a, b)));
       mockMoveCode.mockImplementation((ref, toTop) => request(() => server.move(ref, toTop)));
-      mockListCode.mockImplementation(() => Promise.resolve(server.list()));
+      mockListCodeRanks.mockImplementation(() => Promise.resolve(server.list()));
       const { result } = renderStore();
 
       /** Deliver one pending reply (any of them — replies can overtake) or the next echo. */

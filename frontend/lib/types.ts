@@ -42,6 +42,8 @@ export type EpicUpdate = Database['public']['Tables']['epics']['Update'];
 export type CodeItem = Database['public']['Tables']['code_items']['Row'];
 export type CodeItemInsert = Database['public']['Tables']['code_items']['Insert'];
 export type CodeItemUpdate = Database['public']['Tables']['code_items']['Update'];
+/** One story's place in the Backlog — the `GET /api/code/ranks` row. */
+export type CodeRank = Pick<CodeItem, 'item_id' | 'priority'>;
 
 /** The flattened board read shape: a code story joined to its item, project, epic. */
 export type CodeStory = Database['public']['Views']['v_code_stories']['Row'];

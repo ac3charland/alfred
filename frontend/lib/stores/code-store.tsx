@@ -562,7 +562,7 @@ export function CodeProvider({
       setPriority(itemId, priority) {
         dispatch({ type: 'patchStory', itemId, patch: { priority } });
       },
-      fetchStories: () => api.listCode(),
+      fetchRanks: () => api.listCodeRanks(),
     }),
   );
 
@@ -573,7 +573,8 @@ export function CodeProvider({
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
   // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent).
+  // an echo of the user's own write re-applies identical values — except `priority`, which the
+  // user can move again before the echo lands, so it is re-read rather than applied.
   React.useEffect(() => {
     const supabase = createClient();
 
@@ -590,6 +591,11 @@ export function CodeProvider({
     };
     const handleVisible = () => {
       if (!document.hidden) restoreTitle();
+    };
+    // A backgrounded tab can lose its socket, and every rank change announced meanwhile with it;
+    // a swap clicked against those old ranks would trade places with the wrong story.
+    const handleForeground = () => {
+      if (!document.hidden) priorityWrites.sync();
     };
 
     const handleUpdate = (payload: RealtimePostgresUpdatePayload<CodeItem>) => {
@@ -669,6 +675,7 @@ export function CodeProvider({
     });
 
     document.addEventListener('visibilitychange', handleVisible);
+    document.addEventListener('visibilitychange', handleForeground);
     window.addEventListener('focus', handleVisible);
 
     return () => {
@@ -676,6 +683,7 @@ export function CodeProvider({
       void supabase.removeChannel(channel);
       void supabase.removeChannel(epicsChannel);
       document.removeEventListener('visibilitychange', handleVisible);
+      document.removeEventListener('visibilitychange', handleForeground);
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
     };

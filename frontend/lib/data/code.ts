@@ -5,7 +5,7 @@ import type { ListEpicsQuery } from '@/lib/api/schemas';
 import type { Database } from '@/lib/database.types';
 import type { MeasuredProject } from '@/lib/github/config';
 import { createClient } from '@/lib/supabase/server';
-import type { CodeStory, Epic, Project } from '@/lib/types';
+import type { CodeRank, CodeStory, Epic, Project } from '@/lib/types';
 
 /**
  * Server-only read layer for the Software Factory (the `code` module).
@@ -117,4 +117,13 @@ export async function getCodeStoryList(): Promise<{
     .select('*')
     .order('ref_number', { ascending: true })
     .overrideTypes<CodeStory[]>();
+}
+
+/** The GET /api/code/ranks read: every story's Backlog rank, with the raw error. */
+export async function getCodeRankList(): Promise<{
+  data: CodeRank[] | null;
+  error: PostgrestError | null;
+}> {
+  const supabase = await createClient();
+  return supabase.from('code_items').select('item_id, priority');
 }

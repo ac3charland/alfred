@@ -37,6 +37,7 @@ import type {
 import type {
   CodeFactoryState,
   CodeItem,
+  CodeRank,
   CodeStory,
   CommCorrection,
   CommHandle,
@@ -449,6 +450,18 @@ export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
 }
 
 /**
+ * The store sends rank writes one at a time and re-reads ranks only when none is pending, so a
+ * rank request that never settled would hold back every later click (ALF-250).
+ */
+const RANK_DEADLINE_MS = 15_000;
+const rankDeadline = () => AbortSignal.timeout(RANK_DEADLINE_MS);
+
+/** Every story's Backlog rank — what the store re-reads after a burst of reorders. */
+export function listCodeRanks(): Promise<CodeRank[]> {
+  return apiRequest<CodeRank[]>('/api/code/ranks', { signal: rankDeadline() });
+}
+
+/**
  * Reorder the Backlog: swap two stories' global `priority` (the chevron move). POSTs both refs
  * to the atomic `swap_code_priority` RPC behind `/api/code/reorder` — one statement so the
  * `unique(priority)` index never sees a transient duplicate — and returns the two updated
@@ -458,6 +471,7 @@ export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
     method: 'POST',
     body: JSON.stringify({ a, b }),
+    signal: rankDeadline(),
   });
   return rows;
 }
@@ -472,6 +486,7 @@ export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]>
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move', {
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
+    signal: rankDeadline(),
   });
   return rows;
 }
@@ -487,6 +502,7 @@ export async function moveCodeInProject(ref: string, toTop: boolean): Promise<Co
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move-project', {
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
+    signal: rankDeadline(),
   });
   return rows;
 }
