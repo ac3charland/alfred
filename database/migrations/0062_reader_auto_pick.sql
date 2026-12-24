@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0060 — Auto-pick: a small model chooses each post's summary style (ALF-367).
+-- 0062 — Auto-pick: a small model chooses each post's summary style (ALF-367).
 --
 -- A publication's kind used to be essay unless the owner said otherwise, so a link post from a
 -- sender nobody had set was summarised as an argument it doesn't make. A kind on a publication is

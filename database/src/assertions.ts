@@ -238,7 +238,7 @@ async function replayPrRatioExclusion(
 }
 
 /** The migration that turned a publication's kind into a pin, with null for Auto-pick. */
-const AUTO_PICK_MIGRATION = '0060_reader_auto_pick.sql';
+const AUTO_PICK_MIGRATION = '0062_reader_auto_pick.sql';
 
 /**
  * Replay the auto-pick migration over a roster with one publication of each kind and a post

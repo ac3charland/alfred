@@ -768,7 +768,7 @@ function newReaderPublication(input) {
     enabled: input.enabled ?? true,
     source: input.source ?? 'auto',
     notes: input.notes ?? null,
-    // Migration 0060: null is Auto-pick until the owner pins a kind.
+    // Migration 0062: null is Auto-pick until the owner pins a kind.
     summary_kind: input.summary_kind ?? null,
     first_seen_at: input.first_seen_at ?? new Date().toISOString(),
     created_at: input.created_at ?? new Date().toISOString(),
