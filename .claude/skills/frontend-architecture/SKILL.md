@@ -34,6 +34,7 @@ home is never a judgement call — it's always `atoms/`.
 
 | You need… | Use | Not |
 | --- | --- | --- |
+| tasks ordered by priority or urgency | `sortNodesBy` (`lib/tasks/task-sort`), which ranks each on the best of its active subtree | a new comparator over `ownKey`, which ignores subtasks |
 | a button | `Button` (`components/atoms/button`) + a cva `variant` | a one-off `className` color override — add a variant instead |
 | a dropdown menu item / content | `DropdownMenuItem` / `DropdownMenuContent` (`components/atoms/dropdown-menu`, already portal-wrapped) | re-typing the `flex … rounded-sm … hover:bg-secondary` item class |
 | a dense inline single-line input | `TextField` (`components/atoms/text-field`) | a raw `<input>` with the teal-ring boilerplate |
