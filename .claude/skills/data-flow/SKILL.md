@@ -260,14 +260,16 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **The chevron reorder** is `applyReorderOptimistic(ref, neighbourRef)` per click (an instant
-  `patchStory` swap; the **view** owns the filter/sort and picks the visible neighbour) then, once
-  the row's debounce settles, `commitReorderBatch(steps)`: the burst goes out as **one**
-  `api.reorderCode(ranks)` carrying every touched story's final rank (`burstFinalRanks`) → the
-  `reorder_code_priorities` RPC writes each row once, refusing ranks that aren't a permutation of
-  the rows' current ones. Bursts sync one at a time, and a story with unsynced swaps ignores any
-  server-reported `priority` (response or realtime echo). Never replay a burst as per-step swaps:
-  every intermediate rank echoes back late and drags the row up the list it left (ALF-250).
+- **Every Backlog priority write syncs through `createPrioritySync`** (`lib/stores/priority-sync.ts`,
+  ALF-250). `applyReorderOptimistic` swaps instantly and buffers the step in the **store** (one
+  click-ordered buffer across all rows, its own debounce — a row unmounting can't drop clicks);
+  the burst goes out as **one** `api.reorderCode(ranks)` of every touched story's final rank
+  (`burstFinalRanks`; `reorder_code_priorities` writes each row once and refuses a
+  non-permutation). Swaps and top/bottom jumps share **one serial queue**; a story with an unsynced
+  write holds back server priorities (response or realtime) and applies them on rollback; after a
+  sync it drops echoes older than the one it awaits. Never replay a burst as per-step swaps, or
+  commit priority writes outside this queue: their echoes land late on newer local state and the
+  row jumps back up the list.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
