@@ -500,6 +500,18 @@ export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
   };
 }
 
+/**
+ * A realtime UPDATE's `payload.new` is a PARTIAL row: Postgres logical decoding ships an
+ * unchanged out-of-line (TOASTed) value — a large `spec_markdown` on a state-only write — as
+ * `unchanged-toast-datum`, and Realtime omits that column. An absent key means "unchanged", so
+ * drop it rather than patch the stored value to `undefined` (ALF-277).
+ */
+function deliveredOnly<T extends object>(patch: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
 /** Reconcile the optimistic story with the server sidecar (real ref/ref_number/state). */
 function reconcileStory(optimistic: CodeStory, saved: CodeItem): CodeStory {
   return { ...optimistic, ...codeItemToStoryPatch(saved) };
@@ -593,7 +605,11 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
+      dispatch({
+        type: 'patchStory',
+        itemId: row.item_id,
+        patch: deliveredOnly(codeItemToStoryPatch(row)),
+      });
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -627,12 +643,12 @@ export function CodeProvider({
       dispatch({
         type: 'patchEpic',
         id: row.id,
-        patch: {
+        patch: deliveredOnly({
           spec_path: row.spec_path,
           spec_sha: row.spec_sha,
           spec_markdown: row.spec_markdown,
           refinement_pr_url: row.refinement_pr_url,
-        },
+        }),
       });
     };
 

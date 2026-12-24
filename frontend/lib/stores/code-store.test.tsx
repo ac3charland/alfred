@@ -3694,6 +3694,31 @@ describe('code-store', () => {
       expect(findStory(result.current)?.spec_markdown).toBe('# fresh spec');
     });
 
+    it('keeps a column the UPDATE payload omits (an unchanged TOASTed spec, ALF-277)', () => {
+      // Postgres logical decoding ships an unchanged out-of-line (TOASTed) value as
+      // `unchanged-toast-datum`, and Realtime drops that column from `payload.new` — so a
+      // state-only write (a dispatch) arrives WITHOUT the story's large spec. Patching that
+      // absence in as `undefined` crashed the spec view (`.trim()` of undefined).
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: '# the merged spec',
+      });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      const { spec_markdown: _omitted, ...withoutSpec } = makeSavedSidecar({
+        item_id: 'i1',
+        ref: 'ALF-42',
+        factory_state: 'in_development',
+      });
+      emitUpdate(withoutSpec as CodeItem);
+
+      expect(findStory(result.current)?.factory_state).toBe('in_development');
+      expect(findStory(result.current)?.spec_markdown).toBe('# the merged spec');
+    });
+
     it('joins both channels only once the socket holds the session token (ALF-258)', async () => {
       // A join sent before the token is loaded goes out as `anon`, which RLS lets see nothing.
       const releaseAuth = holdRealtimeAuth(mockSetAuth);
@@ -3980,6 +4005,27 @@ describe('code-store', () => {
 
       expect(result.current[0]?.name).toBe('Renamed locally');
       expect(result.current[0]?.spec_path).toBe('docs/specs/epics/ALF-12.html');
+    });
+
+    it('keeps a spec column the UPDATE payload omits (an unchanged TOASTed spec, ALF-277)', () => {
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({
+          projects: [PROJECT_A],
+          epics: [makeEpic('e1', 'p1', { ref: 'ALF-12', spec_markdown: '# epic plan' })],
+          stories: [],
+        }),
+      });
+
+      const { spec_markdown: _omitted, ...withoutSpec } = {
+        ...epic,
+        refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
+      };
+      emitEpicUpdate(withoutSpec as Epic);
+
+      expect(result.current[0]?.refinement_pr_url).toBe(
+        'https://github.com/ac3charland/alfred/pull/12',
+      );
+      expect(result.current[0]?.spec_markdown).toBe('# epic plan');
     });
   });
 });
