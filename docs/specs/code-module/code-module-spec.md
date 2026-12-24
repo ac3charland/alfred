@@ -325,10 +325,12 @@ Plus two escape states reachable manually (and, where noted, automatically): `bl
 **The draft flag gates agent review.** The implementation, skip-refinement and bug prompts open
 their PR as a draft and mark it ready once their adversarial-review round is over. GitHub won't
 merge a draft, so the story sits in `in_agent_review` — no Review PR chip, absent from *Needs human
-action* — until then. The two draft flips are the only guarded transitions: GitHub doesn't
-guarantee delivery order, so one arriving after the merge (or on a `blocked` story) matches no row
-instead of dragging the story back. If an agent dies mid-review, GitHub's own **Ready for review**
-button is the way out. Refinement, spike and epic PRs run no review round and ignore the flag.
+action* — until then. The two draft flips are the only guarded transitions: GitHub doesn't guarantee
+delivery order, so one arriving after the merge (or on a `blocked` story) matches no row instead of
+dragging the story back. If an agent dies mid-review, GitHub's own **Ready for review** button is
+the way out. A story blocked in Agent Review whose PR is marked ready meanwhile returns to Agent
+Review on *Unblock*, since that event is spent: drag it on to Ready for Review. Refinement, spike
+and epic PRs run no review round and ignore the flag.
 
 **Manual fallback (required).** Research one-offs and abandoned items have no PR signal (a
 **spike** does — see the `spike` phase; a **bug** rides the `implementation` phase). The detail
@@ -644,7 +646,8 @@ string-match + DB write. Because both phases end in a PR, this single Worker tra
 ### 13.2 Handling
 
 1. Handle only `pull_request` events (`X-GitHub-Event: pull_request`). Read `action`,
-   `pull_request.merged`, `pull_request.draft` (absent reads as false), `pull_request.body`, `pull_request.html_url`, `repository.full_name`.
+   `pull_request.merged`, `pull_request.draft` (absent reads as false), `pull_request.body`,
+   `pull_request.html_url`, `repository.full_name`.
 2. **Parse the frontmatter block** (regex over the body): extract `alfred-ticket` (→ list), `phase`,
    `spec-path`. Ignore PRs with no block (not ours).
 3. For **each** ref, load the `code_items` row (by `ref`) via Supabase REST using the
