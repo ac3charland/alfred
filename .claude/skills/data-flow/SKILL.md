@@ -115,7 +115,9 @@ Realtime subscription exactly when that stops being true. Three do:
 
 `patchStory` / the `patch` reducer are keyed by id and a no-op when absent, so a change for an
 unknown/removed row is ignored; and an echo of the user's own optimistic write re-applies
-identical values, so it's **idempotent** — no self-write filtering. Folders have a single browser
+identical values, so it's **idempotent** — no self-write filtering. The exception is a *sequence*
+of writes to one field (a chevron burst): echoes of the earlier ones are stale — see the Backlog
+reorder notes. Folders have a single browser
 writer and stay pure seed-once.
 
 The shape generalizes: put the "may this payload touch the store?" rule in a **pure function** the
@@ -264,9 +266,9 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   each of the two stories with the other's `priority` (capture the prior pair for rollback) →
   `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
   the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+  It's one `swap_code_priority` RPC (not two PATCHes): one CASE update under the deferred
+  `unique(priority)` constraint, so each row is written **once, to its final rank** — every write
+  is broadcast over realtime, and an intermediate (sentinel) write flashes the row (ALF-250).
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -277,7 +279,10 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
 - `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+  cross-device reorder into an open tab. A chevron **burst** commits one swap at a time, so an
+  earlier step's echo (response or realtime) is OLDER than the screen: the store counts each
+  story's pending swaps (`pendingSwapsRef`) and withholds echoed `priority` until the last one
+  settles (`withoutPendingPriority`) — otherwise the row snaps back mid-burst (ALF-250).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
