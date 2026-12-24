@@ -121,6 +121,9 @@ crons = ["*/2 * * * *", "*/3 * * * *", "17 9 * * *", "*/5 * * * *", "* * * * *"]
 #   It rides the one-minute notify tick: the first tick in the hour from this time claims that
 #   day's digest, so a deploy after the hour starts tomorrow. "" turns it off; a malformed value
 #   logs and turns it off, never the other pings. `GET /` reports which.
+# TODAY_ALERT_TIME — the end of the day for Today messages: when the round-up of the ones still
+#   unanswered goes out, `HH:MM` in the same zone. It also splits the days: a message that becomes
+#   Today after it counts toward the next evening. Off the hour, and turned off, like DIGEST_TIME.
 # DIGEST_MODEL — which model writes the digest's opener, about one call a day. The call shape is
 #   READER_MODEL's (thinking off, with `output_config.effort: 'low'`), so the same constraints
 #   apply. Any failure sends the digest without the opener rather than late.
@@ -132,6 +135,7 @@ READER_DAILY_CAP = "30"
 WIKI_REPO = "ac3charland/knowledge"
 ALFRED_APP_URL = "https://alfred-six-gamma.vercel.app"
 DIGEST_TIME = "07:10"
+TODAY_ALERT_TIME = "20:10"
 DIGEST_MODEL = "claude-sonnet-5-5"
 
 # WORKER_VERSION is deliberately NOT declared here, unlike the two vars above. It is the commit

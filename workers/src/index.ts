@@ -35,7 +35,7 @@ import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
 import {
   type NotifyTickSummary,
-  digestSchedule,
+  dailySchedule,
   runNotifyTick,
   telegramConfig,
 } from './notify/tick';
@@ -132,6 +132,11 @@ export interface Env {
   DIGEST_TIME?: string;
   DIGEST_MODEL?: string;
   /**
+   * When the evening round-up of unanswered Today messages goes out, in the same form — a `[vars]`
+   * entry. A blank or malformed time turns it off.
+   */
+  TODAY_ALERT_TIME?: string;
+  /**
    * The commit this Worker was built from — a plain `[vars]` binding, NOT a secret, injected by
    * the deploy workflow (`--var WORKER_VERSION:<sha>`). A hand-run `wrangler deploy` passes
    * none.
@@ -199,10 +204,10 @@ export const RETENTION_CRON = '17 9 * * *';
 export const READER_CRON = '*/5 * * * *';
 
 /**
- * The notify tick — Telegram pings for a fresh ASAP verdict or a timed task's due minute, and the
- * once-a-day morning digest, which shares this tick's budget rather than taking a trigger — every
- * minute, so a due ping lands at most a minute late and an ASAP ping at most a minute after the
- * judge tick that wrote it. Its own trigger because every other tick is already at its subrequest
+ * The notify tick — Telegram pings for a fresh ASAP verdict, one left unanswered for an hour or a
+ * timed task's due minute, and the once-a-day morning digest and evening round-up, which share this
+ * tick's budget rather than taking a trigger — every minute, so a due ping lands at most a minute
+ * late and an ASAP ping at most a minute after the judge tick that wrote it. Its own trigger because every other tick is already at its subrequest
  * ceiling. This is the account's fifth and LAST Free-plan trigger: the next scheduled feature has
  * to share this tick's budget (idle, it costs one RPC) or move to the paid plan. No step at all,
  * so it cannot collapse onto another schedule (see `POLL_CRON`); coinciding with every other tick
@@ -226,9 +231,16 @@ interface PullRequestPayload {
 
 /** The digest's line in `GET /`: its time and model, or why it is off. */
 function digestState(env: Pick<Env, 'DIGEST_TIME' | 'DIGEST_MODEL'>): string {
-  const schedule = digestSchedule(env.DIGEST_TIME);
+  const schedule = dailySchedule(env.DIGEST_TIME);
   if ('off' in schedule) return schedule.off === 'invalid' ? 'off (DIGEST_TIME invalid)' : 'off';
   return `${schedule.time} · ${env.DIGEST_MODEL ?? 'no model'}`;
+}
+
+/** The evening round-up's part of `GET /`: its time, or why it is off. */
+function todayAlertState(env: Pick<Env, 'TODAY_ALERT_TIME'>): string {
+  const schedule = dailySchedule(env.TODAY_ALERT_TIME);
+  if ('time' in schedule) return schedule.time;
+  return schedule.off === 'invalid' ? 'off (TODAY_ALERT_TIME invalid)' : 'off';
 }
 
 const json = (status: number, data: Record<string, unknown>): Response =>
@@ -264,6 +276,7 @@ export default {
           `instapaper ${instapaperCredentials(env) === undefined ? 'unconfigured' : 'configured'}; ` +
           `telegram ${telegramConfig(env) === undefined ? 'unconfigured' : 'configured'}; ` +
           `digest ${digestState(env)}; ` +
+          `today alert ${todayAlertState(env)}; ` +
           `wiki ${String(env.WIKI_REPO)})`,
       );
     }

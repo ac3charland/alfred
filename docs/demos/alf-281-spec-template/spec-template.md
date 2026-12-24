@@ -125,9 +125,9 @@ guide: #architecture (epic), required. The architecture and data model later sto
 guide: #constraints (epic), required. Constraints and non-goals in full, including what's deliberately
 guide: #split (epic), required. How the work splits into stories: a sketch of the slices and why, not
 guide: #plan (story), required. Files to touch, key snippets (annotated where a reviewer would want to
-guide: #ac (story), required. A checklist a reviewer and the implementing session can verify. Each
-guide: #tests (story), required. Which test tier pins each criterion, red → green.
-guide: #demo (story), required if anything visible changes. Point at the repo's demo-evidence rules;
+guide: #ac (story), required. A checklist a reviewer and the implementing session can verify. Number
+guide: #tests (story), required. Which test tier pins each criterion, by AC#, red → green.
+guide: #demo (story), required if anything visible changes. The demo shows every AC#, so name only
 guide: #out, optional. Why each #not-doing item is out; implementation risks; facts to confirm while
 guide: #after-merge, optional. The human's manual steps in full; #heads-up links here.
 ```
