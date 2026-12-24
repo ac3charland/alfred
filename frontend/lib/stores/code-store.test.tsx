@@ -2,6 +2,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
+import { SpecBody } from '@/components/code/story-detail/spec-body';
 import * as api from '@/lib/api-client';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
@@ -40,6 +41,14 @@ const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
 const mockListCode = jest.mocked(api.listCode);
+
+// react-markdown and remark-gfm are pure ESM, which Jest's transform leaves alone; the spec view
+// only needs its source to reach the DOM here.
+jest.mock('react-markdown', () => ({
+  __esModule: true,
+  default: ({ children }: { children: string }) => <div>{children}</div>,
+}));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
 
 // Capture the realtime UPDATE handler the CodeProvider subscribes, so tests can drive a
 // simulated `code_items` change through it without a live Realtime channel. (Overrides the
@@ -250,6 +259,14 @@ function emitEpicUpdate(row: Epic) {
   });
 }
 
+/**
+ * An UPDATE as Realtime delivers it when the write left a large `spec_markdown` alone: Postgres
+ * stores the value out of line, logical decoding doesn't re-send it, and the KEY is absent.
+ */
+function withoutSpecMarkdown<T extends { spec_markdown: string | null }>(row: T): T {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'spec_markdown')) as T;
+}
+
 /** Override `document.hidden` (jsdom leaves it non-configurable false by default). */
 function setHidden(hidden: boolean) {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
@@ -287,6 +304,12 @@ function makeWrapper(seed: { projects?: Project[]; epics?: Epic[]; stories?: Cod
       </CodeProvider>
     );
   };
+}
+
+/** The open detail modal's spec section for the one seeded story, live off the store. */
+function SpecOfStory() {
+  const story = findStory(useProjectBoard('p1'));
+  return story === undefined ? null : <SpecBody story={story} />;
 }
 
 /** Read the actions + the derived board for one project in a single hook. */
@@ -3915,6 +3938,37 @@ describe('code-store', () => {
       const link = screen.getByRole('link', { name: /review pr/i });
       expect(link).toHaveAttribute('href', prUrl);
     });
+
+    // ALF-277: launching a session from an open story echoes back as exactly this payload.
+    it('keeps the spec on screen when an UPDATE omits the unchanged spec_markdown', () => {
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: '# The plan',
+      });
+      render(<SpecOfStory />, {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      emitUpdate(
+        withoutSpecMarkdown(
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'in_development' }),
+        ),
+      );
+
+      expect(screen.getByTestId('spec-markdown')).toHaveTextContent('The plan');
+    });
+
+    it('still clears the spec when an UPDATE carries spec_markdown as null', () => {
+      const story = makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', spec_markdown: '# The plan' });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', spec_markdown: null }));
+
+      expect(findStory(result.current)?.spec_markdown).toBeNull();
+    });
   });
 
   // The Worker snapshots a merged epic spec onto the `epics` row out of band, so an open board
@@ -3942,6 +3996,21 @@ describe('code-store', () => {
         spec_markdown: '<!doctype html><html><body>Epic plan</body></html>',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
       });
+    });
+
+    it('keeps the epic spec when an UPDATE omits the unchanged spec_markdown', () => {
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({
+          projects: [PROJECT_A],
+          epics: [makeEpic('e1', 'p1', { ref: 'ALF-12', spec_markdown: '# Epic plan' })],
+          stories: [],
+        }),
+      });
+
+      // A rename echoes back without the spec it never touched.
+      emitEpicUpdate(withoutSpecMarkdown({ ...epic, name: 'Renamed' }));
+
+      expect(result.current[0]?.spec_markdown).toBe('# Epic plan');
     });
 
     it('fires no toast — nothing visibly moves on the board for an epic spec', () => {
