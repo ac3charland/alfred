@@ -21,14 +21,18 @@ npm run -s test:integration -w database 2>&1 | grep 'ALF-250'
 ✓ two overlapping swaps sharing a story serialise instead of 409ing on a stale rank (ALF-250) — the second swap waited for the first and swapped from its committed ranks
 ```
 
-The store: a burst holds its place while it syncs, ignores stale echoes, and sends bursts in order:
+The store: a burst holds its place from the first click until its final echo lands, refuses to swap tied rows, sends bursts in order, and a row that unmounts mid-debounce still syncs its swaps:
 
 ```bash
-npm run -s test -w frontend -- lib/stores/code-store.test.tsx -t 'ALF-250' --verbose --reporters=default 2>&1 | grep -E '✓' | sed -E 's/ \([0-9]+ ms\)//; s/^ +//'
+npm run -s test -w frontend -- lib/stores/code-store.test.tsx components/code/backlog/backlog-row.test.tsx -t 'ALF-250' --verbose --reporters=default 2>&1 | grep -E '✓' | sed -E 's/ \([0-9]+ ms\)//; s/^ +//' | LC_ALL=C sort
 ```
 
 ```output
-✓ ignores an earlier step’s response for a story a later step still moves
+✓ applyReorderOptimistic refuses to swap two stories holding the same rank (ALF-250)
 ✓ ignores a realtime echo of an earlier step while the burst is still syncing
+✓ ignores a stale echo that lands before the burst has even been sent
+✓ ignores an earlier step’s echo that trails the burst’s last response, until its own echo lands
+✓ ignores an earlier step’s response for a story a later step still moves
 ✓ sends a second burst only once the first has finished syncing
+✓ still syncs the swaps it queued when it unmounts before the debounce fires (ALF-250)
 ```
