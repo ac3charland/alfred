@@ -134,6 +134,4 @@ once the scope is clear do you write the spec below.
   heading, the chosen option up, the rest one "considered" line), re-rest its plate on the chosen
   option and drop the losers, sweep the behaviour and criteria that hung on the old pick, and
   replace `#revised`.
-- **Don't proactively schedule a check-in on the PR.** CLAUDE.md's "No scheduled
-  check-ins" rule applies here — once the spec PR is open, respond to CI failures or
-  comments that reach you, but don't poll for them on a timer.
+- **Once the PR is open, follow the [`shepherd`](../shepherd/SKILL.md) skill.**

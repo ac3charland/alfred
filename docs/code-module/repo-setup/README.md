@@ -92,6 +92,7 @@ A refinement PR *opening* is a **no-op** for the state machine — the Worker ju
 | the spike skill **folder** (`.claude/skills/spike/` — `SKILL.md` + `assets/`) | the project repo's `.claude/skills/spike/` | The spike-guide convention: how a spike session grounds its research, shapes the findings document, and where that document lives, plus the findings template (`assets/findings-template.html`) it copies. The spike launch prompt references this committed skill; without it a spike session degrades to the prompt's one-line fallback. |
 | the bug skill (`.claude/skills/bug/SKILL.md`) | the project repo's `.claude/skills/bug/SKILL.md` | The bug-guide convention: how a bug-fix session reproduces a defect, pins it with a failing test, keeps the fix to its root cause, and runs the postmortem that traces the bug to its originating PR and commits a write-up under `docs/postmortems/`. The bug launch prompt references this committed skill; without it a bug session falls back to the repo's own testing conventions. |
 | the adversarial-review skill (`.claude/skills/adversarial-review/SKILL.md`) | the project repo's `.claude/skills/adversarial-review/SKILL.md` | The review-round convention: once an implementation, skip-refinement, or bug-fix PR is open, how the session briefs an Opus review subagent, triages its findings, and records each disposition in the PR description. Those three launch prompts carry the review step themselves and reference this skill for the how. |
+| the shepherd skill **folder** (`.claude/skills/shepherd/` — `SKILL.md` + `scripts/`) | the project repo's `.claude/skills/shepherd/` | The open-PR convention: how a session watches its PR once it's open, fixes CI failures and conflicts, and limits its check-ins, plus the script that waits for a conflict with `main`. Every launch prompt references this committed skill; without it a session falls back to the prompt's one-line version. |
 
 ## One-time per-repo setup checklist (Phase C — credentialed)
 
@@ -102,10 +103,11 @@ Run once per project repo, in a local session (needs GitHub admin + the Worker s
 2. **Commit the session guides.** Drop the refinement skill **folder** (`SKILL.md` and `assets/`)
    into `.claude/skills/refinement/`, the epic-refinement skill into
    `.claude/skills/epic-refinement/SKILL.md`, the spike skill **folder** into
-   `.claude/skills/spike/`, the bug skill into `.claude/skills/bug/SKILL.md`, and the
-   adversarial-review skill into `.claude/skills/adversarial-review/SKILL.md`, and commit them.
-   Existing project repos re-copy the whole refinement or spike folder whenever that skill changes —
-   both, when the house stylesheet their templates share changes.
+   `.claude/skills/spike/`, the bug skill into `.claude/skills/bug/SKILL.md`, the
+   adversarial-review skill into `.claude/skills/adversarial-review/SKILL.md`, and the shepherd
+   skill **folder** into `.claude/skills/shepherd/`, and commit them.
+   Existing project repos re-copy the whole refinement, spike or shepherd folder whenever that skill changes —
+   refinement and spike together, when the house stylesheet their templates share changes.
 3. **Add the GitHub webhook.** Repo → Settings → Webhooks → Add webhook:
    - **Payload URL:** the deployed Worker's `POST /github/webhook` route.
    - **Content type:** `application/json`.
