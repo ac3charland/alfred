@@ -51,27 +51,40 @@ const noRootFiles: Rule = {
  * semantic feature name instead of the branch), and `npm run demo -- init` stamps that
  * automatically. A legacy folder named after the branch with content still satisfies it.
  * The rule skips trunk and an undeterminable branch so it only fires on a real feature
- * branch that has no demo at all. It also skips a **docs-only** branch — one whose every
- * change lives under `docs/` — since such a change owes no demo.
+ * branch that has no demo at all. It also skips a **prose-only** branch (see `isProsePath`),
+ * since such a change owes no demo.
  *
  * A **stale base** is the classic false positive: when the branch is behind trunk, the
  * changed-since-trunk diff includes trunk's own intervening (often non-docs) commits, so a
- * genuinely docs-only branch reads as `hasChangesOutsideDocs` and this rule fires. When
+ * genuinely prose-only branch reads as `hasCodeChanges` and this rule fires. When
  * {@link DemosContext.staleBaseTrunkRef} is set the message appends the rebase fix so a
  * future agent doesn't have to rediscover it.
+ *
+ * A **stale trunk ref** (the local `origin/main` is not what the remote has) is reported in
+ * place of the missing demo: the diff is against an old commit, so the fix is a fetch.
  */
 const branchFolder: Rule = {
   name: 'branch-folder',
   description: 'Each feature branch must own a demo, tagged with branch in its front matter.',
   check(demos) {
     if (demos.branchFolder === undefined) return []; // trunk, detached HEAD, or no git.
-    if (!demos.hasChangesOutsideDocs) return []; // docs-only branch owes no demo.
+    if (!demos.hasCodeChanges) return []; // prose-only branch owes no demo.
     if (demos.declaredBranches.includes(demos.branchFolder)) return []; // claimed in front matter.
     if (demos.branchFolderHasContent) return []; // legacy: folder named after the branch.
+    if (demos.outdatedTrunkRef !== undefined) {
+      const remoteBranch = demos.outdatedTrunkRef.replace('origin/', '');
+      return [
+        {
+          rule: 'branch-folder',
+          severity: 'error',
+          message: `your ${demos.outdatedTrunkRef} ref is stale — run git fetch origin ${remoteBranch}, then re-run. The diff against it can't say whether this branch owes a demo.`,
+        },
+      ];
+    }
     const staleHint =
       demos.staleBaseTrunkRef === undefined
         ? ''
-        : ` NOTE: this branch is behind ${demos.staleBaseTrunkRef}, so the changed-file set includes intervening commits from trunk — if this is really a docs-only branch, that stale base is why the exemption didn't apply. Rebase onto current trunk (git fetch origin && git rebase ${demos.staleBaseTrunkRef}) so the diff is docs-only, then re-run.`;
+        : ` NOTE: this branch is behind ${demos.staleBaseTrunkRef}, so the changed-file set includes intervening commits from trunk — if this is really a prose-only branch, that stale base is why the exemption didn't apply. Rebase onto current trunk (git fetch origin && git rebase ${demos.staleBaseTrunkRef}) so the diff is prose-only, then re-run.`;
     return [
       {
         rule: 'branch-folder',

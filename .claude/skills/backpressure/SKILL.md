@@ -85,12 +85,12 @@ Put a check in the **earliest tier where it's actually relevant** — fast feedb
 but a check that's only needed at push/PR time, or that costs seconds, belongs in slow so it
 doesn't tax every commit.
 
-## A docs-only branch skips the slow package suites
+## A prose-only branch skips the slow package suites
 
 `check:slow`'s workspace fan-out is wrapped by `tools/check-scope`, which diffs the branch
-against the trunk merge-base and **skips the wrapped command when every changed path is under
-`docs/`**. A spec, a demo doc, or a lint suggestion cannot break a Storybook snapshot, a
-Playwright flow, or the database integration suite, so those minutes buy nothing:
+against the trunk merge-base and **skips the wrapped command when every changed path is
+prose**. A spec, a demo doc, or a skill edit cannot break a Storybook snapshot, a Playwright
+flow, or the database integration suite, so those minutes buy nothing:
 
 ```jsonc
 // root package.json
@@ -98,26 +98,28 @@ Playwright flow, or the database integration suite, so those minutes buy nothing
 ```
 
 Only the fan-out is wrapped — the branch secret scan and `demo-lint` stay ahead of it, because a
-docs-only push is exactly when they have something to say. One wiring serves both callers of the tier: the pre-push hook and
+prose-only push is exactly when they have something to say. One wiring serves both callers of the tier: the pre-push hook and
 CI's `check-slow` job.
 
 **Every uncertain case runs the full tier**: an unknown diff (no git, no usable trunk ref), an
 empty one (trunk itself), or `CHECK_SCOPE_ALL=1` — the escape hatch for forcing the full tier on a
-docs-only branch.
+prose-only branch.
 
 Two ways a changed-set diff lies about what a push carries, both of which a skip-gate must close:
 
 - **Rename detection hides the source side.** `git diff --name-only` prints only a rename's
-  destination, so moving a spec or a snapshot baseline into `docs/` reads as a docs-only change
+  destination, so moving a spec or a snapshot baseline into `docs/` reads as a prose-only change
   while actually deleting code. Diff with `--no-renames`.
 - **A local trunk can shrink the changed set.** A local `main` holding commits `origin` has not
-  seen pushes the merge-base *forward* and hides them, so a docs-only branch stacked on an
+  seen pushes the merge-base *forward* and hides them, so a prose-only branch stacked on an
   unpushed code commit would skip while the push carries that code out. Never fall back to a local
   trunk while an origin remote exists — treat trunk as unknown and run.
 
-"docs-only" means exactly what `demo-lint`'s `branch-folder` exemption means — `docs` itself or
-anything under `docs/`. Keep the two definitions identical; two gates disagreeing about what
-"no code changed" means is worse than either rule alone.
+"Prose" is defined once, by `isProsePath` in `tools/check-scope/src/prose.ts`, which
+`demo-lint` imports for its `branch-folder` exemption: `docs/**`, `.claude/skills/**` outside
+any `scripts/` folder, and an exact list of root hygiene files (`.gitignore`, `.gitattributes`,
+`.nvmrc`, `.editorconfig`). Widen it there; two gates disagreeing about what "no code changed"
+means is worse than either rule alone.
 
 Wrap a check this way only when a whole class of change **provably cannot affect it**. A check
 that might catch something is a check that runs.

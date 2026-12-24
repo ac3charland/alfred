@@ -25,7 +25,7 @@ describe('chooseTrunkRef', () => {
 
   it('refuses a local trunk while an origin remote exists', () => {
     // The safety rule: a local `main` holding commits origin has not seen pushes the
-    // merge-base forward and HIDES them from the changed set, so a docs-only branch stacked
+    // merge-base forward and HIDES them from the changed set, so a prose-only branch stacked
     // on an unpushed code commit would skip the tier while the push carries that code out.
     // "Trunk unknown" runs the full tier instead.
     expect(
