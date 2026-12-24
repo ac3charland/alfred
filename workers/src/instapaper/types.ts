@@ -6,7 +6,7 @@
 /**
  * The four OAuth 1.0a values, as Worker secrets named exactly as the Vercel env vars the Send
  * route signs with, and holding the same values. Optional because each is set by hand, once: a
- * deployment missing any of them runs without the To Reader leg at all.
+ * deployment missing any of them runs without the To Reader and To Inbox legs at all.
  */
 export interface InstapaperEnv {
   INSTAPAPER_CONSUMER_KEY?: string;
@@ -39,16 +39,44 @@ export interface InstapaperBookmark {
   time: number;
 }
 
-/** The calls the Reader tick and the eval script make. `instapaperClient` implements it. */
+/** One passage the owner highlighted, and what they noted beside it. */
+export interface InstapaperHighlight {
+  highlightId: number;
+  bookmarkId: number;
+  /** The highlighted passage, unescaped. */
+  text: string;
+  /** The owner's note; absent for a highlight without one. */
+  note: string | undefined;
+  /** When it was made, in Unix seconds. */
+  time: number;
+}
+
+/** One folder's bookmarks and every highlight made in them. */
+export interface InstapaperListing {
+  bookmarks: InstapaperBookmark[];
+  highlights: InstapaperHighlight[];
+}
+
+/**
+ * The calls the Reader tick, the To Inbox leg and the eval script make. `instapaperClient`
+ * implements it.
+ */
 export interface InstapaperApi {
   /** The owner's own folders. */
   listFolders(): Promise<InstapaperFolder[]>;
-  /** Up to 500 bookmarks in a folder. Their highlights are To Wiki's business, and dropped. */
+  /** Up to 500 bookmarks in a folder, their highlights dropped. */
   listBookmarks(folderId: number): Promise<InstapaperBookmark[]>;
+  /**
+   * The same listing with its highlights. An answer that carries no list of highlights throws
+   * `unavailable`: read as "no highlights", a changed API would fail silently for good.
+   */
+  listWithHighlights(folderId: number): Promise<InstapaperListing>;
   /** The article's HTML as Instapaper's text view has it; `undefined` when it can't make any. */
   getText(bookmarkId: number): Promise<string | undefined>;
   /** Move a bookmark to Instapaper's Archive. A bookmark that no longer exists counts as done. */
   archive(bookmarkId: number): Promise<void>;
+  /** Move a bookmark into a folder. A bookmark that no longer exists counts as done. */
+  move(bookmarkId: number, folderId: number): Promise<void>;
 }
 
 /**

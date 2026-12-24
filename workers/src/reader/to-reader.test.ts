@@ -37,8 +37,10 @@ function fakeApi(overrides: Partial<InstapaperApi> = {}): InstapaperApi {
   return {
     listFolders: unexpected,
     listBookmarks: unexpected,
+    listWithHighlights: unexpected,
     getText: unexpected,
     archive: unexpected,
+    move: unexpected,
     ...overrides,
   };
 }

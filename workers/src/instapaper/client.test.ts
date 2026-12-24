@@ -103,6 +103,20 @@ describe('the request each method sends', () => {
       '[{"type":"bookmark","bookmark_id":7}]',
       () => client().archive(7),
     ],
+    [
+      'listWithHighlights',
+      '/api/1.1/bookmarks/list',
+      { folder_id: '42', limit: '500' },
+      '{"bookmarks":[],"highlights":[]}',
+      () => client().listWithHighlights(42),
+    ],
+    [
+      'move',
+      '/api/1/bookmarks/move',
+      { bookmark_id: '7', folder_id: '42' },
+      '[{"type":"bookmark","bookmark_id":7}]',
+      () => client().move(7, 42),
+    ],
   ] as const)('%s POSTs %s with its form body, signed', async (_name, path, params, body, call) => {
     const spy = answer(body);
     await call();
@@ -183,6 +197,68 @@ describe('listBookmarks', () => {
   });
 });
 
+describe('listWithHighlights', () => {
+  const BOOKMARK =
+    '{"type":"bookmark","bookmark_id":1,"url":"https://e.com/a","title":"A","time":5}';
+  const READ = { bookmarkId: 1, url: 'https://e.com/a', title: 'A', time: 5 };
+
+  it('reads the API 1.1 object shape, a null note as none', async () => {
+    answer(
+      `{"bookmarks":[${BOOKMARK}],"highlights":[` +
+        '{"highlight_id":9,"bookmark_id":1,"text":"a <b> quote","note":"TODO x","position":3,"time":17},' +
+        '{"highlight_id":"10","bookmark_id":"1","text":"other","note":null,"time":"18"}]}',
+    );
+    await expect(client().listWithHighlights(1)).resolves.toEqual({
+      bookmarks: [READ],
+      highlights: [
+        { highlightId: 9, bookmarkId: 1, text: 'a <b> quote', note: 'TODO x', time: 17 },
+        { highlightId: 10, bookmarkId: 1, text: 'other', note: undefined, time: 18 },
+      ],
+    });
+  });
+
+  it('skips a highlight without its ids, and defaults a missing text and time', async () => {
+    answer(
+      '{"bookmarks":[],"highlights":[{"highlight_id":9},{"bookmark_id":1},' +
+        '{"highlight_id":11,"bookmark_id":1}]}',
+    );
+    await expect(client().listWithHighlights(1)).resolves.toEqual({
+      bookmarks: [],
+      highlights: [{ highlightId: 11, bookmarkId: 1, text: '', note: undefined, time: 0 }],
+    });
+  });
+
+  it('reads the older flat array shape, telling the items apart by type', async () => {
+    answer(
+      `[{"type":"user","user_id":5},${BOOKMARK},` +
+        '{"type":"highlight","highlight_id":9,"bookmark_id":1,"text":"q","note":"TODO","time":2}]',
+    );
+    await expect(client().listWithHighlights(1)).resolves.toEqual({
+      bookmarks: [READ],
+      highlights: [{ highlightId: 9, bookmarkId: 1, text: 'q', note: 'TODO', time: 2 }],
+    });
+  });
+
+  it('takes a flat array with no highlight items as an article with none', async () => {
+    answer(`[${BOOKMARK}]`);
+    await expect(client().listWithHighlights(1)).resolves.toEqual({
+      bookmarks: [READ],
+      highlights: [],
+    });
+  });
+
+  it.each([
+    ['no highlights array', `{"bookmarks":[${BOOKMARK}]}`],
+    ['highlights that are not an array', '{"bookmarks":[],"highlights":{}}'],
+    ['neither shape', '{"user":{}}'],
+  ])('refuses an answer with %s, never reading it as no highlights', async (_label, body) => {
+    answer(body);
+    const error = await failureOf(client().listWithHighlights(1));
+    expect(error.kind).toBe('unavailable');
+    expect(error.message).toBe('bookmarks/list: unavailable (unexpected answer)');
+  });
+});
+
 describe('getText', () => {
   it('answers the HTML Instapaper returns', async () => {
     answer('<html><body><p>The article.</p></body></html>');
@@ -213,6 +289,19 @@ describe('archive', () => {
   it('resolves when the bookmark no longer exists: there is nothing left to archive', async () => {
     answer('[{"type":"error","error_code":1241,"message":"Invalid or missing bookmark_id"}]', 400);
     await expect(client().archive(7)).resolves.toBeUndefined();
+  });
+});
+
+describe('move', () => {
+  it('resolves when the bookmark no longer exists: there is nothing left to move', async () => {
+    answer('[{"type":"error","error_code":1241,"message":"Invalid or missing bookmark_id"}]', 400);
+    await expect(client().move(7, 42)).resolves.toBeUndefined();
+  });
+
+  it('throws for any other refusal, an invalid folder included', async () => {
+    answer('[{"type":"error","error_code":1242}]', 400);
+    const error = await failureOf(client().move(7, 42));
+    expect(error.message).toBe('bookmarks/move: unavailable (error 1242)');
   });
 });
 

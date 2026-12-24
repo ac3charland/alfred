@@ -1,11 +1,11 @@
 /**
- * Instapaper's Full API, as much of it as the Reader's To Reader leg uses: list the owner's
- * folders, list one folder's bookmarks, read a bookmark's text, and archive it.
+ * Instapaper's Full API, as much of it as the To Reader and To Inbox legs use: list the owner's
+ * folders, list one folder's bookmarks (with or without their highlights), read a bookmark's text,
+ * archive it, and move it to another folder.
  *
  * Ported from the knowledge repo's `scripts/lib/instapaper.ts` (the To Wiki command's client),
- * with `archive` added and `move` dropped — the Reader takes a bookmark out of To Reader by
- * archiving it, never by moving it to another folder. The workspaces share no package, so this is
- * a copy on purpose; two deployables coupled through one file would have to change together.
+ * with `archive` added: To Reader takes a bookmark out of its folder by archiving it, To Inbox by
+ * moving it to Reference. The workspaces share no package, so this is a copy on purpose; two deployables coupled through one file would have to change together.
  * Two things differ from the source: this package bans the `null` literal, so a bookmark with no
  * text reads `undefined`; and every call goes through the global `fetch`, which the tests stub,
  * as every other client in this Worker does.
@@ -22,6 +22,7 @@ import type {
   InstapaperEnv,
   InstapaperErrorKind,
   InstapaperFolder,
+  InstapaperHighlight,
 } from './types';
 
 export const INSTAPAPER_API_URL = 'https://www.instapaper.com';
@@ -36,18 +37,19 @@ export const INSTAPAPER_TIMEOUT_MS = 20_000;
 /** get_text's "error generating text": Instapaper couldn't make a text view of the page. */
 export const NO_TEXT_CODE = 1550;
 
-/** "Invalid or missing bookmark_id" — on archive, the owner deleted the bookmark meanwhile. */
+/** "Invalid or missing bookmark_id" — on archive or move, the owner deleted it meanwhile. */
 export const NO_SUCH_BOOKMARK_CODE = 1241;
 
 /**
  * API 1.1 where the knowledge client has run it: `bookmarks/list` there answers with its
- * highlights as a separate array. `archive` is on API 1, as `bookmarks/add` is for the Send route.
+ * highlights as a separate array. `archive` and `move` are on API 1, as `bookmarks/add` is for the Send route.
  */
 const PATHS = {
   listFolders: '/api/1.1/folders/list',
   listBookmarks: '/api/1.1/bookmarks/list',
   getText: '/api/1.1/bookmarks/get_text',
   archive: '/api/1/bookmarks/archive',
+  move: '/api/1/bookmarks/move',
 } as const;
 
 /** The 1040/1041/1042 codes that mean something specific, regardless of HTTP status. */
@@ -143,18 +145,43 @@ function parseBookmark(item: Item): InstapaperBookmark | undefined {
   };
 }
 
+function parseHighlight(item: Item): InstapaperHighlight | undefined {
+  const highlightId = toNumber(item['highlight_id']);
+  const bookmarkId = toNumber(item['bookmark_id']);
+  if (highlightId === undefined || bookmarkId === undefined) return undefined;
+  return {
+    highlightId,
+    bookmarkId,
+    text: typeof item['text'] === 'string' ? item['text'] : '',
+    note: typeof item['note'] === 'string' ? item['note'] : undefined,
+    time: toNumber(item['time']) ?? 0,
+  };
+}
+
 /**
- * `bookmarks/list`'s bookmark items, from either shape: API 1.1's object (`{bookmarks: […],
- * highlights: […]}`) or the older flat array of typed items. `undefined` when it is neither.
+ * One kind of item out of a `bookmarks/list` answer, from either shape: API 1.1's object
+ * (`{bookmarks: […], highlights: […]}`) or the older flat array of typed items, where none of a
+ * type is an empty list. Throws when the answer has no such list at all.
  */
-function bookmarkItems(value: unknown): Item[] | undefined {
-  if (Array.isArray(value)) {
-    return value.filter((entry): entry is Item => isItem(entry) && entry['type'] === 'bookmark');
+function listedItems<T>(
+  value: unknown,
+  kind: 'bookmark' | 'highlight',
+  parse: (item: Item) => T | undefined,
+): T[] {
+  const list = isItem(value) ? value[`${kind}s`] : value;
+  if (!Array.isArray(list)) {
+    throw new InstapaperError(
+      callLabel(PATHS.listBookmarks),
+      'unavailable',
+      undefined,
+      'unexpected answer',
+    );
   }
-  if (isItem(value) && Array.isArray(value['bookmarks'])) {
-    return value['bookmarks'].filter((entry) => isItem(entry));
-  }
-  return undefined;
+  const flat = Array.isArray(value);
+  return toItems(list)
+    .filter((item) => !flat || item['type'] === kind)
+    .map((item) => parse(item))
+    .filter((parsed) => parsed !== undefined);
 }
 
 /** `/api/1.1/bookmarks/list` → `bookmarks/list`, the label an `InstapaperError` names. */
@@ -248,6 +275,11 @@ export function instapaperClient(
     return parsed.value;
   }
 
+  /** One folder's raw listing, at the API's largest page. */
+  function listFolder(folderId: number): Promise<unknown> {
+    return postJson(PATHS.listBookmarks, { folder_id: String(folderId), limit: '500' });
+  }
+
   return {
     async listFolders() {
       const folders: InstapaperFolder[] = [];
@@ -259,25 +291,15 @@ export function instapaperClient(
     },
 
     async listBookmarks(folderId) {
-      const value = await postJson(PATHS.listBookmarks, {
-        folder_id: String(folderId),
-        limit: '500',
-      });
-      const items = bookmarkItems(value);
-      if (items === undefined) {
-        throw new InstapaperError(
-          callLabel(PATHS.listBookmarks),
-          'unavailable',
-          undefined,
-          'unexpected answer',
-        );
-      }
-      const bookmarks: InstapaperBookmark[] = [];
-      for (const item of items) {
-        const bookmark = parseBookmark(item);
-        if (bookmark !== undefined) bookmarks.push(bookmark);
-      }
-      return bookmarks;
+      return listedItems(await listFolder(folderId), 'bookmark', parseBookmark);
+    },
+
+    async listWithHighlights(folderId) {
+      const value = await listFolder(folderId);
+      return {
+        bookmarks: listedItems(value, 'bookmark', parseBookmark),
+        highlights: listedItems(value, 'highlight', parseHighlight),
+      };
     },
 
     /**
@@ -305,6 +327,11 @@ export function instapaperClient(
     async archive(bookmarkId) {
       // A bookmark the owner deleted since the listing is as out of To Reader as an archived one.
       await postJson(PATHS.archive, { bookmark_id: String(bookmarkId) }, NO_SUCH_BOOKMARK_CODE);
+    },
+
+    async move(bookmarkId, folderId) {
+      const params = { bookmark_id: String(bookmarkId), folder_id: String(folderId) };
+      await postJson(PATHS.move, params, NO_SUCH_BOOKMARK_CODE);
     },
   };
 }
