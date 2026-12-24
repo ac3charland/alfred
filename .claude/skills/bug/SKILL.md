@@ -6,7 +6,7 @@ description: >
   whenever you're handed a bug: a bug-fix session, a story titled `Bug: …`, or a prompt asking you
   to reproduce and fix a defect or run a bug postmortem. Trigger on: "fix the bug", "bug-fix
   session", "reproduce the bug", "root cause", "regression test", "it used to work",
-  "postmortem", "which PR broke this", or a bug launch prompt. For work built from a committed
+  "bug postmortem", "which PR broke this", or a bug launch prompt. For work built from a committed
   spec use the implement-spec skill; for a research question, the spike skill.
 ---
 
@@ -46,7 +46,7 @@ wearing a diff.
 7. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
    tool's `model: "opus"`, whatever model you are — briefed per the adversarial-review skill's
    checklist — it owns what the brief holds, the demo doc among them — but not your diagnosis: it
-   judges whether the fix hits the root cause, and reads the postmortem only after that. Tell it
+   judges whether the fix hits the root cause before it reads the postmortem. Tell it
    to report only. Dispatch it in the background and wait for its completion notification (the
    adversarial-review skill says how) — that wait is your own work, not a check-in.
 8. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones — a new
