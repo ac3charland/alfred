@@ -17,11 +17,13 @@ This story skipped refinement, so the criteria below are the plan agreed in the 
 | "showboat skill [is] just for using the CLI" | [Two skills, two jobs](#two-skills-two-jobs) |
 | "Workflow should be explicit about steps" | [The steps](#the-steps) |
 | "tie demo artifacts to the spec": a coverage table, one row per criterion | [A cold run on ALF-373](#a-cold-run-on-alf-373) |
+| "older specs are cited by quoting" | [A cold run on ALF-373](#a-cold-run-on-alf-373) |
+| With no spec, the demo ties to the agreed plan or the bug report | This table, for a plan; [A cold run on a bug report](#a-cold-run-on-a-bug-report) |
 | "Allow an explicit 'not shown' row", only when nothing is observable | [A cold run on ALF-289](#a-cold-run-on-alf-289) |
 | "Add AC1, AC2… to template" | [Criterion ids in the spec template](#criterion-ids-in-the-spec-template) |
 | "The adversarial reviewer checks the table against the spec" | [Where the table is used](#where-the-table-is-used) |
-| Added · `implement-spec` has a numbered demo step before the PR opens | [Where the table is used](#where-the-table-is-used) |
-| Added · the timezone screenshot recipe runs; the old one could not | [A recipe that runs](#a-recipe-that-runs) |
+| Added · the spec, bug and epic workflows each have a demo step before the PR opens | [Where the table is used](#where-the-table-is-used) |
+| Added · the timezone and live-app screenshot recipes run; the old ones could not | [Recipes that run](#recipes-that-run) |
 
 ## Two skills, two jobs
 
@@ -100,7 +102,7 @@ links to no section:    0
 not shown:              0
 ```
 
-The criteria the shipped demo skipped silently each have a row, linked to a planned section:
+ALF-373 predates criterion ids, so its rows quote the spec. The criteria the shipped demo skipped silently each have one, linked to a planned section:
 
 ```bash
 grep -E 'second ASAP|drained…|Thread route given' docs/demos/create-demo-workflow/cold-run-alf-373.md
@@ -132,7 +134,25 @@ not shown:              1
 | "WikiPicks’ Storybook baselines don’t move, and check is green" | Not shown: the claim is that nothing differs, and a green check is the gates' own output; pinned by the Storybook image snapshots of `post-row.stories.tsx`, `WikiNothingTicked`, `WikiTwoTicked`, `WikiSending`, `WikiAllSent` and `WikiPickedAcrossSections` |
 ```
 
-Both runs also listed what they had to guess at, and the skill was tightened after each. The wording that produced 13 `Added` rows here is one of those: only what a user would notice qualifies now. No third run has tested that last edit.
+Both runs also listed what they had to guess at, and the skill was tightened after each. The wording that produced 13 `Added` rows here is one of those: only what a user would notice qualifies now.
+
+## A cold run on a bug report
+
+ALF-369 was a bug, so it has no spec. A third cold agent got only the report ("I leave the tab open overnight and in the morning Today still shows yesterday's list") and took its rows from that ([its table](cold-run-alf-369.md)):
+
+```bash
+grep '^|' docs/demos/create-demo-workflow/cold-run-alf-369.md
+```
+
+```output
+| Criterion | Shown by |
+| --- | --- |
+| "I leave the tab open overnight and in the morning Today still shows yesterday's list" | [Across midnight](#across-midnight) |
+| Same cause: a task row's ⋯ menu keeps yesterday's dates behind its Due presets (Today, Tomorrow, Next week) after midnight | [Due presets after midnight](#due-presets-after-midnight) |
+| Added · a due date that carries a later time today is listed in Today | [Due date with a time of day](#due-date-with-a-time-of-day) |
+```
+
+This run followed the tightened `Added` rule and used it once. Its second row found a place the shipped fix missed: the row menu's Due presets still write yesterday's date after midnight. A throwaway E2E run confirmed it. It needs its own bug story, so the bug row now says to list only the places the fix repairs.
 
 ## Criterion ids in the spec template
 
@@ -144,39 +164,43 @@ The template's acceptance criteria as they render, with ids in the same style as
 
 ## Where the table is used
 
-`implement-spec` now has the demo as a numbered step, between building and opening the PR:
+`implement-spec` and `bug` now have the demo as a numbered step before the PR opens, and `implement-epic` has it before the one push:
 
 ```bash
-grep -A1 -E '^[345]\. ' .claude/skills/implement-spec/SKILL.md
+cd .claude/skills && grep -hE '^[0-9]\. \*\*(Demo|.*pen the PR)' implement-spec/SKILL.md bug/SKILL.md && grep -A1 'demo it against' implement-epic/SKILL.md
 ```
 
 ```output
-3. **Build it test-first, pinning every requirement with a test**, so the spec's intent survives
-   as executable back-pressure once the document is gone. (CLAUDE.md owns the TDD workflow.)
 4. **Demo it against the spec.** Follow the create-demo skill: its coverage table carries a row for
-   every acceptance criterion, *Review focus* included.
 5. **Archive the spec and open the PR** with its `alfred` block (see below).
-6. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
+5. **Demo the fix**, before and after, where the repo calls for a demo (here, the `create-demo` skill).
+6. **Open the PR** with the `alfred` block below.
+— that commit is the slice's durable record (below). When the epic is done, demo it against the epic
+spec where the repo calls for a demo (here, the `create-demo` skill), then push once.
 ```
 
-And `adversarial-review` briefs the reviewer to check the table against its source:
+And `adversarial-review` briefs the reviewer to check the table against its source, and to report a doc that has none:
 
 ```bash
-sed -n '/If the doc carries a/,/isn.t spent on the demo alone/p' .claude/skills/adversarial-review/SKILL.md
+sed -n '/Where those$/,/isn.t spent on the demo alone/p' .claude/skills/adversarial-review/SKILL.md
 ```
 
 ```output
-  the repo's demo conventions call for (a UI change shown, not test output). If the doc carries a
-  coverage table, check it against that source, not against itself: every criterion has a row, each
-  link shows what its row claims, and each *Not shown* row really has nothing to observe and names a
-  test that pins it. If the doc doesn't show each required behavior actually happening — or there's no
-  demo where the repo owes one — that is the report's **first finding**, ahead of the code findings: a
-  diff that reads right can still do the wrong thing. It then finishes the code review; the round
-  isn't spent on the demo alone.
+  the repo's demo conventions call for (a UI change shown, not test output). Where those
+  conventions call for a coverage table, a doc without one is a finding. Check the table against that
+  source, not against itself: every criterion has a row, each link shows what its row claims, and each
+  *Not shown* row really has nothing to observe and names a test that pins it. If the doc doesn't show
+  each required behavior actually happening — or there's no demo where the repo owes one — that is the
+  report's **first finding**, ahead of the code findings: a diff that reads right can still do the
+  wrong thing. It then finishes the code review; the round isn't spent on the demo alone.
 ```
 
-## A recipe that runs
+## Recipes that run
 
 The old timezone recipe ran its script through `tsx`, which the repo doesn't install (`ERR_MODULE_NOT_FOUND`), and passed the viewport to `BrowserContext.newPage()`, which takes no options, so it was ignored. This shot came from the new reference's snippet, extracted verbatim and run with plain `node` against the served Storybook: a task due today, with the clock at Dec 31 in America/Chicago, at the 1280×200 viewport it asks for.
 
 ![](create-demo-workflow-image-3.png)
+
+The live-app example seeded an unclassified item, whose row has no checkbox, so its click timed out. Seeding a task, it runs to its last shot:
+
+![](create-demo-workflow-image-4.png)
