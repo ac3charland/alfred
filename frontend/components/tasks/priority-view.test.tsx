@@ -118,6 +118,15 @@ describe('PriorityView', () => {
     expect(screen.getByRole('link', { name: 'Child high' })).toBeInTheDocument();
   });
 
+  it('does not list a subtask whose parent is not in the store', () => {
+    renderWithProviders(<PriorityView />, {
+      tasks: [makeItem('Orphan', { parent_id: 'gone', priority: 'high' }), makeItem('Top level')],
+    });
+
+    expect(indexOf('Orphan')).toBe(-1);
+    expect(indexOf('Top level')).toBe(0);
+  });
+
   it('rolls a High/overdue active subtask up so its Low parent outranks a Medium task', () => {
     renderWithProviders(<PriorityView />, {
       tasks: [

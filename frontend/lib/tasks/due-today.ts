@@ -1,6 +1,5 @@
 import { isDueTodayOrOverdue } from '@/lib/date-utils';
-import { type PriorityKey, bestKeyByDue, compareKeyByDue, ownKey } from '@/lib/priority';
-import { stableSorted } from '@/lib/sort';
+import { sortNodesBy } from '@/lib/tasks/task-sort';
 import type { ItemNode } from '@/lib/tree';
 
 /**
@@ -25,22 +24,9 @@ function isDueInSubtree(node: ItemNode): boolean {
 }
 
 /**
- * The most URGENT key across a task and its active descendants — earliest due date first, the
- * higher level breaking a tie. The urgency-first mirror of the By-Priority effective key, so a
- * parent sorts by the deadline actually driving it rather than by its own (possibly absent) one.
- */
-function urgentKey(node: ItemNode): PriorityKey {
-  let key = ownKey(node);
-  for (const child of node.children) {
-    if (child.status === 'active') key = bestKeyByDue(key, urgentKey(child));
-  }
-  return key;
-}
-
-/**
  * The Today forest: the top-level tasks that are due today or already overdue — by their own due
- * date or through an active subtask — ordered **most overdue first**, then today's, with the
- * priority level breaking a same-date tie and `created_at` as the final stable tiebreak.
+ * date or through an active subtask — ranked by {@link sortNodesBy} in `due` mode: **most
+ * overdue first**, then today's, with the priority level breaking a same-date tie.
  *
  * Urgency leads here (the opposite of By-Priority, where the level leads): the view's whole
  * filter is a deadline, so a Low-priority task that is a week late outranks a High-priority one
@@ -51,10 +37,5 @@ export function rankDueToday(roots: readonly ItemNode[], showCompleted: boolean)
   const visible = roots.filter(
     (node) => (showCompleted || node.status === 'active') && isDueInSubtree(node),
   );
-  return stableSorted(
-    visible,
-    (a, b) =>
-      compareKeyByDue(urgentKey(a), urgentKey(b)) ||
-      Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
+  return sortNodesBy(visible, 'due');
 }

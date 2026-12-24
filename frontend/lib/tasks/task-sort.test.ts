@@ -91,12 +91,41 @@ describe('sortNodesBy, in priority mode', () => {
     expect(sorted[0]?.children.map((child) => child.id)).toStrictEqual(['c-low', 'c-high']);
   });
 
-  it('ranks by each node OWN priority (no subtree rollup) — a Low parent stays below Medium', () => {
+  it('ranks a parent by its highest-priority active descendant, at any depth', () => {
     const tree = [
       node('medium', { priority: 'medium' }),
       node('low-parent', { priority: 'low' }, [
-        node('child', { priority: 'high', parent_id: 'low-parent' }),
+        node('child', { parent_id: 'low-parent' }, [
+          node('grandchild', { priority: 'high', parent_id: 'child' }),
+        ]),
       ]),
+    ];
+
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['low-parent', 'medium']);
+  });
+
+  it('takes the driving descendant due date along with its level', () => {
+    const tree = [
+      node('high-later', { priority: 'high', due_date: '2026-03-01' }),
+      node('low-parent', { priority: 'low' }, [
+        node('child', { priority: 'high', due_date: '2026-02-01', parent_id: 'low-parent' }),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual([
+      'low-parent',
+      'high-later',
+    ]);
+  });
+
+  it('does not let a completed subtask, or anything beneath it, lift its parent', () => {
+    const tree = [
+      node('low-parent', { priority: 'low' }, [
+        node('done', { priority: 'high', status: 'completed', parent_id: 'low-parent' }, [
+          node('under-done', { priority: 'high', parent_id: 'done' }),
+        ]),
+      ]),
+      node('medium', { priority: 'medium' }),
     ];
 
     expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['medium', 'low-parent']);
@@ -150,6 +179,17 @@ describe('sortNodesBy, in due-date mode', () => {
     ];
 
     expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['older', 'newer']);
+  });
+
+  it('ranks a parent by the most urgent date among its active descendants', () => {
+    const tree = [
+      node('dated', { due_date: '2026-03-01' }),
+      node('undated-parent', {}, [
+        node('child', { due_date: '2026-02-01', parent_id: 'undated-parent' }),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['undated-parent', 'dated']);
   });
 
   it('leaves every subtask group exactly as received', () => {
