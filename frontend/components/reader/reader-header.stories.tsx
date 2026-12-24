@@ -1,6 +1,7 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 
+import { SortMenu } from '@/components/atoms/sort-menu';
 import { makeCommAccount } from '@/lib/comms/fixtures';
 import {
   READER_HEALTH_FIXTURE_NOW,
@@ -8,6 +9,7 @@ import {
   makeReaderHealth,
   makeReaderPost,
 } from '@/lib/reader/fixtures';
+import { DEFAULT_READER_SORT, READER_SORT_OPTIONS } from '@/lib/reader/post-sort';
 import type { ReaderPostListItem } from '@/lib/types';
 
 import { ReaderHeader } from './reader-header';
@@ -177,5 +179,23 @@ export const InstapaperNeverSucceeded: Story = {
       health: makeReaderHealth('live', makeInstapaperHealth('refused', NOW), NOW),
       account: LIVE_ACCOUNT,
     },
+  },
+};
+
+/** With the reading list's sort off its default, beside all three dots — the widest header. */
+export const SortedOldestFirst: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth('live', makeInstapaperHealth('live', NOW), NOW),
+      account: LIVE_ACCOUNT,
+    },
+    controls: (
+      <SortMenu
+        options={READER_SORT_OPTIONS}
+        value="oldest"
+        defaultValue={DEFAULT_READER_SORT}
+        onChange={() => {}}
+      />
+    ),
   },
 };
