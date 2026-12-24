@@ -2161,6 +2161,21 @@ describe('code-store', () => {
         expect(mockReorderCode).not.toHaveBeenCalled();
       });
 
+      it('applyReorderOptimistic refuses to swap two stories holding the same rank (ALF-250)', () => {
+        const tied = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 1 });
+        const { result } = renderHook(() => useCodeActions(), {
+          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, tied] }),
+        });
+
+        let step: ReturnType<CodeActions['applyReorderOptimistic']> = null;
+        act(() => {
+          step = result.current.applyReorderOptimistic('ALF-1', 'ALF-2');
+        });
+
+        // Nothing would move on screen, but the server would still exchange the real ranks.
+        expect(step).toBeNull();
+      });
+
       it('commitReorderBatch sends one call per step, in order, and reconciles from each response', async () => {
         mockReorderCode.mockResolvedValue([
           makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
@@ -2313,6 +2328,34 @@ describe('code-store', () => {
           emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
 
           expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        });
+
+        it('ignores a stale echo that lands before the burst has even been sent', () => {
+          const { result } = renderBurst();
+
+          // An earlier burst's echo arriving inside the row's debounce window.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        });
+
+        it('ignores an earlier step’s echo that trails the burst’s last response, until its own echo lands', async () => {
+          mockReorderCode
+            .mockResolvedValueOnce(firstSwapRows)
+            .mockResolvedValueOnce(secondSwapRows);
+          const { result, steps } = renderBurst();
+          await act(async () => {
+            await result.current.actions.commitReorderBatch([...steps]);
+          });
+
+          // Realtime delivers swap #1's write after swap #2 has already answered.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+
+          // Once the final write's echo lands, later realtime changes apply again.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }));
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0 }));
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-1', 'ALF-2', 'ALF-3']);
         });
 
         it('sends a second burst only once the first has finished syncing', async () => {

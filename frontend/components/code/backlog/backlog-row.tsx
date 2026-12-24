@@ -108,6 +108,17 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
     // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
   }, MOVE_SYNC_DEBOUNCE_MS);
 
+  // A row that leaves the list inside the debounce window (a filter change, a navigation) still
+  // syncs what it queued: the store already shows those swaps, and counts them as unsynced.
+  React.useEffect(() => {
+    const queued = reorderStepsRef;
+    return () => {
+      const steps = queued.current;
+      queued.current = [];
+      if (steps.length > 0) void commitReorder(steps);
+    };
+  }, [commitReorder]);
+
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
     const step = applyReorder(storyRef, neighbourRef);

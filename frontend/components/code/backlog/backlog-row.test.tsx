@@ -78,7 +78,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
   const applyMove = makeApplyMoveStub(moveReturns);
   const commitMove = jest.fn().mockResolvedValue(undefined);
 
-  render(
+  const { unmount } = render(
     <ul>
       <BacklogRow
         story={makeStory()}
@@ -98,6 +98,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
     </ul>,
   );
   return {
+    unmount,
     applyReorder,
     commitReorder,
     reorderReturns,
@@ -250,6 +251,23 @@ describe('BacklogRow', () => {
       });
 
       expect(commitReorder).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('still syncs the swaps it queued when it unmounts before the debounce fires (ALF-250)', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const { commitReorder, reorderReturns, unmount } = renderRow();
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+      // The row leaves the list (a filter change, a navigation) inside the debounce window.
+      unmount();
+
+      // Dropping the step would leave the swap on screen but never on the server.
+      expect(commitReorder).toHaveBeenCalledWith(reorderReturns);
     } finally {
       jest.useRealTimers();
     }

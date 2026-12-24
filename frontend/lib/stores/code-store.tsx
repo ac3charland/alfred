@@ -78,6 +78,9 @@ export const STATE_LABELS: Record<HappyPathState, string> = {
  */
 const NO_SPEC_PHASES = new Set<LaunchPhase>(['bypass', 'spike', 'bug']);
 
+/** How long a settled Backlog swap waits for realtime to echo its final rank (ALF-250). */
+const ECHO_WAIT_MS = 5000;
+
 /** The off-board escape states — rendered via a card treatment, never a column of their own. */
 export function isEscapeState(state: CodeFactoryState | null): boolean {
   return state === 'blocked' || state === 'abandoned';
@@ -570,11 +573,15 @@ export function CodeProvider({
 
   // Backlog swaps don't commute, so every burst syncs strictly after the one before it (ALF-250).
   const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
-  // How many committed-but-unsynced swaps still move each story (by item_id). Until a story's
+  // How many applied-but-unsynced swaps still move each story (by item_id). Until a story's
   // last one lands, any server priority for it (an earlier step's response, a realtime echo) is
   // older than what the store already shows, and applying it rewinds the row, often onto a
   // neighbour's rank, where the next swap between the two changes nothing.
   const pendingReordersRef = React.useRef(new Map<string, number>());
+  // Once a story's last swap has answered, realtime may still be replaying the burst's earlier
+  // writes. Hold its priority until the echo of the final rank arrives (or a few seconds pass,
+  // if realtime never delivers it).
+  const awaitedEchoRef = React.useRef(new Map<string, { priority: number; until: number }>());
 
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
@@ -583,7 +590,9 @@ export function CodeProvider({
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
   // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent).
+  // an echo of the user's own optimistic write re-applies identical values (idempotent). The one
+  // exception is a Backlog swap burst, whose echoes replay intermediate ranks: their priority is
+  // held back (see `pendingReordersRef`).
   React.useEffect(() => {
     const supabase = createClient();
 
@@ -611,7 +620,14 @@ export function CodeProvider({
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
       const patch = deliveredColumns(codeItemToStoryPatch(row));
-      if (pendingReordersRef.current.has(row.item_id)) delete patch.priority;
+      const awaited = awaitedEchoRef.current.get(row.item_id);
+      if (
+        awaited !== undefined &&
+        (row.priority === awaited.priority || Date.now() > awaited.until)
+      )
+        awaitedEchoRef.current.delete(row.item_id);
+      if (pendingReordersRef.current.has(row.item_id) || awaitedEchoRef.current.has(row.item_id))
+        delete patch.priority;
       dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
@@ -1257,6 +1273,12 @@ export function CodeProvider({
         if (aItemId === null || bItemId === null) return null;
         const aPriorityBefore = a.priority;
         const bPriorityBefore = b.priority;
+        // Two rows on one rank would look unmoved here yet still trade real ranks on the server.
+        if (aPriorityBefore === bPriorityBefore) return null;
+        const pending = pendingReordersRef.current;
+        for (const itemId of [aItemId, bItemId]) {
+          pending.set(itemId, (pending.get(itemId) ?? 0) + 1);
+        }
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
@@ -1269,11 +1291,6 @@ export function CodeProvider({
           if (left > 0) pending.set(itemId, left);
           else pending.delete(itemId);
         };
-        for (const step of steps) {
-          for (const itemId of [step.aItemId, step.bItemId]) {
-            pending.set(itemId, (pending.get(itemId) ?? 0) + 1);
-          }
-        }
         const run = async () => {
           for (const [index, step] of steps.entries()) {
             try {
@@ -1285,6 +1302,11 @@ export function CodeProvider({
               for (const row of rows) {
                 const patch = codeItemToStoryPatch(row);
                 if (pending.has(row.item_id)) delete patch.priority;
+                else
+                  awaitedEchoRef.current.set(row.item_id, {
+                    priority: row.priority,
+                    until: Date.now() + ECHO_WAIT_MS,
+                  });
                 dispatch({ type: 'patchStory', itemId: row.item_id, patch });
               }
             } catch {
@@ -1312,7 +1334,7 @@ export function CodeProvider({
             }
           }
         };
-        const synced = reorderQueueRef.current.then(run);
+        const synced = reorderQueueRef.current.then(run, run);
         reorderQueueRef.current = synced;
         return synced;
       },
