@@ -72,10 +72,10 @@ by whichever merged first.
 - **Never rename an applied migration** — everything on `main` is (`migrate.yml` runs on every
   push). Under a new filename the ledger sees it as pending and runs it again.
 - **A clash already on `main`** (it got past the checks; every PR's `check-fast` is now red): rename
-  the newer file if `migrate.yml` has not applied it yet; once both are applied, add the pair to
+  the newer file if `migrate.yml` has not applied it yet; once both are applied, add the files to
   `LEGACY_SHARED_NUMBERS` in its own PR, by exact filename.
-- **Three legacy pairs are grandfathered** (`0031`, `0041`, `0042`) the same way, so a third file at
-  any of those numbers still fails. A unit test keeps their files on disk.
+- **Four legacy clashes are grandfathered** (`0031`, `0041`, `0042`, `0060`) the same way, so another
+  file at any of those numbers still fails. A unit test keeps their files on disk.
 - **A `.sql` file with no numeric prefix fails too:** the applier still runs it, sorted by name, but
   it can never be checked for a clash.
 - **Where it runs and what it can see.** Hooks lint your branch only, so a sibling PR's number is
