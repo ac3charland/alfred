@@ -85,6 +85,31 @@ test.describe('drag a task to a folder', () => {
     ).toBeVisible();
   });
 
+  test('files an inbox task into the folder it is already labelled with (ALF-216)', async ({
+    page,
+    seed,
+  }) => {
+    // The classifier's state: a folder filled in, but no dispatch yet. The row still lives in
+    // the Inbox, so dropping it on that very folder is a real move, not a no-op.
+    const work = makeFolder('Work');
+    await seed({
+      folders: [work],
+      items: [
+        makeItem('Labelled task', { item_type: 'task', folder_id: work.id, dispatched_at: null }),
+      ],
+    });
+    await page.goto('/?view=inbox');
+
+    const list = page.getByRole('list', { name: 'Tasks' });
+    const workFolder = page.getByRole('link', { name: 'Work' });
+
+    await dragOnto(page, list.getByText('Labelled task'), workFolder);
+
+    await expect(list.getByText('Labelled task')).toBeHidden();
+    await workFolder.click();
+    await expect(list.getByText('Labelled task')).toBeVisible();
+  });
+
   test('a code-classified inbox item is not draggable onto a folder (ALF-239)', async ({
     page,
     seed,
