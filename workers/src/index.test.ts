@@ -17,7 +17,7 @@ import * as pricingRefresh from './pricing/refresh';
 import * as readerScheduled from './reader/scheduled';
 import * as wikiSync from './wiki/sync';
 
-const env: Env = {
+const env = {
   GITHUB_WEBHOOK_SECRET: 'webhook-secret',
   GITHUB_TOKEN: 'pat-123',
   SUPABASE_URL: 'https://proj.supabase.co',
@@ -28,7 +28,7 @@ const env: Env = {
   WIKI_REPO: 'ac3charland/knowledge',
   READER_MODEL: 'claude-sonnet-5',
   READER_DAILY_CAP: '30',
-};
+} satisfies Env;
 
 type FetchArgs = Parameters<typeof worker.fetch>;
 

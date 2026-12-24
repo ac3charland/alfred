@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-300 — Hold PRs in agent review out of the merge path</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+/* The switcher: one per plate, in the document's chrome above the mount, never inside the canvas. */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=before]:checked) [data-opt=after],#p1:has([value=after]:checked) [data-opt=before]{display:none}
+
+/* App tokens: frontend/app/globals.css (dark :root + @theme accents). Geometry: swimlane.tsx /
+   swimlane.styles.ts (lane), epic-block.tsx (epic row), story-card.tsx (card), card-chip.tsx (chip). */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+@font-face{font-family:"Geist Mono";font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-mono.woff2) format("woff2")}
+.app{--background:#0a0e17;--foreground:#e8edf5;--surface:#0f1626;--border:#1e2a3f;--muted-fg:#8a96a8;
+  --secondary:#1e2a3f;--teal:#4fd1e0;--blue:#60a5fa;
+  background:var(--background);color:var(--foreground);overflow:hidden;padding:12px;
+  font:14px/1.45 Geist,system-ui,sans-serif}
+.app *{box-sizing:border-box;margin:0}
+.app code{font:inherit}
+.app .ep{border:1px solid var(--border);border-radius:.75rem;background:rgb(15 22 38/.5)}
+.app .ep-h{display:flex;align-items:center;gap:.5rem;padding:.75rem 1rem;font-weight:500}
+.app .ep-ref{font:12px "Geist Mono",ui-monospace,monospace;color:var(--muted-fg)}
+.app .lanes{display:flex;gap:.5rem;overflow-x:auto;padding:.75rem .5rem .25rem}
+.app .ln{flex:0 0 9.5rem;display:flex;flex-direction:column;border-radius:.5rem;background:rgb(10 14 23/.4)}
+.app .ln-h{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.5rem .75rem}
+.app .ln-t{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.025em;color:var(--muted-fg)}
+.app .ln-n{flex-shrink:0;border-radius:999px;background:var(--secondary);padding:.125rem .375rem;font-size:11px;font-weight:500;color:var(--muted-fg)}
+.app .ln-b{display:flex;flex-direction:column;gap:.5rem;padding:0 .5rem .5rem}
+.app .empty{padding:.5rem .25rem;font-size:11px;color:rgb(138 150 168/.5)}
+.app .cd{border:1px solid var(--border);border-radius:.5rem;background:var(--surface)}
+.app .cd-b{display:block;padding:.5rem .75rem}
+.app .cd-ref{font:500 11px "Geist Mono",ui-monospace,monospace;color:var(--teal)}
+.app .cd-t{display:block;margin-top:.25rem;font-size:13px;line-height:1.35;color:var(--foreground)}
+.app .cd-f{display:flex;flex-wrap:wrap;gap:.375rem;padding:0 .75rem .5rem}
+.app .chip{display:inline-flex;align-items:center;gap:.375rem;border:1px solid rgb(96 165 250/.4);border-radius:.375rem;background:rgb(96 165 250/.1);padding:.25rem .5rem;font-size:11px;font-weight:500;color:var(--blue)}
+.app .chip svg{width:12px;height:12px}
+.app .new{outline:1px dashed rgb(79 209 224/.55);outline-offset:2px}
+.sample{margin:0;padding:12px 14px;background:var(--paper);color:var(--ink);font:.8125rem/1.55 var(--f-mono);white-space:pre-wrap;box-shadow:var(--shadow)}
+.sample mark{background:color-mix(in srgb,var(--teal) 18%,transparent);color:inherit}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>300</span><span class="sep"> — </span><span class="ttl">Hold PRs in agent review out of the merge path</span></h1>
+  <p class="change" id="change">Implementation, bypass and bug PRs open as drafts and wait in a new Agent Review lane until the agent's review round marks them ready, so you never merge mid-review.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d4">D4</a>Does Agent Review ask anything of you?</h3>
+      <p class="pick">No: it stays out of Needs human action and has no Review PR chip.</p>
+      <p class="why">The lane is just a status; a chip would invite the early merge.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d5">D5</a>What if a PR opens non-draft?</h3>
+      <p class="pick">It lands in Ready for Review, as today: no gate.</p>
+      <p class="why">Older sessions, and repos that can't make drafts, keep working.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d6">D6</a>What if the PR goes back to draft?</h3>
+      <p class="pick">The card returns to Agent Review.</p>
+      <p class="why">The draft flag stays the single source of truth.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d1">D1</a>What signals the review is done?</h3>
+      <p class="pick">Agent opens a draft PR and marks it ready after its review round.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d2">D2</a>Where does an in-review story sit?</h3>
+      <p class="pick">A new Agent Review lane, between In Development and Ready for Review.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d3">D3</a>Which PRs pass through it?</h3>
+      <p class="pick">Implementation, bypass and bug PRs; spike and epic PRs unchanged.</p></li>
+  </ol>
+  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="after" checked>After</label>
+      <label><input type="radio" name="p1" value="before">Before (today)</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="An epic row on the Code board, scrolled to its last lanes. After: with Agent Review between In Development and Ready for Review; ALF-301, whose agent is still reviewing, sits in Agent Review with no Review PR chip, while ALF-298 sits in Ready for Review with its Review PR chip. Before: ALF-301 already sits in Ready for Review with a Review PR chip.">
+        <div class="ep">
+          <div class="ep-h"><span>Code factory</span><span class="ep-ref">ALF-12</span></div>
+          <div class="lanes" data-opt="after">
+            <div class="ln"><div class="ln-h"><span class="ln-t">In Development</span><span class="ln-n">1</span></div><div class="ln-b">
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-302</span><span class="cd-t">Inline subtask rows</span></span></div>
+            </div></div>
+            <div class="ln new"><div class="ln-h"><span class="ln-t">Agent Review</span><span class="ln-n">1</span></div><div class="ln-b">
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-301</span><span class="cd-t">Snooze from the card menu</span></span></div>
+            </div></div>
+            <div class="ln"><div class="ln-h"><span class="ln-t">Ready for Review</span><span class="ln-n">1</span></div><div class="ln-b">
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-298</span><span class="cd-t">Telegram digest pause</span></span>
+                <div class="cd-f"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Review PR</span></div></div>
+            </div></div>
+            <div class="ln"><div class="ln-h"><span class="ln-t">Done</span><span class="ln-n">0</span></div><div class="ln-b"><p class="empty">No stories</p></div></div>
+          </div>
+          <div class="lanes" data-opt="before">
+            <div class="ln"><div class="ln-h"><span class="ln-t">In Development</span><span class="ln-n">1</span></div><div class="ln-b">
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-302</span><span class="cd-t">Inline subtask rows</span></span></div>
+            </div></div>
+            <div class="ln"><div class="ln-h"><span class="ln-t">Ready for Review</span><span class="ln-n">2</span></div><div class="ln-b">
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-298</span><span class="cd-t">Telegram digest pause</span></span>
+                <div class="cd-f"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Review PR</span></div></div>
+              <div class="cd"><span class="cd-b"><span class="cd-ref">ALF-301</span><span class="cd-t">Snooze from the card menu</span></span>
+                <div class="cd-f"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Review PR</span></div></div>
+            </div></div>
+            <div class="ln"><div class="ln-h"><span class="ln-t">Done</span><span class="ln-n">0</span></div><div class="ln-b"><p class="empty">No stories</p></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>Shown scrolled past the first three lanes, which don't change. The dashed outline only marks the new lane in this mockup and isn't drawn in the app. ALF-301's agent is still reviewing, so its card has no Review PR chip (D4) and it doesn't appear in Needs human action.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <div class="mount">
+<pre class="sample" role="img" aria-label="The launch prompt's PR step and review step, with the new sentences highlighted">6. When done, open a pull request <mark>as a DRAFT</mark> whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:
+   ```alfred
+   alfred-ticket: ALF-301
+   phase: implementation
+   ```
+   <mark>Opening it as a draft overrides any default to open pull requests ready for review: the draft is what keeps it unmergeable while your review round runs.</mark>
+   …
+8. Once the PR is open, run ONE round of adversarial review: … Then add an "Adversarial review" section to the PR description … <mark>Last, mark the PR ready for review (`gh pr ready`, or the ready-for-review endpoint your environment offers). That flip moves the story to Ready for Review. Do it however the round ended, and straight after opening if the ticket context says no review. Never finish with the PR still a draft.</mark></pre>
+    </div>
+    <figcaption><b>Plate II.</b>The new wording (highlighted) in the implementation, bypass and bug launch prompts. The adversarial-review skill gets the same last step.</figcaption>
+  </figure>
+</section>
+
+<section id="diagram" aria-label="How it fits">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 650 190" role="img" aria-label="State flow: In Development goes to Agent Review when a draft PR opens; Agent Review goes to Ready for Review when the PR is marked ready; Ready for Review goes back to Agent Review if converted to draft; a non-draft PR opening goes straight from In Development to Ready for Review; merging goes to Done.">
+      <path d="M70 80 C 70 22, 410 22, 410 80"/><polygon points="405,72 415,72 410,81" style="fill:var(--muted)"/>
+      <rect class="knock" x="182" y="22" width="126" height="16"/><text class="lb" x="245" y="34" text-anchor="middle">opened · not draft (D5)</text>
+      <path class="hot" d="M130 96 H 178"/><polygon points="178,91 178,101 187,96" style="fill:var(--teal)"/>
+      <text class="lb" x="158" y="88" text-anchor="middle">opened</text><text class="lb" x="158" y="116" text-anchor="middle">· draft</text>
+      <path class="hot" d="M310 90 H 348"/><polygon points="348,85 348,95 357,90" style="fill:var(--teal)"/>
+      <text class="lb" x="333" y="80" text-anchor="middle">ready</text>
+      <path class="hot" d="M357 106 H 319"/><polygon points="319,101 319,111 310,106" style="fill:var(--teal)"/>
+      <text class="lb" x="333" y="126" text-anchor="middle">to draft (D6)</text>
+      <path d="M480 96 H 518"/><polygon points="518,91 518,101 527,96" style="fill:var(--muted)"/>
+      <text class="lb" x="503" y="88" text-anchor="middle">merged</text>
+      <g><rect x="10" y="80" width="120" height="32" rx="4"/><text x="70" y="100" text-anchor="middle">In Development</text></g>
+      <g class="new"><rect x="190" y="80" width="120" height="32" rx="4"/><text x="250" y="100" text-anchor="middle">Agent Review</text><text class="s" x="250" y="132" text-anchor="middle">in_agent_review · new</text></g>
+      <g><rect x="360" y="80" width="120" height="32" rx="4"/><text x="420" y="100" text-anchor="middle">Ready for Review</text></g>
+      <g><rect x="530" y="80" width="110" height="32" rx="4"/><text x="585" y="100" text-anchor="middle">Done</text></g>
+      <text class="lb" x="325" y="172" text-anchor="middle">closed unmerged from any of the three: back to Ready for Dev (as today)</text>
+    </svg>
+    <figcaption><b>Fig. 1.</b>The implementation-phase PR lifecycle with this change. Teal marks the new transitions, which come from GitHub's draft flag.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>No GitHub labels or branch-protection rules, no gate on refinement, spike or epic PRs, and no auto-merge once a PR is marked ready.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul>
+    <li>Private repos on GitHub Free can't open drafts. Those projects fall back to D5, with no gate.</li>
+    <li>A database enum migration adds a state. Postgres can't drop an enum value cleanly.</li>
+    <li>Re-copy the adversarial-review skill into other project repos (<a href="#after-merge">after merge</a>).</li>
+  </ul>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p><strong>The problem.</strong> When an implementation-phase PR opens, the webhook Worker moves the story straight to <code>ready_for_review</code> (<code>workers/src/transitions.ts</code>, <code>planTransition</code>, "implementation + opened"). Bypass and bug PRs also carry <code>phase: implementation</code>, so they share that row. But each of those three launch prompts (<code>frontend/lib/code/links.ts</code>: <code>buildImplementationUrl</code>, <code>buildBypassUrl</code>, <code>buildBugUrl</code>, via <code>adversarialReviewStep()</code>) then has the agent run an Opus adversarial review: it pushes fixes and only afterwards writes the "Adversarial review" section. For that whole window:</p>
+  <ul>
+    <li>the card sits in Ready for Review;</li>
+    <li>the story is listed in Needs human action (<code>HUMAN_REVIEW_STATUSES</code> in <code>frontend/lib/stores/code-store.tsx</code>);</li>
+    <li>it shows a Review PR chip (<code>reviewPrUrlFor</code> in <code>frontend/lib/code/review-pr.ts</code>);</li>
+    <li>GitHub's merge button is live.</li>
+  </ul>
+  <p>Merging at that point ships code the agent is still changing.</p>
+  <p><strong>What exists.</strong> The Worker (<code>workers/src/index.ts</code>, <code>handleWebhook</code>) verifies HMAC, reads <code>pull_request</code> events, parses the <code>alfred</code> block and applies <code>planTransition</code>'s plan with a ref-keyed PATCH (<code>patchCodeItem</code> → <code>patchByRef</code>, <code>workers/src/supabase.ts</code>). It already receives every <code>pull_request</code> action, and acts on anything other than <code>opened</code>/<code>closed</code> as a no-op. The board's lanes are <code>HAPPY_PATH_STATES</code>, and their labels are <code>STATE_LABELS</code>. The enum is <code>code_factory_state</code> (<code>database/migrations/0002_software_factory.sql</code>). The architecture spec is <code>docs/specs/code-module/code-module-spec.md</code>, with transitions in §5 and the Worker in §13.</p>
+  <p><strong>Refinement conversation.</strong> The ticket asked for an interactive weighing of trade-offs. Four signals were compared: draft PR, label, an <code>alfred</code>-block line, and sniffing the body for the review section. Two board shapes were compared: a new state, or a flag on the existing card. The human chose the draft PR, the new lane, and scope limited to the PRs that run a review.</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>What signals the review is done? · settled</h3>
+    <p>Draft status is GitHub's own "not ready to merge" primitive. While a PR is a draft, GitHub disables its merge button, so the guard is hard and not just a hint on the board. Opening and leaving draft are ordinary <code>pull_request</code> actions (<code>opened</code> with <code>pull_request.draft</code>, <code>ready_for_review</code>, <code>converted_to_draft</code>) that the existing webhook already receives. No GitHub configuration changes. If the agent dies mid-review, the human clicks GitHub's "Ready for review" button and the board follows. That one recovery path works both on GitHub and in alfred.</p>
+    <p>Considered:</p>
+    <ul>
+      <li>Label (<code>agent-reviewing</code>, acted on at <code>unlabeled</code>): a soft guard only, the label has to exist in every repo, and the <code>opened</code> event fires before the label is added.</li>
+      <li>A <code>review: pending|done</code> line in the <code>alfred</code> block: a hard guard only if the frontmatter check is a required status, and its red X would mean "in progress".</li>
+      <li>Sniffing the "## Adversarial review" heading: keys a state change off prose, and a ticket that skips review never writes the heading.</li>
+    </ul>
+    <p>Consequence: the launch prompt has to override Claude Code on the web's built-in "open PRs ready for review, not draft" default (D9).</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>Where does an in-review story sit? · settled</h3>
+    <p>A new <code>factory_state</code> value, <code>in_agent_review</code>, labelled "Agent Review". On the board it is a lane between In Development and Ready for Review. The lane itself carries the signal, so no reader has to remember a flag. It also gives the reserved Lane 1 (code-module spec §18, local model implements, Claude reviews) a ready-made home.</p>
+    <p>Considered: a boolean column on the card that leaves it in Ready for Review. The lane would then claim "ready" while the PR isn't, and every consumer would have to filter on the flag.</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>Which PRs pass through it? · settled</h3>
+    <p>Only the prompts that carry <code>adversarialReviewStep()</code> are in scope: implementation, bypass and bug. All three emit <code>phase: implementation</code>, so the Worker's draft handling applies to that phase alone.</p>
+    <ul>
+      <li>Spike PRs have no review round and keep today's rows.</li>
+      <li>Epic-implementation PRs have no <code>factory_state</code>, so there is nothing for the board to show.</li>
+      <li>Refinement PRs are iterated with the human and stay unchanged.</li>
+    </ul>
+  </section>
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>Does Agent Review ask anything of you? · proposed</h3>
+    <p><code>in_agent_review</code> is not added to <code>HUMAN_REVIEW_STATUSES</code>, so Needs human action and its status filter never list it. <code>reviewPrUrlFor</code> returns <code>null</code> for it, so the card has no Review PR chip. <code>launchPhasesFor</code> already returns no launch chips outside its listed states. If the human wants to watch progress, the detail modal's existing PR link stays available. Considered: a subordinate "View PR" chip. It would draw the eye back to the exact merge this ticket exists to stop.</p>
+  </section>
+  <section class="rec" id="d5">
+    <h3><span class="tag">D5</span>What if a PR opens non-draft? · proposed</h3>
+    <p>An implementation PR with <code>opened</code> and <code>draft: false</code> keeps today's row and goes to <code>ready_for_review</code>. This covers three cases:</p>
+    <ul>
+      <li>sessions launched from old prompt text;</li>
+      <li>agents that ignore the draft instruction;</li>
+      <li>repos where GitHub refuses drafts (private repos on GitHub Free).</li>
+    </ul>
+    <p>Each of those degrades to today's behaviour instead of getting stuck. A payload that has no <code>draft</code> field is read as <code>false</code>. Considered: always routing implementation PRs through Agent Review. A non-draft PR would then wait in a lane while GitHub happily lets it merge. The lane would claim protection that isn't there, and nothing would move the card out short of a manual drag.</p>
+  </section>
+  <section class="rec" id="d6">
+    <h3><span class="tag">D6</span>What if the PR goes back to draft? · proposed</h3>
+    <p>A <code>converted_to_draft</code> event moves the story to <code>in_agent_review</code>. One use is the human converting a PR to draft to hand it back to an agent. Then the board matches GitHub's merge-ability: a draft is always in Agent Review, and a ready PR is always in Ready for Review. Considered: ignoring the event. The card would sit in Ready for Review while the PR can't be merged.</p>
+  </section>
+
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d7">
+    <h4>D7 · The draft-flip transitions are guarded by the current state</h4>
+    <p><code>ready_for_review</code> and <code>converted_to_draft</code> are the first transitions that should not fire from just any state. GitHub doesn't guarantee delivery order. If a <code>ready_for_review</code> arrives late, after the <code>closed</code>+merged event, an unconditional PATCH would drag a <code>done</code> story back to Ready for Review. The same goes for a story the human manually blocked or moved.</p>
+    <p>The fix: add an optional <code>fromStates</code> to <code>TransitionPlan</code>, which <code>patchByRef</code> turns into a PostgREST filter, <code>factory_state=in.(…)</code>.</p>
+    <ul>
+      <li><code>ready_for_review</code> → <code>ready_for_review</code>, only from <code>{in_development, in_agent_review}</code>.</li>
+      <li><code>converted_to_draft</code> → <code>in_agent_review</code>, only from <code>{in_development, ready_for_review}</code>.</li>
+    </ul>
+    <p>A guarded miss patches 0 rows and answers 200 with <code>tickets: []</code>, the same as an unknown ref. A <code>blocked</code> story is outside both sets, so it stays blocked. The <code>opened</code> and <code>closed</code> rows stay unconditional, as today.</p>
+  </section>
+  <section class="rec" id="d8">
+    <h4>D8 · Enum value position</h4>
+    <p>Use <code>alter type code_factory_state add value 'in_agent_review' before 'ready_for_review';</code> in <code>&lt;next&gt;_agent_review_state.sql</code>, taking the next available migration number at build time. Placing it <code>before</code> keeps enum order equal to lane order for anything that sorts on the enum. The new value can't be used in the same transaction that adds it. Keep the migration to that one statement and read the <code>migration-lint</code> skill before writing it.</p>
+  </section>
+  <section class="rec" id="d9">
+    <h4>D9 · Prompt mechanics</h4>
+    <p>Change the "open a pull request whose description carries…" step in <code>buildImplementationUrl</code>, <code>buildBypassUrl</code> and <code>buildBugUrl</code>. Put the shared wording in one helper (like <code>adversarialReviewStep</code>), not three copies. Append the mark-ready sentence to <code>adversarialReviewStep()</code>. Plate II gives the wording.</p>
+    <ul>
+      <li>The prompt names the override explicitly because Claude Code on the web's system prompt says to open PRs as ready, not draft. A user instruction wins only if it is unambiguous.</li>
+      <li>REST <code>POST /pulls</code> takes <code>draft: true</code>.</li>
+      <li>Leaving draft has no REST endpoint. <code>gh pr ready</code> uses GraphQL, which Claude Code on the web refuses, and it exposes <code>…/pulls/{n}/ccr/ready_for_review</code> instead. So the prompt names both generically.</li>
+    </ul>
+  </section>
+  <section class="rec" id="d10">
+    <h4>D10 · The adversarial-review skill gets the last step</h4>
+    <p>In <code>.claude/skills/adversarial-review/SKILL.md</code>, "Record it on the PR" ends with marking the PR ready. That step comes last, after the description section. It runs however the round ended, including no reviewer available or a ticket saying no review. Follow <code>compounding-learning</code> and run <code>npm run lint:skills -w tools/skill-lint</code> while drafting. If the trigger wording needs to change, the description gets a line for it. Its first ~250 characters must not grow.</p>
+  </section>
+  <section class="rec" id="d11">
+    <h4>D11 · Board and store wiring</h4>
+    <p>Insert <code>'in_agent_review'</code> into <code>HAPPY_PATH_STATES</code> between <code>in_development</code> and <code>ready_for_review</code>, and add <code>in_agent_review: 'Agent Review'</code> to <code>STATE_LABELS</code>. Everything derived from those picks it up: <code>FACTORY_STATE_LABELS</code>, <code>ALL_FACTORY_STATES</code>, <code>stateLabel</code>, the Backlog status filter, and <code>laneStateFor</code>. Agent Review is an ordinary drop target, so a human can drag a card out when an agent dies. A drag doesn't undraft the PR, though. GitHub's button (D1) remains the real way out. Leave <code>NO_SPEC_PHASES</code> and the launch logic alone.</p>
+  </section>
+  <section class="rec" id="d12">
+    <h4>D12 · Docs follow the code</h4>
+    <p>In <code>docs/specs/code-module/code-module-spec.md</code>, update the §4 enum comment, the §5 transition table and lane list, §9's board lane list, and §13's transition list. Update the comment table in <code>planTransition</code> too.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <p>Below are the transition rows for <code>phase: implementation</code>, which covers implementation, bypass and bug PRs. Rows not marked new are unchanged.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Action</th><th>Condition</th><th>New state</th><th>Also</th><th>From</th></tr></thead>
+    <tbody>
+      <tr><td><code>opened</code></td><td><code>draft: true</code></td><td><code>in_agent_review</code> <em>(new)</em></td><td>record <code>implementation_pr_url</code></td><td>any (as today)</td></tr>
+      <tr><td><code>opened</code></td><td><code>draft</code> false/absent</td><td><code>ready_for_review</code></td><td>record <code>implementation_pr_url</code></td><td>any (D5)</td></tr>
+      <tr><td><code>ready_for_review</code> <em>(new)</em></td><td>—</td><td><code>ready_for_review</code></td><td>—</td><td><code>in_development</code>, <code>in_agent_review</code> (D7)</td></tr>
+      <tr><td><code>converted_to_draft</code> <em>(new)</em></td><td>—</td><td><code>in_agent_review</code></td><td>—</td><td><code>in_development</code>, <code>ready_for_review</code> (D6, D7)</td></tr>
+      <tr><td><code>closed</code></td><td>merged</td><td><code>done</code></td><td>—</td><td>any</td></tr>
+      <tr><td><code>closed</code></td><td>unmerged</td><td><code>ready_for_dev</code></td><td>—</td><td>any, <code>in_agent_review</code> included</td></tr>
+    </tbody>
+  </table></div>
+  <p>For the other phases:</p>
+  <ul>
+    <li><code>refinement</code>, <code>spike</code>, <code>epic-refinement</code> and <code>epic-implementation</code> ignore <code>draft</code>, <code>ready_for_review</code> and <code>converted_to_draft</code>. Their <code>opened</code>/<code>closed</code> rows are unchanged (D3).</li>
+    <li>A spike PR opened as a draft still lands in <code>ready_for_review</code>.</li>
+  </ul>
+  <p>For the board:</p>
+  <ul>
+    <li>A <code>blocked</code> story with <code>blocked_from = in_agent_review</code> renders in the Agent Review lane, via the existing <code>laneStateFor</code>.</li>
+    <li><code>isBacklogOutstanding</code> treats <code>in_agent_review</code> as outstanding, so the Backlog shows it by default.</li>
+  </ul>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+<pre>-- database/migrations/&lt;next&gt;_agent_review_state.sql
+alter type code_factory_state add value 'in_agent_review' before 'ready_for_review';
+
+// workers/src/index.ts — PullRequestPayload.pull_request gains
+draft?: boolean;            // absent ⇒ false (D5)
+
+// workers/src/transitions.ts
+type FactoryState = … | 'in_agent_review' | …;
+interface PrEvent      { …; draft: boolean }
+interface TransitionPlan { …; fromStates?: FactoryState[] }   // D7
+
+// workers/src/supabase.ts — patchByRef / patchCodeItem take an optional guard
+patchCodeItem(env, ref, updates, fromStates?)  // → &amp;factory_state=in.(a,b)
+
+// frontend: regenerate lib/database.types.ts (supabase gen types; never hand-edit);
+// add 'in_agent_review' to the factory-state enum in lib/api/schemas.ts.</pre>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <ol>
+    <li><strong>Migration.</strong> Add <code>&lt;next&gt;_agent_review_state.sql</code> (D8), then regenerate <code>frontend/lib/database.types.ts</code>.</li>
+    <li><strong>Worker (TDD).</strong> In <code>transitions.test.ts</code>, add red rows for the table above and for D3's phase scoping, then implement them in <code>planTransition</code>. In <code>index.ts</code>, read <code>pull_request.draft</code> and pass <code>plan.fromStates</code> through. Give <code>patchByRef</code> the <code>factory_state=in.(…)</code> filter, with a <code>supabase.test.ts</code> case and an <code>index.test.ts</code> case that asserts the PATCH URL carries the guard.</li>
+    <li><strong>Frontend state.</strong> Update <code>code-store.tsx</code> (D11) and <code>schemas.ts</code>. Check every <code>switch</code> or <code>Record</code> over <code>CodeFactoryState</code> that the type-checker flags. <code>HUMAN_REVIEW_STATUSES</code> and <code>review-pr.ts</code> stay unchanged in code (D4), but each gets a test pinning the exclusion.</li>
+    <li><strong>Prompts.</strong> In <code>links.ts</code>, add a draft-PR helper for the three builders and the mark-ready sentence in <code>adversarialReviewStep()</code> (D9). Extend <code>links.test.ts</code>.</li>
+    <li><strong>Skill.</strong> Update <code>adversarial-review/SKILL.md</code> (D10).</li>
+    <li><strong>Docs.</strong> Make the D12 updates.</li>
+    <li><strong>Storybook.</strong> Add an Agent Review card to the board story and approve the moved board snapshot baseline (<code>storybook</code> skill §7).</li>
+  </ol>
+  <p>Work it as one session. There is no subagent split: the pieces are small and share one enum.</p>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D1 D2">An implementation PR opened as a draft moves its story to <code>in_agent_review</code> and records <code>implementation_pr_url</code>.</li>
+    <li data-trace="D1">A <code>ready_for_review</code> event moves an <code>in_agent_review</code> story to <code>ready_for_review</code>.</li>
+    <li data-trace="D6">A <code>converted_to_draft</code> event moves a <code>ready_for_review</code> story to <code>in_agent_review</code>.</li>
+    <li data-trace="D5">A non-draft implementation PR, or one with no <code>draft</code> field, still lands in <code>ready_for_review</code>.</li>
+    <li data-trace="D3">Spike, refinement and epic PRs behave exactly as before, whatever their draft flag.</li>
+    <li data-trace="D2 P1">The board shows an "Agent Review" lane between In Development and Ready for Review in every epic row, and a card dragged onto it persists <code>in_agent_review</code>.</li>
+    <li data-trace="D4 P1">A story in Agent Review has no Review PR chip and is absent from Needs human action.</li>
+    <li data-trace="P2">The implementation, bypass and bug prompts tell the agent to open a draft and to mark it ready last, in Plate II's wording. The spike and refinement prompts don't.</li>
+    <li data-trace="D10">The adversarial-review skill's last step is to mark the PR ready, and <code>lint:skills</code> passes.</li>
+    <li data-trace="impl">The code-module spec's transition table and lane list match the new rows (D12).</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D7">A <code>ready_for_review</code> delivered after the merge → the story stays <code>done</code>, because the guard matches no row.</li>
+    <li data-trace="D7">A blocked story whose PR is marked ready → it stays blocked, and its card stays in its lane.</li>
+    <li data-trace="D2">A draft PR closed unmerged → the story goes from <code>in_agent_review</code> to <code>ready_for_dev</code>.</li>
+    <li data-trace="D3">A spike PR opened as a draft → <code>ready_for_review</code>, not Agent Review.</li>
+    <li data-trace="impl">A batch PR naming several refs → every matched story moves. The guard applies per row.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><strong>Worker unit:</strong> <code>transitions.test.ts</code> covers every row of the Behaviour table plus the D3 phase matrix and the <code>fromStates</code> values. <code>index.test.ts</code> covers the <code>draft</code> payload parsing and the guard on the PATCH URL. <code>supabase.test.ts</code> covers the <code>in.(…)</code> filter encoding.</li>
+    <li><strong>Frontend unit:</strong> <code>code-store.test.tsx</code> covers lane order, the label, and <code>HUMAN_REVIEW_STATUSES</code> excluding <code>in_agent_review</code>. <code>review-pr.test.ts</code> covers the <code>null</code> result for <code>in_agent_review</code>. <code>schemas.test.ts</code> covers acceptance of the new value. <code>links.test.ts</code> covers the draft and mark-ready text in the three prompts and its absence from spike and refinement. <code>needs-human-action.test.tsx</code> covers the absence.</li>
+    <li><strong>Storybook snapshot:</strong> the board story with a card in Agent Review.</li>
+    <li><strong>E2E:</strong> extend <code>code-board-drag.spec.ts</code> so a card dropped on Agent Review persists.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>showboat</code> skill's evidence rules, and the <code>storybook</code> skill §7 for the moved board baseline. The demo has two parts:</p>
+  <ul>
+    <li>Show the board with the Agent Review lane and a card in it (P1).</li>
+    <li>Show the Worker driving <code>opened</code>(draft) → <code>ready_for_review</code> → <code>converted_to_draft</code> on a story. Captured transition-test output or a signed replay against <code>wrangler dev</code> both work. Keep it deterministic.</li>
+  </ul>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><strong>Branch protection / required checks:</strong> the draft already blocks the merge, and configuring protection is per-repo admin work outside alfred.</li>
+    <li><strong>Gating refinement or spike PRs:</strong> they run no review round (D3).</li>
+    <li><strong>Auto-merge on ready:</strong> the human stays the merger, which is the point of Ready for Review.</li>
+    <li><strong>Unknown, to confirm:</strong> drafts on private repos need GitHub Pro/Team/Enterprise. List which project repos are private on Free; those fall back to D5.</li>
+    <li><strong>Unknown, to confirm:</strong> the repo webhook subscribes to "Pull requests" without an action filter. GitHub webhooks have none, but confirm on the hook's recent deliveries that a <code>ready_for_review</code> arrives.</li>
+    <li><strong>Risk:</strong> an agent that never marks ready strands its card in Agent Review. The way out is GitHub's "Ready for review" button (D1) or a drag (D11). A stale-lane alert is a possible follow-up, not built here.</li>
+  </ul>
+</section>
+
+<section id="after-merge">
+  <h2>After it ships (for you)</h2>
+  <ol>
+    <li>Apply the migration through the repo's usual migrate flow before the Worker deploy goes live. An old enum rejects the Worker's new <code>in_agent_review</code> PATCH.</li>
+    <li>Re-copy <code>.claude/skills/adversarial-review/SKILL.md</code> into every other project repo that carries it. The launch prompt already includes the mark-ready step, so a stale copy is redundant, not broken.</li>
+    <li>For any private project repo on GitHub Free, decide whether to accept the ungated fallback (D5) or upgrade.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>

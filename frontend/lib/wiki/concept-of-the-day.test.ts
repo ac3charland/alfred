@@ -1,5 +1,4 @@
 import { addDays } from '@/lib/date-utils';
-import { stableSorted } from '@/lib/sort';
 import type { WikiPageIndexRow } from '@/lib/types';
 import { makeWikiPage, toWikiIndexRow } from '@/lib/wiki/fixtures';
 import { type WikiSection, wikiPagePath } from '@/lib/wiki/sections';
@@ -38,8 +37,7 @@ function picks(pages: readonly WikiPageIndexRow[], dates: readonly string[]): st
 
 /** The path with the lowest hash for `date` among `pages` — the tie-break, spelled out. */
 function lowestHash(pages: readonly WikiPageIndexRow[], date: string): string {
-  const [first] = stableSorted(
-    pages,
+  const [first] = pages.toSorted(
     (a, b) => fnv1a32(`${date}|${a.path}`) - fnv1a32(`${date}|${b.path}`),
   );
   if (first === undefined) throw new Error('no pages');
@@ -60,9 +58,10 @@ function naiveConceptOfTheDay(
   today: string,
 ): string | undefined {
   const all = pages.filter((row) => row.section === 'concepts');
-  const [earliest] = stableSorted(all.map((row) => row.created).filter(isValidDate), (a, b) =>
-    a < b ? -1 : 1,
-  );
+  const [earliest] = all
+    .map((row) => row.created)
+    .filter(isValidDate)
+    .toSorted((a, b) => (a < b ? -1 : 1));
   // Never before the wiki's first year; from it at once when a concept has always existed.
   const undated = all.some((row) => !isValidDate(row.created));
   const floor = '2026-01-01';
@@ -75,7 +74,7 @@ function naiveConceptOfTheDay(
   for (let day = start; day <= today; day = addDays(day, 1)) {
     const qualifying = all.filter((row) => !isValidDate(row.created) || row.created < day);
     const pool = qualifying.length > 0 ? qualifying : all;
-    const [best] = stableSorted(pool, (a, b) => {
+    const [best] = pool.toSorted((a, b) => {
       const aLast = lastFeatured.get(a.path) ?? -1;
       const bLast = lastFeatured.get(b.path) ?? -1;
       if (aLast !== bLast) return aLast - bLast;
@@ -181,7 +180,7 @@ describe('conceptOfTheDay', () => {
     it('answers the same for an equal wiki in a new array, in any order', () => {
       const late = ['d00', 'd01', 'd02', 'd03'].map((stem) => concept(stem, '2026-02-10'));
       const wiki = [...concepts(9), ...late];
-      const shuffled = stableSorted(wiki, (a, b) => (a.path < b.path ? 1 : -1));
+      const shuffled = wiki.toSorted((a, b) => (a.path < b.path ? 1 : -1));
       const rotated = [...wiki.slice(5), ...wiki.slice(0, 5)];
       const dates = days('2026-02-01', 40);
 

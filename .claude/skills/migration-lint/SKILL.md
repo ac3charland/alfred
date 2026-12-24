@@ -117,5 +117,5 @@ order-aware SELECT grants, where a bare `create view` resets that view's grant s
 `rules` array to lint something new), `src/lint.ts` runs them, `src/cli.ts` is the entry point
 (`--rule <name>` runs only the named rules). Same source
 constraints as the rest of `tools/*` — explicit `.ts` import extensions, erasable syntax only,
-no `process.exit()`, no `.sort()` (use the `sorted()` helper); see the `showboat` skill's
+no `process.exit()`, no `.sort()` (use `toSorted()`); see the `showboat` skill's
 maintainer notes. Tests run under ts-jest ESM via the package's `check:fast`.

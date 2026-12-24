@@ -86,7 +86,7 @@ export interface NotifyEnv extends DigestEnv {
   /** The app's public origin, for the link each ping carries. A `[vars]` entry. */
   ALFRED_APP_URL?: string;
   /** The IANA zone a task's floating due time is read in — the one the classifier uses. */
-  CLASSIFIER_TIMEZONE: string;
+  CLASSIFIER_TIMEZONE?: string;
   /** When the morning digest goes out, `HH:MM` in that zone. A `[vars]` entry; blank = off. */
   DIGEST_TIME?: string;
   /** When the unanswered-Today round-up goes out, in the same form. */
@@ -173,8 +173,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
     return summary(false);
   }
 
-  // `Env` types the zone `string`, but a CLI `--var` can shadow `[vars]` and leave it unset.
-  const zone = env.CLASSIFIER_TIMEZONE as string | undefined;
+  const zone = env.CLASSIFIER_TIMEZONE;
   if (zone === undefined || zone === '') {
     console.error(CONFIG_FAILURE);
     return summary(true);

@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { stableSorted } from '@/lib/sort';
 import type { PrRatioResponse } from '@/lib/types';
 
 import type { PrRatioConfig, RatioRepo } from './config';
@@ -92,11 +91,12 @@ export function buildOtherQuery(
     // the caller passes in, counted at all. Sorted, so the query depends only on WHICH repos are
     // subtracted: excluding a project reorders the caller's list, and a reordered query would
     // miss the cached answer and spend another request against Search's 30/min cap.
-    ...stableSorted(
-      repos.map((repo) => `-repo:${repo.owner}/${repo.name}`),
-      // Code-point order, so the query can't vary with the server's locale.
-      (a, b) => (a < b ? -1 : a > b ? 1 : 0),
-    ),
+    ...repos
+      .map((repo) => `-repo:${repo.owner}/${repo.name}`)
+      .toSorted(
+        // Code-point order, so the query can't vary with the server's locale.
+        (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+      ),
   ].join(' ');
 }
 
@@ -115,11 +115,10 @@ export function toPercentages(counts: readonly number[]): number[] {
   const percentages = exact.map((share) => Math.floor(share));
   let leftover = 100 - percentages.reduce((sum, share) => sum + share, 0);
 
-  // `stableSorted` keeps the input (project) order among equal remainders, which is the tie-break.
-  const byRemainder = stableSorted(
-    exact.map((share, index) => ({ index, remainder: share - Math.floor(share) })),
-    (a, b) => b.remainder - a.remainder,
-  );
+  // `toSorted` keeps the input (project) order among equal remainders, which is the tie-break.
+  const byRemainder = exact
+    .map((share, index) => ({ index, remainder: share - Math.floor(share) }))
+    .toSorted((a, b) => b.remainder - a.remainder);
 
   for (const { index } of byRemainder) {
     if (leftover <= 0) break;

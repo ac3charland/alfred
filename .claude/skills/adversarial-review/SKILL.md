@@ -45,7 +45,9 @@ anchors the reviewer and defeats the point. Give it:
 
 - **What was asked:** the ticket ref, title, and context, plus the plan — the spec's path, the plan
   you settled with the human (skip-refinement), or the bug report and how to reproduce it (bug;
-  withhold your diagnosis so it judges the root cause for itself).
+  withhold your diagnosis so it judges the root cause for itself. The PR's postmortem carries that
+  diagnosis, so have it judge the fix on a diff without it (`-- . ':!docs/postmortems'`) first,
+  then check the postmortem's prevention changes would have caught this bug).
 - **Where to look:** the PR number, its diff against the base, and the repo's CLAUDE.md /
   CONTRIBUTING. Fetch the base before diffing against it (the git skill's stale-main trap).
 - **Its first step:** read the PR's demo doc before the diff — the brief names its path, or says

@@ -61,14 +61,13 @@ export function signatureBaseString(
   params: readonly (readonly [string, string])[],
 ): string {
   const parsed = new URL(url);
-  const pairs = [...parsed.searchParams, ...params].map(
-    ([name, value]) => [percentEncode(name), percentEncode(value)] as const,
-  );
-  pairs.sort(([leftName, leftValue], [rightName, rightValue]) =>
-    leftName === rightName
-      ? compareEncoded(leftValue, rightValue)
-      : compareEncoded(leftName, rightName),
-  );
+  const pairs = [...parsed.searchParams, ...params]
+    .map(([name, value]) => [percentEncode(name), percentEncode(value)] as const)
+    .toSorted(([leftName, leftValue], [rightName, rightValue]) =>
+      leftName === rightName
+        ? compareEncoded(leftValue, rightValue)
+        : compareEncoded(leftName, rightName),
+    );
   const normalized = pairs.map(([name, value]) => `${name}=${value}`).join('&');
   // `URL` already lower-cases the scheme and host and drops a port that is the scheme's default.
   const baseUrl = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;

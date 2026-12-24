@@ -142,7 +142,7 @@ describe('buildTree', () => {
   });
 
   it('keeps stable order when two subtasks share the same sort_order', () => {
-    // Equal ranks never displace an earlier sibling (stableSorted), so insertion order holds —
+    // Equal ranks never displace an earlier sibling (the sort is stable), so insertion order holds —
     // a subtraction comparator returning 0 for equal ranks must not reorder them.
     const forest = buildTree([
       item({ id: 'parent', created_at: '2025-01-10T00:00:00Z' }),

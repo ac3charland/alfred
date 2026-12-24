@@ -5,12 +5,13 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022"],
+    "lib": ["ES2023"],
     "types": ["node", "jest"],
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "noEmit": true,
-    "rootDir": "./src"
+    "noEmit": true
+    // No rootDir: src/demos.ts imports the one prose-path definition from check-scope/src/prose.ts
+    // rather than forking it.
   },
   "include": ["src"]
 }

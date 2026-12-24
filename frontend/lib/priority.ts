@@ -2,7 +2,6 @@ import { ChevronsDown, ChevronsUp, Equal, type LucideIcon } from 'lucide-react';
 
 import type { BadgeProperties } from '@/components/atoms/badge';
 import { dueMoment, normalizeDueTime } from '@/lib/date-utils';
-import { stableSorted } from '@/lib/sort';
 import { type ItemNode, buildTree } from '@/lib/tree';
 import type { Item, ItemPriority } from '@/lib/types';
 
@@ -156,11 +155,12 @@ export function rankNodes<T extends PriorityNode>(
   compare: KeyComparator = compareKey,
 ): T[] {
   const keyed = nodes.map((node) => ({ node, key: effectiveKey(node, compare) }));
-  return stableSorted(
-    keyed,
-    (a, b) =>
-      compare(a.key, b.key) || Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
-  ).map(({ node }) => node);
+  return keyed
+    .toSorted(
+      (a, b) =>
+        compare(a.key, b.key) || Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
+    )
+    .map(({ node }) => node);
 }
 
 /**

@@ -55,8 +55,12 @@ import { type WikiSyncSummary, syncWiki } from './wiki/sync';
 /**
  * The Worker's bindings. Hand-written because most of these are SECRETS, not `wrangler.toml`
  * bindings — `wrangler types` only generates bindings, so secret typing must be declared here.
- * Secret values are set with `wrangler secret put`, never committed; the two classifier vars
- * below are plaintext and DO live in `wrangler.toml`, so they are declared alongside.
+ * Secret values are set with `wrangler secret put`, never committed; the `[vars]` entries are
+ * plaintext and DO live in `wrangler.toml`, so they are declared alongside.
+ *
+ * Every `[vars]` field is optional. The deploy supplies it and the compiler verifies nothing: a
+ * CLI `--var` that shadows the file's `[vars]` rather than merging with them leaves it
+ * `undefined` at runtime. Each consumer checks for that where its run begins.
  */
 export interface Env {
   GITHUB_WEBHOOK_SECRET: string;
@@ -71,18 +75,16 @@ export interface Env {
    */
   ANTHROPIC_API_KEY?: string;
   /** Which model judges an Inbox item. A `[vars]` entry, so changing it is a deploy flag. */
-  CLASSIFIER_MODEL: string;
+  CLASSIFIER_MODEL?: string;
   /** The IANA zone "friday" resolves against, e.g. `America/Chicago`. Also a `[vars]` entry. */
-  CLASSIFIER_TIMEZONE: string;
+  CLASSIFIER_TIMEZONE?: string;
   /**
-   * Which model summarises a Reader post. A `[vars]` entry like `CLASSIFIER_MODEL`, and typed
-   * `string` for the same reason — but the reader tick re-checks it at runtime and fails closed,
-   * because a CLI `--var` can shadow a `[vars]` entry and the tick must not spend a request on
-   * an `undefined` model.
+   * Which model summarises a Reader post. A `[vars]` entry; the reader tick fails closed without
+   * it, so no request is spent on an `undefined` model.
    */
-  READER_MODEL: string;
+  READER_MODEL?: string;
   /**
-   * The Reader's daily model-call ceiling, as the string every var arrives as. Optional: absent
+   * The Reader's daily model-call ceiling, as the string every var arrives as. Absent
    * it defaults to 30 inside the tick; present but not a positive integer it is a systemic
    * failure the tick records rather than a ceiling it silently ignores.
    */
@@ -112,7 +114,7 @@ export interface Env {
    * page snapshot only for a push to this repo's main, and the sync reads its tree with the
    * same `GITHUB_TOKEN` the spec snapshot uses (its repository list must include the wiki).
    */
-  WIKI_REPO: string;
+  WIKI_REPO?: string;
   /**
    * The Telegram bot the notify tick pings the owner through, and the one chat it writes to. Both
    * secrets, set by hand once (docs/telegram.md); until both are, the tick claims nothing.
@@ -121,7 +123,6 @@ export interface Env {
   TELEGRAM_CHAT_ID?: string;
   /**
    * The app's public origin, for the link every ping carries — a `[vars]` entry, not a secret.
-   * Optional for the same shadowing reason as the classifier vars: the tick re-checks it.
    */
   ALFRED_APP_URL?: string;
   /**
@@ -137,8 +138,8 @@ export interface Env {
   TODAY_ALERT_TIME?: string;
   /**
    * The commit this Worker was built from — a plain `[vars]` binding, NOT a secret, injected by
-   * the deploy workflow (`--var WORKER_VERSION:<sha>`). Optional because a hand-run
-   * `wrangler deploy` passes none.
+   * the deploy workflow (`--var WORKER_VERSION:<sha>`). A hand-run `wrangler deploy` passes
+   * none.
    */
   WORKER_VERSION?: string;
 }
@@ -269,14 +270,14 @@ export default {
     if (request.method === 'GET' && url.pathname === '/') {
       return new Response(
         `alfred workers ok (build ${env.WORKER_VERSION ?? UNSTAMPED}; ` +
-          `classifier ${env.CLASSIFIER_MODEL} @ ${env.CLASSIFIER_TIMEZONE}; ` +
+          `classifier ${String(env.CLASSIFIER_MODEL)} @ ${String(env.CLASSIFIER_TIMEZONE)}; ` +
           `comms ingest ${env.COMMS_INGEST_HMAC_SECRET === undefined ? 'unconfigured' : 'configured'}; ` +
-          `reader ${env.READER_MODEL} cap ${env.READER_DAILY_CAP ?? String(READER_DEFAULT_DAILY_CAP)}; ` +
+          `reader ${String(env.READER_MODEL)} cap ${env.READER_DAILY_CAP ?? String(READER_DEFAULT_DAILY_CAP)}; ` +
           `instapaper ${instapaperCredentials(env) === undefined ? 'unconfigured' : 'configured'}; ` +
           `telegram ${telegramConfig(env) === undefined ? 'unconfigured' : 'configured'}; ` +
           `digest ${digestState(env)}; ` +
           `today alert ${todayAlertState(env)}; ` +
-          `wiki ${env.WIKI_REPO})`,
+          `wiki ${String(env.WIKI_REPO)})`,
       );
     }
 
@@ -607,7 +608,7 @@ function handlePush(rawBody: string, env: Env, ctx: ExecutionContext): Response 
   }
 
   if (payload.repository?.full_name !== env.WIKI_REPO || payload.ref !== 'refs/heads/main') {
-    return json(200, { ignored: `not a push to ${env.WIKI_REPO} main` });
+    return json(200, { ignored: `not a push to ${String(env.WIKI_REPO)} main` });
   }
 
   ctx.waitUntil(runWikiSync(env));

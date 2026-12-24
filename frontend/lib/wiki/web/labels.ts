@@ -1,5 +1,3 @@
-import { stableSorted } from '@/lib/sort';
-
 import { WIKI_WEB_FORCES, WIKI_WEB_LABELS } from './forces';
 
 /** Splits a title into the characters a reader sees, whatever they are made of. */
@@ -164,7 +162,7 @@ export function placeLabels(input: {
 
   const placements = new Map<string, LabelPlacement>();
   const taken: Box[] = [];
-  for (const { node, role } of stableSorted(candidates, byImportance)) {
+  for (const { node, role } of candidates.toSorted(byImportance)) {
     const wanted = role === ROLE.neighbour && lit ? outward(node, lit) : under(node);
     const placement = kept(node, wanted, stage.width);
     const left = node.x + placement.dx;

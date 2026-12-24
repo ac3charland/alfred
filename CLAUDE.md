@@ -90,7 +90,7 @@ The hooks enforce the suites automatically, so you do **not** need to run
 - **pre-commit** → root `check:fast` (secret scan → type-check → lint+format → unit).
 - **pre-push** → secret scan of the commits being pushed (`lint:secrets:push`, fed by git's
   stdin), then root `check:slow` (branch secret scan → frontend Storybook snapshots +
-  Playwright E2E). A branch whose every change lives under `docs/` skips the package suites —
+  Playwright E2E). A prose-only branch (`docs/`, skills outside `scripts/`, root hygiene files) skips the package suites —
   see the `backpressure` skill.
 - **commit-msg** → commitlint (one-line Conventional Commits: subject + scope
   **required**, body and footer **always empty**, subject **lowercase**, e.g.

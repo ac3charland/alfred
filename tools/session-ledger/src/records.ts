@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { byString, sortedBy } from './sort.ts';
 import type { JsonObject, LedgerRow } from './types.ts';
 
 /**
@@ -101,10 +100,9 @@ export function readSessionDir(dir: string): SessionDir {
   const invalid: InvalidLine[] = [];
   const seen = new Set<string>();
 
-  const files = sortedBy(
-    readdirSync(dir).filter((name) => name.endsWith('.ndjson')),
-    byString,
-  );
+  const files = readdirSync(dir)
+    .filter((name) => name.endsWith('.ndjson'))
+    .toSorted();
   for (const file of files) {
     const lines = readFileSync(path.join(dir, file), 'utf8').split('\n');
     for (const [index, text] of lines.entries()) {

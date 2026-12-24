@@ -66,8 +66,8 @@ spec-path: docs/specs/ALF-42.html
   `spec-path`** — it needs no phase of its own, because its transitions already *are* an
   implementation PR's: opening moves the story `in_development → ready_for_review`, merging moves
   it to `done`, and closing it unmerged reverts to `ready_for_dev`, where the fix launch is
-  offered again. Like the bypass PR it writes no document, so there is nothing to snapshot and
-  nothing to archive.
+  offered again. Like the bypass PR it writes no spec — its postmortem under `docs/postmortems/` is
+  a record, not a spec — so there is nothing to snapshot and nothing to archive.
 
 > **Archive rule.** The enforcing check **fails an implementation PR whose `spec-path` still
 > resolves to a file in the active `docs/specs/` directory** (i.e. the spec was left un-archived).
@@ -86,7 +86,7 @@ A refinement PR *opening* is a **no-op** for the state machine — the Worker ju
 | the refinement skill **folder** (`.claude/skills/refinement/` — `SKILL.md` + `assets/`) | the project repo's `.claude/skills/refinement/` | The refinement-guide convention: how a refinement session must write the spec artifact and open its PR, plus the spec template (`assets/spec-template.html`) it copies. The Claude Code refinement prompt references this committed skill. |
 | the epic-refinement skill (`.claude/skills/epic-refinement/SKILL.md`) | the project repo's `.claude/skills/epic-refinement/SKILL.md` | The same convention one altitude up: how an epic-refinement session writes the epic's context/decisions spec and opens its PR. The epic launch prompt references this committed skill. |
 | the spike skill **folder** (`.claude/skills/spike/` — `SKILL.md` + `assets/`) | the project repo's `.claude/skills/spike/` | The spike-guide convention: how a spike session grounds its research, shapes the findings document, and where that document lives, plus the findings template (`assets/findings-template.html`) it copies. The spike launch prompt references this committed skill; without it a spike session degrades to the prompt's one-line fallback. |
-| the bug skill (`.claude/skills/bug/SKILL.md`) | the project repo's `.claude/skills/bug/SKILL.md` | The bug-guide convention: how a bug-fix session reproduces a defect, pins it with a failing test, and keeps the fix to its root cause. The bug launch prompt references this committed skill; without it a bug session falls back to the repo's own testing conventions. |
+| the bug skill (`.claude/skills/bug/SKILL.md`) | the project repo's `.claude/skills/bug/SKILL.md` | The bug-guide convention: how a bug-fix session reproduces a defect, pins it with a failing test, keeps the fix to its root cause, and runs the postmortem that traces the bug to its originating PR and commits a write-up under `docs/postmortems/`. The bug launch prompt references this committed skill; without it a bug session falls back to the repo's own testing conventions. |
 | the adversarial-review skill (`.claude/skills/adversarial-review/SKILL.md`) | the project repo's `.claude/skills/adversarial-review/SKILL.md` | The review-round convention: once an implementation, skip-refinement, or bug-fix PR is open, how the session briefs an Opus review subagent, triages its findings, and records each disposition in the PR description. Those three launch prompts carry the review step themselves and reference this skill for the how. |
 
 ## One-time per-repo setup checklist (Phase C — credentialed)

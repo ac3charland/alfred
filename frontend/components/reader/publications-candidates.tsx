@@ -11,10 +11,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/atoms/dropdown-menu';
 import { EmptyState } from '@/components/atoms/empty-state';
-import { settle } from '@/components/reader/publications-settle';
 import { PUBLICATION_CAPTION } from '@/components/reader/publications.styles';
 import { formatPostDate } from '@/components/reader/reader-format';
 import { SUMMARY_KIND_OPTIONS } from '@/lib/reader/kinds';
+import { settle } from '@/lib/settle';
 import { useReaderSettingsActions } from '@/lib/stores/reader-settings-store';
 import type { ReaderCandidate, ReaderSummaryKind } from '@/lib/types';
 

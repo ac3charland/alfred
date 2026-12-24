@@ -50,7 +50,7 @@ npm install --save-dev @tsconfig/strictest
   "extends": "@tsconfig/strictest/tsconfig",
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["dom", "dom.iterable", "ES2022"],
+    "lib": ["dom", "dom.iterable", "ES2023"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "preserve",
@@ -79,7 +79,7 @@ npm install --save-dev @tsconfig/strictest
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022"],
+    "lib": ["ES2023"],
     "types": ["@cloudflare/workers-types"],
     "outDir": "./dist",
     "rootDir": "./src",
