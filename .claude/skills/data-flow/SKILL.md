@@ -302,6 +302,12 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   cross-device reorder (or a server-side respace) into an open tab, through the same parking rule.
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
+## Task ranking: one function
+
+Any view that ranks tasks passes `buildTree` roots to `sortNodesBy(nodes, 'priority' | 'due')`
+(`lib/tasks/task-sort.ts`) — never its own comparator. A task ranks by the best of itself and its
+active descendants; subtask groups keep their manual `sort_order`.
+
 ## Transient UI state: local until a cross-row command needs it
 
 Per-row UI state stays in the row's own `useState` — an input draft, the meta panel, the
