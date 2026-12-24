@@ -100,8 +100,8 @@ Seed-once works because the **only** writer is the user in their own browser —
 Realtime subscription exactly when that stops being true. Three do:
 
 - **`code_items`** — the webhook Worker writes a story's `factory_state` when a PR transitions.
-  `CodeProvider` applies each UPDATE through `codeItemToStoryPatch` → the reducer's `patchStory`,
-  moving the card to its new lane with no reload. **Subscribe to the base table, not the
+  `CodeProvider` applies each UPDATE through `codeItemToStoryPatch` → the reducer's `patchStory`
+  (all but `priority` — see Priority below), moving the card to its new lane with no reload. **Subscribe to the base table, not the
   `v_code_stories` view** — you can't subscribe to a view.
 - **`epics`** — the same Worker snapshots a merged epic-refinement spec onto the row. Silent: only
   the Worker-written spec columns are patched, so a local rename in flight is never clobbered.
@@ -264,7 +264,7 @@ second ordering source — the board *reflects* priority, it doesn't set it:
 - **Re-ranking is `apply*Optimistic` then `commit*`, in the same click** (swap with a visible
   neighbour, or jump to the top/bottom of the project or whole Backlog). Every commit goes through
   one queue, `lib/stores/priority-writes.ts`: one request at a time, no server rank written while
-  any is pending, and a full re-read once it drains (ALF-250). Never debounce a commit or write
+  any is pending, and every rank re-read (`GET /api/code/ranks`) once it drains (ALF-250). Never debounce a commit or write
   `priority` around the queue: swaps are relative, so send order must be click order.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
