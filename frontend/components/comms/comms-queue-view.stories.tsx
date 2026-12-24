@@ -290,6 +290,74 @@ const ANSWERED_BACKFILL: CommMessage[] = Array.from({ length: 6 }, (_, index) =>
   }),
 );
 
+/** One FYI message on the shelf that reads by conversation. */
+function fyi(accountId: string, id: string, overrides: Partial<CommMessage>): CommMessage {
+  return makeCommMessage(accountId, { id, tier: 'fyi', judged_by: 'model', ...overrides });
+}
+
+/** A four-message email thread, one of its messages refused by the model. */
+const POTLUCK: CommMessage[] = [
+  {
+    sender_name: 'Dana Whitfield',
+    sender_handle: 'dana@realplay.example',
+    subject: 'Re: Saturday potluck — final headcount',
+    received_at: todayAt(11, 40),
+  },
+  {
+    sender_name: 'Ana Ruiz',
+    sender_handle: 'ana@example.com',
+    subject: 'Re: Saturday potluck',
+    judged_by: 'refusal' as const,
+    received_at: todayAt(10, 31),
+  },
+  {
+    sender_name: 'Lee Park',
+    sender_handle: 'lee@example.com',
+    subject: 'Re: Saturday potluck — count me in, +1',
+    received_at: todayAt(8, 12),
+  },
+  {
+    sender_name: 'Dana Whitfield',
+    sender_handle: 'dana@realplay.example',
+    subject: 'Saturday potluck — who’s in?',
+    received_at: ago(DAY),
+  },
+].map((overrides, index) =>
+  fyi(PERSONAL.id, `potluck-${String(index)}`, { thread_key: 'potluck', ...overrides }),
+);
+
+/** One chat, two bursts a night apart: two conversations. */
+const MOM: CommMessage[] = [
+  { body: 'Dad says the gutters are done 🎉', received_at: todayAt(9, 47) },
+  { body: 'He finally went up the ladder', received_at: todayAt(9, 45) },
+  { body: 'Did you get home ok?', received_at: ago(15 * HOUR) },
+  { body: 'Text me when you land', received_at: ago(16 * HOUR) },
+].map((overrides, index) =>
+  fyi(IMESSAGE_LIVE.id, `mom-${String(index)}`, {
+    thread_key: 'chat-mom',
+    sender_handle: '+15550119876',
+    sender_name: 'Mom',
+    ...overrides,
+  }),
+);
+
+const SHELF_CONVERSATIONS: CommMessage[] = [
+  ...POTLUCK,
+  ...MOM,
+  fyi(PERSONAL.id, 'chase', {
+    sender_handle: 'no-reply@chase.example',
+    sender_name: 'Chase',
+    subject: 'Your September statement is ready',
+    received_at: todayAt(9, 15),
+  }),
+  fyi(PERSONAL.id, 'parcel', {
+    sender_handle: 'orders@shop.example',
+    sender_name: 'The Shop',
+    subject: 'Your order has shipped',
+    received_at: ago(2 * DAY),
+  }),
+];
+
 /** A fixed-width frame so the snapshot is a tight, deterministic crop of the module. */
 const withFrame: Decorator = (Story) => (
   <div data-testid="comms-frame" className="w-[760px] bg-background">
@@ -445,5 +513,31 @@ export const RecoversAfterTimeAway: Story = {
     await canvas.findByLabelText('RealPlay · live');
     await canvas.findByLabelText('WorkMail · live');
     await canvas.findByLabelText('iMessage · live');
+  },
+};
+
+/**
+ * The shelf opened, reading by conversation: an email thread opened onto its four messages (one
+ * refused, so the thread's own row says so), a chat split into this morning's burst and last
+ * night's, and the messages on their own, drawn as rows always were.
+ */
+export const ShelfOpen: Story = {
+  parameters: {
+    store: {
+      comms: {
+        accounts: [PERSONAL, REALPLAY_LIVE, WORKMAIL_LIVE, IMESSAGE_LIVE],
+        messages: [MARCUS, ...SHELF_CONVERSATIONS],
+        verdicts: VERDICTS,
+        health: makeCommHealth({ last_run_at: ago(MINUTE), last_success_at: ago(MINUTE) }),
+      },
+      commsSettings: { people: ROSTER },
+    },
+    visualTest: { target: '[data-testid="comms-frame"]' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /FYI · 10 messages/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: /4 messages/ }));
+    await canvas.findByRole('button', { name: /^Lee Park/ });
   },
 };
