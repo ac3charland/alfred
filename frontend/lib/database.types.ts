@@ -1249,6 +1249,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1297,6 +1298,7 @@ export type Database = {
           summarized_at?: string | null
           summarizing_since?: string | null
           summary_kind?: string | null
+          summary_kind_pick?: string | null
           summary_state?: string
           text?: string | null
           text_swept_at?: string | null
@@ -1345,6 +1347,7 @@ export type Database = {
           summarized_at?: string | null
           summarizing_since?: string | null
           summary_kind?: string | null
+          summary_kind_pick?: string | null
           summary_state?: string
           text?: string | null
           text_swept_at?: string | null
@@ -1409,7 +1412,7 @@ export type Database = {
           name: string
           notes: string | null
           source: string
-          summary_kind: string
+          summary_kind: string | null
         }
         Insert: {
           created_at?: string
@@ -1428,7 +1431,7 @@ export type Database = {
           name: string
           notes?: string | null
           source: string
-          summary_kind?: string
+          summary_kind?: string | null
         }
         Update: {
           created_at?: string
@@ -1447,7 +1450,7 @@ export type Database = {
           name?: string
           notes?: string | null
           source?: string
-          summary_kind?: string
+          summary_kind?: string | null
         }
         Relationships: []
       }
@@ -1853,6 +1856,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1918,6 +1922,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1975,6 +1980,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -2394,6 +2400,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
