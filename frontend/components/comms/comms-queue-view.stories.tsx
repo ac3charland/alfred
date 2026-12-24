@@ -1,5 +1,5 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/nextjs';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import {
   makeCommAccount,
@@ -255,17 +255,68 @@ const EXPIRING = judged(
   'A request with no date attached.',
 );
 
+/** A shelved message, judged and owing nothing — the base every shelf fixture row is built on. */
+function shelvedRow(overrides: Partial<CommMessage>, accountId = PERSONAL.id): CommMessage {
+  return makeCommMessage(accountId, { tier: 'fyi', judged_by: 'model', ...overrides });
+}
+
+/**
+ * The conversations at the top of the shelf, as the owner's real FYI looks: one iMessage chat
+ * texted in two bursts more than six hours apart (so two conversations), and a four-message email
+ * thread with one reply the model refused to judge.
+ */
+const SHELF_CONVERSATIONS: CommMessage[] = [
+  ...[
+    { minutesAgo: 13, body: 'Dad says the gutters are done 🎉' },
+    { minutesAgo: 20, body: 'And the ladder is back in the garage' },
+    { minutesAgo: 9 * 60, body: 'Call me when you’re up' },
+    { minutesAgo: 9 * 60 + 15, body: 'Morning!' },
+  ].map(({ minutesAgo, body }, index) =>
+    shelvedRow(
+      {
+        id: `mom-${String(index)}`,
+        thread_key: 'chat-mom',
+        sender_handle: '+15550100001',
+        sender_name: 'Mom',
+        body,
+        received_at: ago(minutesAgo * MINUTE),
+      },
+      IMESSAGE_LIVE.id,
+    ),
+  ),
+  ...[
+    {
+      name: 'Dana Whitfield',
+      subject: 'Re: Saturday potluck — final headcount',
+      at: todayAt(11, 40),
+    },
+    { name: 'Ana Ruiz', subject: 'Re: Saturday potluck', at: todayAt(10, 31) },
+    { name: 'Lee Park', subject: 'Re: Saturday potluck — count me in, +1', at: todayAt(8, 12) },
+    { name: 'Dana Whitfield', subject: 'Saturday potluck — who’s in?', at: ago(DAY) },
+  ].map(({ name, subject, at }, index) =>
+    shelvedRow({
+      id: `potluck-${String(index)}`,
+      thread_key: 'thread-potluck',
+      sender_handle: `${name.toLowerCase().replaceAll(' ', '.')}@example.com`,
+      sender_name: name,
+      subject,
+      body: subject,
+      judged_by: index === 1 ? 'refusal' : 'model',
+      received_at: at,
+    }),
+  ),
+];
+
 /**
  * The shelf, at the size sixty days of FYI actually reaches. Seeded in full rather than
  * faked, because the number in the summary line IS the shelf's length — and because the
- * collapsed shelf mounting none of them is the thing worth proving at this size.
+ * collapsed shelf mounting none of them is the thing worth proving at this size. It leads with
+ * {@link SHELF_CONVERSATIONS}; the rest are single receipts, one conversation each.
  */
 function shelfRows(count: number): CommMessage[] {
-  return Array.from({ length: count }, (_, index) =>
-    makeCommMessage(PERSONAL.id, {
+  const singles = Array.from({ length: count - SHELF_CONVERSATIONS.length }, (_, index) =>
+    shelvedRow({
       id: `shelf-${String(index)}`,
-      tier: 'fyi',
-      judged_by: 'model',
       sender_handle: `sender${String(index)}@example.com`,
       subject: 'Receipt',
       body: 'Your order has shipped.',
@@ -273,6 +324,7 @@ function shelfRows(count: number): CommMessage[] {
       received_at: new Date(NOW.getTime() - (index + 1) * HOUR).toISOString(),
     }),
   );
+  return [...SHELF_CONVERSATIONS, ...singles];
 }
 
 /**
@@ -445,5 +497,33 @@ export const RecoversAfterTimeAway: Story = {
     await canvas.findByLabelText('RealPlay · live');
     await canvas.findByLabelText('WorkMail · live');
     await canvas.findByLabelText('iMessage · live');
+  },
+};
+
+/**
+ * The shelf opened, drawn as conversations: Mom's chat as two rows (this morning's burst and last
+ * night's), the potluck thread as one with its refusal rolled up — opened here, its four replies
+ * listed newest first under a left rule — and a receipt that is a conversation of one, drawn
+ * exactly as a shelf row.
+ */
+export const ShelfOpen: Story = {
+  parameters: {
+    store: {
+      comms: {
+        accounts: [PERSONAL, REALPLAY_LIVE, WORKMAIL_LIVE, IMESSAGE_LIVE],
+        messages: [MARCUS, ...shelfRows(SHELF_CONVERSATIONS.length + 3)],
+        verdicts: VERDICTS,
+        health: makeCommHealth({ last_run_at: ago(MINUTE), last_success_at: ago(MINUTE) }),
+      },
+      commsSettings: { people: ROSTER },
+    },
+    visualTest: { target: '[data-testid="comms-frame"]' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /^FYI · / }));
+    const thread = await canvas.findByRole('button', { name: /, 4 messages$/ });
+    await userEvent.click(thread);
+    await expect(thread).toHaveAttribute('aria-expanded', 'true');
   },
 };
