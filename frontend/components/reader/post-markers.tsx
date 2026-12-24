@@ -19,6 +19,9 @@ const MARKER: Partial<Record<ReaderSummaryState, Marker>> = {
   refused: { label: 'summary refused', variant: 'destructiveOutline' },
 };
 
+/** An article whose text has not been fetched yet: there is nothing to summarise so far. */
+const FETCHING: Marker = { label: 'fetching…', variant: 'muted' };
+
 const RESEARCHING: Marker = { label: 'researching…', variant: 'muted' };
 const NO_REPORT: Marker = { label: 'no report', variant: 'alert' };
 
@@ -41,19 +44,24 @@ const RESEARCH_MARKER: Partial<Record<ResearchPhase, Marker>> = {
  * The sent badge outlives an unarchive: the post is still in Instapaper.
  *
  * A research post with no report yet says that instead of its summary state: it has nothing to
- * summarise, so `summarising…` would be a lie about what it is waiting for.
+ * summarise, so `summarising…` would be a lie about what it is waiting for. An article still
+ * waiting for its text says `fetching…`, for the same reason.
  */
 export function PostMarkers({
   state,
   phase,
+  fetching = false,
   sent,
 }: {
   state: ReaderSummaryState;
   /** The research phase, for a research post; absent for every other kind. */
   phase?: ResearchPhase | undefined;
+  /** Whether the post is an article still waiting for its text. */
+  fetching?: boolean;
   sent: boolean;
 }) {
-  const marker = (phase === undefined ? undefined : RESEARCH_MARKER[phase]) ?? MARKER[state];
+  const waiting = fetching ? FETCHING : phase === undefined ? undefined : RESEARCH_MARKER[phase];
+  const marker = waiting ?? MARKER[state];
   return (
     <>
       {marker !== undefined && <Badge variant={marker.variant}>{marker.label}</Badge>}

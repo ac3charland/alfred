@@ -8,6 +8,7 @@ import {
 import { pinClock } from '@/lib/pin-clock';
 import {
   makeFurtherReading,
+  makeReaderArticle,
   makeReaderOverview,
   makeReaderPost,
   makeReaderPublication,
@@ -193,7 +194,11 @@ describe('POST /api/reader/posts/[id]/further-reading — all saved', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ post: marked, sent: [PAPER, RELEASE], unsent: [] });
+    expect(await response.json()).toMatchObject({
+      post: marked,
+      sent: [PAPER, RELEASE],
+      unsent: [],
+    });
     // Folders first, then one save per link, in order: by URL, the model's title and note.
     expect(calls(fetchSpy)).toEqual([
       { path: '/api/1.1/folders/list', form: {} },
@@ -248,6 +253,86 @@ describe('POST /api/reader/posts/[id]/further-reading — all saved', () => {
   });
 });
 
+/** A client whose send read answers the post, whose bookmark lookups find nothing. */
+function placing(...inserts: MockResult[]) {
+  const supabase = makeSupabaseDouble({});
+  const posts = supabase.table('reader_posts');
+  posts.maybeSingle.mockResolvedValueOnce({ data: stored(), error: null });
+  for (const insert of inserts) posts.single.mockResolvedValueOnce(insert);
+  supabase.rpc.mockReturnValue(makeChain({ single: { data: listRow({ reader: [PAPER] }) } }));
+  mockCreateClient.mockResolvedValue(supabase as never);
+  return posts;
+}
+
+describe('POST /api/reader/posts/[id]/further-reading — the articles it puts on the list', () => {
+  it('writes a post for each confirmed save and answers them, at the address Instapaper resolved', async () => {
+    const [first, second] = [makeReaderArticle(), makeReaderArticle()];
+    const posts = placing({ data: first }, { data: second });
+    stubInstapaper({
+      add: [
+        Response.json([{ type: 'bookmark', bookmark_id: 11, url: 'https://arxiv.org/abs/1' }]),
+        bookmark(12),
+        new Error('socket hang up'),
+      ],
+    });
+
+    const response = await POST(
+      send(POST_ID, { destination: 'reader', urls: [PAPER, RELEASE, ESSAY] }),
+      context(POST_ID),
+    );
+
+    expect(await response.json()).toMatchObject({
+      sent: [PAPER, RELEASE],
+      unsent: [ESSAY],
+      articles: [{ id: first.id }, { id: second.id }],
+    });
+    const written = posts.insert.mock.calls.map(([row]) => row as Record<string, unknown>);
+    expect(written).toEqual([
+      expect.objectContaining({
+        instapaper_bookmark_id: 11,
+        title: ITEMS[0]?.title,
+        canonical_url: 'https://arxiv.org/abs/1',
+      }),
+      expect.objectContaining({
+        instapaper_bookmark_id: 12,
+        title: ITEMS[2]?.title,
+        canonical_url: RELEASE,
+      }),
+    ]);
+  });
+
+  it('still answers a sent link whose post could not be written, and logs why', async () => {
+    placing({ data: null, error: { code: '42501', message: 'denied' } });
+    stubInstapaper({ add: [bookmark(11)] });
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await POST(
+      send(POST_ID, { destination: 'reader', urls: [PAPER] }),
+      context(POST_ID),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sent: [PAPER], unsent: [], articles: [] });
+    expect(logged).toHaveBeenCalledWith(
+      'reader further reading: saved, but could not write its post',
+      { postId: POST_ID, code: '42501', message: 'denied' },
+    );
+  });
+
+  it('writes none for a send to Instapaper’s Unread', async () => {
+    const posts = placing();
+    stubInstapaper({ add: [bookmark(11)] });
+
+    const response = await POST(
+      send(POST_ID, { destination: 'instapaper', urls: [PAPER] }),
+      context(POST_ID),
+    );
+
+    expect(await response.json()).toMatchObject({ sent: [PAPER], articles: [] });
+    expect(posts.insert).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/reader/posts/[id]/further-reading — some saved', () => {
   it('marks only the confirmed saves and answers the rest as unsent, with what stopped them', async () => {
     const marked = listRow({ reader: [PAPER] });
@@ -260,7 +345,7 @@ describe('POST /api/reader/posts/[id]/further-reading — some saved', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toMatchObject({
       post: marked,
       sent: [PAPER],
       unsent: [ESSAY],
@@ -424,7 +509,7 @@ describe('POST /api/reader/posts/[id]/further-reading — nothing left to send',
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ post: row, sent: [], unsent: [] });
+    expect(await response.json()).toEqual({ post: row, sent: [], unsent: [], articles: [] });
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
@@ -440,7 +525,7 @@ describe('POST /api/reader/posts/[id]/further-reading — nothing left to send',
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ post: row, sent: [], unsent: [] });
+    expect(await response.json()).toEqual({ post: row, sent: [], unsent: [], articles: [] });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

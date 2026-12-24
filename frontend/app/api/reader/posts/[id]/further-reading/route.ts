@@ -9,6 +9,7 @@ import {
   appendFurtherReadingSent,
   getReaderPostForFurtherReading,
   getReaderPostListItem,
+  placeSentArticle,
 } from '@/lib/data/reader';
 import {
   type AddBookmarkOutcome,
@@ -20,17 +21,22 @@ import {
 } from '@/lib/instapaper/bookmark';
 import { getInstapaperConfig } from '@/lib/instapaper/config';
 import { postFurtherReading } from '@/lib/reader/overview';
-import type { FurtherReadingSendResult, ReaderFurtherReading } from '@/lib/types';
+import type {
+  FurtherReadingSendResult,
+  ReaderFurtherReading,
+  ReaderPostListItem,
+} from '@/lib/types';
 
 // ---------------------------------------------------------------------------
 // POST /api/reader/posts/[id]/further-reading — save ticked Further reading links to Instapaper
 //
 // `reader` saves each link into the owner's Instapaper folder "To Reader", which the Worker's tick
 // already reads: within a tick or two it takes the bookmark, archives it and summarises it as an
-// Instapaper post — so sending to the Reader needs nothing new on the Worker's side. `instapaper`
-// saves it to Unread. Either way a link is saved by URL, titled with the model's name for the
-// piece and described with what the post uses it for; Instapaper fetches the page, following the
-// redirect a newsletter's wrapped link is.
+// Instapaper post. The post itself is written here, as each save is confirmed, so the article is
+// on the reading list at once and the tick fills it in. `instapaper` saves it to Unread. Either
+// way a link is saved by URL, titled with the model's name for the piece and described with what
+// the post uses it for; Instapaper fetches the page, following the redirect a newsletter's
+// wrapped link is.
 //
 // One request per press. The links asked for are intersected with the post's CURRENT list (a
 // re-summarise can reword it under an open tab) and any already sent, to either place, are
@@ -43,6 +49,8 @@ import type { FurtherReadingSendResult, ReaderFurtherReading } from '@/lib/types
 // Only confirmed saves are marked. Some saved: 200 with the row, the links that went and those
 // that didn't, and what stopped them, so the toast can say "Sent 1 of 2 to Reader — Instapaper didn't answer for
 // the other". None saved: the first failure's status and sentence, as the post's own Send answers.
+// A post that could not be written is logged and left out of the answer, never a failed send: the
+// link is saved, and the tick writes its post as it does for one the owner moved in by hand.
 // A missing folder is the owner's to fix and alfred never creates one: 409, nothing saved.
 //
 // Logging names the post, the outcome and Instapaper's error code — never the credentials.
@@ -131,7 +139,12 @@ export const POST = withSession(
         return jsonError(status, message);
       }
       if (row === null) return jsonError(404, 'Post not found');
-      return jsonOk({ post: row, sent: [], unsent: [] } satisfies FurtherReadingSendResult);
+      return jsonOk({
+        post: row,
+        sent: [],
+        unsent: [],
+        articles: [],
+      } satisfies FurtherReadingSendResult);
     }
 
     let folderId: number | undefined;
@@ -155,6 +168,7 @@ export const POST = withSession(
 
     const saved: string[] = [];
     const unsent: string[] = [];
+    const articles: ReaderPostListItem[] = [];
     let failure: SaveFailure | undefined;
     for (const item of items) {
       if (performance.now() - started >= SAVE_WINDOW_MS) {
@@ -165,6 +179,24 @@ export const POST = withSession(
       const outcome = await addBookmark(config, buildLinkBookmarkParams(item, folderId));
       if (outcome.kind === 'saved') {
         saved.push(item.url);
+        if (destination === 'reader') {
+          const { data: article, error } = await placeSentArticle(
+            session.supabase,
+            {
+              bookmarkId: outcome.bookmarkId,
+              url: outcome.url ?? item.url,
+              title: item.title,
+            },
+            new Date(),
+          );
+          if (article === null) {
+            console.error('reader further reading: saved, but could not write its post', {
+              postId: id,
+              code: error?.code,
+              message: error?.message,
+            });
+          } else articles.push(article);
+        }
         continue;
       }
       console.warn('reader: further reading save failed', {
@@ -203,8 +235,8 @@ export const POST = withSession(
 
     const result: FurtherReadingSendResult =
       failure === undefined
-        ? { post: row, sent: saved, unsent }
-        : { post: row, sent: saved, unsent, failure: partialWords(failure) };
+        ? { post: row, sent: saved, unsent, articles }
+        : { post: row, sent: saved, unsent, articles, failure: partialWords(failure) };
     return jsonOk(result);
   },
 );

@@ -676,6 +676,7 @@ const PARTIAL_SEND: FurtherReadingSendResult = {
   post: roundupPost({ reader: [SIM_TO_REAL.url] }),
   sent: [SIM_TO_REAL.url],
   unsent: [EVALS_DONT_TRANSFER.url],
+  articles: [],
   failure: "Instapaper didn't answer",
 };
 
@@ -774,6 +775,20 @@ export const InstapaperSummarised: Story = {
       model: 'claude-sonnet-5',
       prompt_version: 1,
       summarized_at: '2026-09-18T08:31:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+};
+
+/** Just sent from another post's Further reading: on the list, its text still to be fetched. */
+export const InstapaperFetching: Story = {
+  args: {
+    post: article({
+      id: 'p-article-fetching',
+      summary_state: 'pending',
+      word_count: 0,
+      html_extracted: false,
+      created_at: '2026-09-18T11:58:00.000Z',
     }),
   },
   parameters: { visualTest: { target: '[data-testid="row-frame"]' } },

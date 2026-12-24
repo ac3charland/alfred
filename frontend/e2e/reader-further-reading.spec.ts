@@ -123,6 +123,35 @@ test.describe('sending Further reading', () => {
     await expect(reloaded.getByText('In Reader')).toHaveCount(2);
   });
 
+  test('puts each link sent to the Reader on the list at once, still there after a reload', async ({
+    page,
+    seed,
+  }) => {
+    await seed({ readerPublications: [PUBLICATION], readerPosts: [roundupPost()] });
+    await page.goto('/reader');
+    const row = await openRow(page);
+
+    await row.getByRole('checkbox', { name: PAPER.title }).click();
+    await row.getByRole('checkbox', { name: RELEASE.title }).click();
+    await row.getByRole('button', { name: 'Send to Reader' }).click();
+
+    const placeholder = page.getByTestId('reader-row').filter({ hasText: 'fetching…' });
+    await expect(placeholder).toHaveCount(2);
+    const paper = placeholder.filter({ hasText: PAPER.title });
+    await expect(paper.getByText(/Fetching the article from Instapaper/)).toBeVisible();
+    await expect(paper.getByRole('link', { name: 'Original' })).toHaveAttribute('href', PAPER.url);
+    await expect(paper.getByRole('button', { name: 'Send to Instapaper' })).toBeDisabled();
+    // The row it was sent from stays open, its links marked.
+    await expect(row.getByText('In Reader')).toHaveCount(2);
+
+    await page.reload();
+    await expect(placeholder).toHaveCount(2);
+
+    // Archived before its article arrives, it leaves the list like any other post.
+    await paper.getByRole('button', { name: 'Archive' }).click();
+    await expect(placeholder).toHaveCount(1);
+  });
+
   test('sends a link to Instapaper’s Unread, with no folder and no folder listing', async ({
     page,
     seed,
