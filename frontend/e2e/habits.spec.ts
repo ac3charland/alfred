@@ -155,41 +155,49 @@ test('filling a day behind the start date moves the habit back to it, and it sti
   );
 });
 
+/**
+ * Day `n` of a seven-day run ending yesterday, so it stays inside the grid's window whenever this
+ * runs. The allowance rolls over seven days, so only the spacing matters, not the weekdays.
+ */
+function dayOfRun(n: number): string {
+  return localDaysAgo(8 - n);
+}
+
 test('a chain crosses a forgiven day in grey and breaks where the allowance runs out', async ({
   page,
   seed,
 }) => {
-  const habit = makeHabit('Morning routine', { started_on: '2026-06-01', allowance: 1 });
+  const habit = makeHabit('Morning routine', { started_on: dayOfRun(1), allowance: 1 });
   await seed({
     habits: [habit],
     habitEntries: [
       // A run, one forgiven partial inside it, then two spent days back to back.
-      makeHabitEntry(habit.id, '2026-06-01'),
-      makeHabitEntry(habit.id, '2026-06-02'),
-      makeHabitEntry(habit.id, '2026-06-03', { status: 'partial' }),
-      makeHabitEntry(habit.id, '2026-06-04'),
-      makeHabitEntry(habit.id, '2026-06-05', { status: 'missed' }),
-      makeHabitEntry(habit.id, '2026-06-06', { status: 'missed' }),
-      makeHabitEntry(habit.id, '2026-06-07'),
+      makeHabitEntry(habit.id, dayOfRun(1)),
+      makeHabitEntry(habit.id, dayOfRun(2)),
+      makeHabitEntry(habit.id, dayOfRun(3), { status: 'partial' }),
+      makeHabitEntry(habit.id, dayOfRun(4)),
+      makeHabitEntry(habit.id, dayOfRun(5), { status: 'missed' }),
+      makeHabitEntry(habit.id, dayOfRun(6), { status: 'missed' }),
+      makeHabitEntry(habit.id, dayOfRun(7)),
     ],
   });
   await page.goto('/habits');
 
   // Grey either side of the forgiven day, lit where the run was earned…
-  await expect(page.locator('[data-date="2026-06-02"] [data-connector="out"]')).toHaveAttribute(
+  await expect(page.locator(`[data-date="${dayOfRun(2)}"] [data-connector="out"]`)).toHaveAttribute(
     'data-tone',
     'bridge',
   );
-  await expect(page.locator('[data-date="2026-06-03"] [data-connector="out"]')).toHaveAttribute(
+  await expect(page.locator(`[data-date="${dayOfRun(3)}"] [data-connector="out"]`)).toHaveAttribute(
     'data-tone',
     'bridge',
   );
-  await expect(page.locator('[data-date="2026-06-01"] [data-connector="out"]')).toHaveAttribute(
+  await expect(page.locator(`[data-date="${dayOfRun(1)}"] [data-connector="out"]`)).toHaveAttribute(
     'data-tone',
     'streak',
   );
   // …and nothing at all across the break, where two spent days share one rolling week.
-  await expect(page.locator('[data-date="2026-06-06"] [data-connector="out"]')).toHaveCount(0);
+  await expect(page.locator(`[data-date="${dayOfRun(6)}"] [data-connector="out"]`)).toHaveCount(0);
 });
 
 test('retargets a criterion without moving a logged day, then archives, restores and deletes', async ({
