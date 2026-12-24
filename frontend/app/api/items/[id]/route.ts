@@ -14,6 +14,7 @@ import type { ItemType, ItemUpdate } from '@/lib/types';
 const DISPATCH_ONLY_MESSAGE: Partial<Record<ItemType, string>> = {
   knowledge: 'A knowledge item leaves the Inbox only by being sent to the wiki',
   research: 'A research item leaves the Inbox only by being dispatched to research',
+  article: 'An article leaves the Inbox only by being dispatched to the Reader',
 };
 
 // ---------------------------------------------------------------------------
@@ -30,9 +31,9 @@ export const PATCH = withSession(
     const input = await parseRequestBody(request, updateItemSchema);
     if (input instanceof Response) return input;
 
-    // Knowledge and research each leave the Inbox only through their own route — POST
-    // /api/wiki/items and POST /api/reader/research. The folder CHECK lets a dispatched knowledge
-    // or research row go folderless, so one made here would render in no view at all.
+    // Knowledge, research and articles each leave the Inbox only through their own route — POST
+    // /api/wiki/items, /api/reader/research and /api/reader/articles. The folder CHECK lets a
+    // dispatched row of these types go folderless, so one made here would render in no view at all.
     // What counts is the state the row ends up in: each of type and residency is this PATCH's,
     // else the stored one — so retyping a dispatched task to research is refused too, and the
     // type the row ENDS as names the refusal. Only a PATCH that moves the row toward such a
