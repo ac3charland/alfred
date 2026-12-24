@@ -13,6 +13,7 @@ jest.mock('@/lib/api-client');
 const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
+const mockListCode = jest.mocked(api.listCode);
 // The PR-ratio card fetches through the same seam. It now lives on the Dashboard, but the mock
 // stays: answering it here proves the card is gone from this view because it was REMOVED, not
 // because an unstubbed fetch happened to leave it unrendered.
@@ -180,6 +181,7 @@ describe('Backlog', () => {
     mockReorderCode.mockReset();
     mockMoveCode.mockReset();
     mockMoveCodeInProject.mockReset();
+    mockListCode.mockReset();
     mockGetPrRatio.mockResolvedValue(undefined);
   });
 
@@ -340,7 +342,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
     });
@@ -366,8 +367,7 @@ describe('Backlog', () => {
     // the CURRENT on-screen order, not a stale snapshot from before the burst.
     expect(rowOrder()).toEqual(['ALF-a', 'ALF-b', 'ALF-c']);
 
-    // The network sync still debounces and flushes BOTH queued swaps, in order, once the burst
-    // settles — even though their net visual effect cancelled out.
+    // BOTH swaps reach the server, in order, even though their net visual effect cancelled out.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledTimes(2);
     });
@@ -398,7 +398,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'ALF-b']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-c', true);
     });
@@ -418,7 +417,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-a', false);
     });
@@ -448,7 +446,6 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'RLP-1']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a delay.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-c', true);
       });
@@ -456,7 +453,20 @@ describe('Backlog', () => {
 
     it('jumps to the bottom of its project via the double-down chevron, INSTANTLY, calling moveCodeInProject', async () => {
       const user = userEvent.setup();
-      mockMoveCodeInProject.mockResolvedValue([makeSidecar('a', 25)]);
+      let save: (() => void) | undefined;
+      mockMoveCodeInProject.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            save = () => {
+              resolve([makeSidecar('a', 25)]);
+            };
+          }),
+      );
+      mockListCode.mockResolvedValue([
+        makeStory('a', { priority: 25 }),
+        makeStory('other', { priority: 20, project_id: 'p2', epic_id: 'e2', ref: 'RLP-1' }),
+        makeStory('c', { priority: 30 }),
+      ]);
       seedTwoProjects();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-a to bottom of project' }));
@@ -466,12 +476,13 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['RLP-1', 'ALF-c', 'ALF-a']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx). Once it lands, the reconciled
-      // priority (25) corrects the order — a moves back ahead of c, still behind the other
+      // Once the write is saved the ranks are re-read, and the server's priority (25) corrects
+      // the order — a moves back ahead of c, still behind the other
       // project's story, which never moved.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
       });
+      save?.();
       await waitFor(() => {
         expect(rowOrder()).toEqual(['RLP-1', 'ALF-a', 'ALF-c']);
       });
