@@ -342,7 +342,10 @@ describe('Backlog', () => {
 
     // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
-      expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
+      expect(mockReorderCode).toHaveBeenCalledWith([
+        { ref: 'ALF-b', priority: 1 },
+        { ref: 'ALF-a', priority: 2 },
+      ]);
     });
   });
 
@@ -366,13 +369,15 @@ describe('Backlog', () => {
     // the CURRENT on-screen order, not a stale snapshot from before the burst.
     expect(rowOrder()).toEqual(['ALF-a', 'ALF-b', 'ALF-c']);
 
-    // The network sync still debounces and flushes BOTH queued swaps, in order, once the burst
-    // settles — even though their net visual effect cancelled out.
+    // The network sync still debounces, then sends the burst ONCE as its net result (ALF-250) —
+    // here the swaps cancelled out, so every story keeps the rank it started on.
     await waitFor(() => {
-      expect(mockReorderCode).toHaveBeenCalledTimes(2);
+      expect(mockReorderCode).toHaveBeenCalledTimes(1);
     });
-    expect(mockReorderCode).toHaveBeenNthCalledWith(1, 'ALF-b', 'ALF-a');
-    expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-b', 'ALF-a');
+    expect(mockReorderCode).toHaveBeenCalledWith([
+      { ref: 'ALF-b', priority: 2 },
+      { ref: 'ALF-a', priority: 1 },
+    ]);
   });
 
   it('disables to-top-of-list on the first row and to-bottom-of-list on the last', () => {
@@ -582,7 +587,10 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['ALF-c', 'ALF-a']);
       await waitFor(() => {
         // The swap partner is the visible neighbour (ALF-a), never the hidden RLP-1.
-        expect(mockReorderCode).toHaveBeenCalledWith('ALF-c', 'ALF-a');
+        expect(mockReorderCode).toHaveBeenCalledWith([
+          { ref: 'ALF-c', priority: 10 },
+          { ref: 'ALF-a', priority: 30 },
+        ]);
       });
     });
 

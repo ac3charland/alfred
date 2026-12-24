@@ -653,19 +653,20 @@ export const updateCodeSchema = z
 export type UpdateCodeInput = z.infer<typeof updateCodeSchema>;
 
 /**
- * Body for POST /api/code/reorder — the Backlog chevron swap. `a` and `b` are story **refs**
- * (KEY-N, the code module's keying convention — NOT UUIDs, exactly as `PATCH /api/code/[ref]`
- * keys by ref), whose global `priority` the `swap_code_priority` RPC exchanges atomically. The
- * `.refine` rejects `a === b`: a story can't swap with itself, and a no-op swap is a wasted call.
+ * Body for POST /api/code/reorder — one Backlog chevron burst (ALF-250): the final global
+ * `priority` of every story the burst touched, keyed by story **ref** (KEY-N, the code module's
+ * keying convention — NOT UUIDs). The `reorder_code_priorities` RPC writes them in one statement
+ * and refuses ranks that aren't a permutation of those stories' current ones. At least two
+ * stories (a reorder moves one past another), each named once.
  */
-export const reorderCodeSchema = z
-  .object({
-    a: z.string().min(1),
-    b: z.string().min(1),
-  })
-  .refine((data) => data.a !== data.b, {
-    message: 'Cannot reorder a story with itself',
-  });
+export const reorderCodeSchema = z.object({
+  ranks: z
+    .array(z.object({ ref: z.string().min(1), priority: z.number() }))
+    .min(2)
+    .refine((ranks) => new Set(ranks.map((rank) => rank.ref)).size === ranks.length, {
+      message: 'Each story may appear only once',
+    }),
+});
 
 export type ReorderCodeInput = z.infer<typeof reorderCodeSchema>;
 

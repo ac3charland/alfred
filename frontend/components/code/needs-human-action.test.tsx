@@ -173,7 +173,10 @@ describe('NeedsHumanAction', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-a']);
     await waitFor(() => {
-      expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
+      expect(mockReorderCode).toHaveBeenCalledWith([
+        { ref: 'ALF-b', priority: 1 },
+        { ref: 'ALF-a', priority: 2 },
+      ]);
     });
   });
 

@@ -25,7 +25,7 @@ interface RpcResult {
   error: { message: string } | undefined;
 }
 
-/** Supabase stub: `swap_code_priority` is a setof RPC, awaited directly (no `.single()`). */
+/** Supabase stub: `reorder_code_priorities` is a setof RPC, awaited directly (no `.single()`). */
 function makeMockSupabase(user: { id: string } | undefined, result: RpcResult) {
   return {
     auth: { getUser: jest.fn().mockResolvedValue({ data: { user } }) },
@@ -43,12 +43,19 @@ function postRequest(body: unknown): Request {
 
 const STUB_CONTEXT = { params: Promise.resolve({}) };
 
+const BURST = {
+  ranks: [
+    { ref: 'ALF-1', priority: 2 },
+    { ref: 'ALF-2', priority: 1 },
+  ],
+};
+
 describe('POST /api/code/reorder', () => {
   it('returns 401 when no session', async () => {
     const mockSupabase = makeMockSupabase(undefined, { data: undefined, error: undefined });
     mockCreateClient.mockResolvedValue(mockSupabase as never);
 
-    const response = await POST(postRequest({ a: 'ALF-1', b: 'ALF-2' }), STUB_CONTEXT);
+    const response = await POST(postRequest(BURST), STUB_CONTEXT);
     expect(response.status).toBe(401);
   });
 
@@ -60,33 +67,44 @@ describe('POST /api/code/reorder', () => {
     expect(response.status).toBe(400);
   });
 
-  it('returns 400 when a ref is missing', async () => {
+  it('returns 400 when only one story is ranked', async () => {
     const mockSupabase = makeMockSupabase(TEST_USER, { data: undefined, error: undefined });
     mockCreateClient.mockResolvedValue(mockSupabase as never);
 
-    const response = await POST(postRequest({ a: 'ALF-1' }), STUB_CONTEXT);
+    const response = await POST(
+      postRequest({ ranks: [{ ref: 'ALF-1', priority: 1 }] }),
+      STUB_CONTEXT,
+    );
     expect(response.status).toBe(400);
   });
 
-  it('returns 400 when a story is asked to swap with itself', async () => {
+  it('returns 400 when a story is ranked twice', async () => {
     const mockSupabase = makeMockSupabase(TEST_USER, { data: undefined, error: undefined });
     mockCreateClient.mockResolvedValue(mockSupabase as never);
 
-    const response = await POST(postRequest({ a: 'ALF-1', b: 'ALF-1' }), STUB_CONTEXT);
+    const response = await POST(
+      postRequest({
+        ranks: [
+          { ref: 'ALF-1', priority: 1 },
+          { ref: 'ALF-1', priority: 2 },
+        ],
+      }),
+      STUB_CONTEXT,
+    );
     expect(response.status).toBe(400);
     expect(mockSupabase.rpc).not.toHaveBeenCalled();
   });
 
-  it('calls swap_code_priority with the two refs and returns the updated rows', async () => {
+  it('calls reorder_code_priorities with the refs and their final ranks and returns the rows', async () => {
     const mockSupabase = makeMockSupabase(TEST_USER, { data: [ROW_A, ROW_B], error: undefined });
     mockCreateClient.mockResolvedValue(mockSupabase as never);
 
-    const response = await POST(postRequest({ a: 'ALF-1', b: 'ALF-2' }), STUB_CONTEXT);
+    const response = await POST(postRequest(BURST), STUB_CONTEXT);
 
     expect(response.status).toBe(200);
-    expect(mockSupabase.rpc).toHaveBeenCalledWith('swap_code_priority', {
-      p_a: 'ALF-1',
-      p_b: 'ALF-2',
+    expect(mockSupabase.rpc).toHaveBeenCalledWith('reorder_code_priorities', {
+      p_refs: ['ALF-1', 'ALF-2'],
+      p_priorities: [2, 1],
     });
     const body: unknown = await response.json();
     expect(body).toStrictEqual({ rows: [ROW_A, ROW_B] });
@@ -95,11 +113,11 @@ describe('POST /api/code/reorder', () => {
   it('maps a Supabase error to its status', async () => {
     const mockSupabase = makeMockSupabase(TEST_USER, {
       data: undefined,
-      error: { message: 'swap_code_priority: unknown ref' },
+      error: { message: 'reorder_code_priorities: stale ranks' },
     });
     mockCreateClient.mockResolvedValue(mockSupabase as never);
 
-    const response = await POST(postRequest({ a: 'ALF-1', b: 'ALF-404' }), STUB_CONTEXT);
+    const response = await POST(postRequest(BURST), STUB_CONTEXT);
     expect(response.status).toBe(500);
   });
 });

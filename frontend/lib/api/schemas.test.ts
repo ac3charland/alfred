@@ -617,21 +617,41 @@ describe('createCodeSchema (the gate / new-story union) and the refinement mark'
   });
 });
 
-describe('reorderCodeSchema (the Backlog swap)', () => {
-  it('accepts two distinct refs', () => {
-    expect(reorderCodeSchema.safeParse({ a: 'ALF-1', b: 'ALF-2' }).success).toBe(true);
+const rank = (ref: string, priority: number) => ({ ref, priority });
+
+describe('reorderCodeSchema (the Backlog chevron burst)', () => {
+  it('accepts the final ranks of two or more distinct stories', () => {
+    expect(
+      reorderCodeSchema.safeParse({ ranks: [rank('ALF-1', 2), rank('ALF-2', 1)] }).success,
+    ).toBe(true);
+    expect(
+      reorderCodeSchema.safeParse({
+        ranks: [rank('ALF-1', 3), rank('ALF-2', 1), rank('ALF-3', 2.5)],
+      }).success,
+    ).toBe(true);
   });
 
-  it('rejects swapping a story with itself', () => {
-    expect(reorderCodeSchema.safeParse({ a: 'ALF-1', b: 'ALF-1' }).success).toBe(false);
+  it('rejects a story named twice', () => {
+    expect(
+      reorderCodeSchema.safeParse({ ranks: [rank('ALF-1', 2), rank('ALF-1', 1)] }).success,
+    ).toBe(false);
   });
 
-  it('rejects an empty ref', () => {
-    expect(reorderCodeSchema.safeParse({ a: '', b: 'ALF-2' }).success).toBe(false);
+  it('rejects fewer than two stories', () => {
+    expect(reorderCodeSchema.safeParse({ ranks: [rank('ALF-1', 1)] }).success).toBe(false);
   });
 
-  it('rejects a missing ref', () => {
-    expect(reorderCodeSchema.safeParse({ a: 'ALF-1' }).success).toBe(false);
+  it('rejects an empty ref or a non-finite priority', () => {
+    expect(reorderCodeSchema.safeParse({ ranks: [rank('', 2), rank('ALF-2', 1)] }).success).toBe(
+      false,
+    );
+    expect(
+      reorderCodeSchema.safeParse({ ranks: [rank('ALF-1', Number.NaN), rank('ALF-2', 1)] }).success,
+    ).toBe(false);
+  });
+
+  it('rejects the old two-ref swap body', () => {
+    expect(reorderCodeSchema.safeParse({ a: 'ALF-1', b: 'ALF-2' }).success).toBe(false);
   });
 });
 

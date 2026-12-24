@@ -12,6 +12,7 @@ import {
   CodeProvider,
   DEFAULT_BACKLOG_STATUSES,
   HAPPY_PATH_STATES,
+  type ReorderStep,
   codeItemToStoryPatch,
   codeReducer,
   isEscapeState,
@@ -2161,7 +2162,47 @@ describe('code-store', () => {
         expect(mockReorderCode).not.toHaveBeenCalled();
       });
 
-      it('commitReorderBatch sends one call per step, in order, and reconciles from each response', async () => {
+      // Three stories ranked 1, 2, 3, and a helper for a two-click burst: ALF-1 swaps past ALF-2,
+      // then past ALF-3 — each click its own `act`, so the second reads the first's local state.
+      const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+      function renderThree() {
+        return renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          {
+            wrapper: makeWrapper({
+              projects: [PROJECT_A],
+              epics: [epic],
+              stories: [high, low, third],
+            }),
+          },
+        );
+      }
+      type Result = ReturnType<typeof renderThree>['result'];
+      function burstDownTwice(result: Result): ReorderStep[] {
+        const steps: ReorderStep[] = [];
+        act(() => {
+          steps.push(unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2')));
+        });
+        act(() => {
+          steps.push(unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3')));
+        });
+        return steps;
+      }
+      const FINAL_RANKS = [
+        { ref: 'ALF-1', priority: 3 },
+        { ref: 'ALF-2', priority: 1 },
+        { ref: 'ALF-3', priority: 2 },
+      ];
+      const FINAL_ROWS = [
+        makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+        makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+        makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+      ];
+
+      it('commitReorderBatch sends a single swap as its two final ranks and reconciles the response', async () => {
         mockReorderCode.mockResolvedValue([
           makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
           makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
@@ -2183,53 +2224,116 @@ describe('code-store', () => {
           await result.current.actions.commitReorderBatch([step]);
         });
 
-        expect(mockReorderCode).toHaveBeenCalledWith('ALF-1', 'ALF-2');
+        expect(mockReorderCode).toHaveBeenCalledWith([
+          { ref: 'ALF-1', priority: 2 },
+          { ref: 'ALF-2', priority: 1 },
+        ]);
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1 });
       });
 
-      it('on a failed step, rolls back that step and everything queued behind it — earlier steps stay committed', async () => {
-        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
-        mockReorderCode
-          .mockResolvedValueOnce([
-            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
-            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
-          ])
-          .mockRejectedValueOnce(new Error('swap failed'));
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({
-              projects: [PROJECT_A],
-              epics: [epic],
-              stories: [high, low, third],
-            }),
-          },
-        );
+      // ALF-250: a burst replayed as one swap per step wrote every intermediate rank to the
+      // server, so each step's response (and realtime echo) dragged the row back up the list it
+      // had already left. The burst is ONE write of every touched story's final rank.
+      it('commits a whole burst as ONE call carrying every touched story’s final rank', async () => {
+        mockReorderCode.mockResolvedValue(FINAL_ROWS);
+        const { result } = renderThree();
 
-        // Two clicks in one burst, each its own `act` (so the second reads the FIRST swap's
-        // committed local state — exactly like two separate real clicks, re-rendered between):
-        // ALF-1 swaps up past ALF-2, then past ALF-3.
-        let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
-        let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        const steps = burstDownTwice(result);
+        await act(async () => {
+          await result.current.actions.commitReorderBatch(steps);
+        });
+
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+        expect(mockReorderCode).toHaveBeenCalledWith(FINAL_RANKS);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      // ALF-250: the echo of an earlier write (or the swap's own parked intermediate) landing
+      // while a newer local reorder is still unsynced snapped the row back up the list.
+      it('ignores a realtime priority for a story whose local reorder has not synced yet', async () => {
+        mockReorderCode.mockResolvedValue(FINAL_ROWS);
+        const { result } = renderThree();
+
+        const steps = burstDownTwice(result);
+        // A stale echo of the story's old rank arrives before the burst commits.
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 1 }));
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+
+        await act(async () => {
+          await result.current.actions.commitReorderBatch(steps);
+        });
+        // Once synced, realtime priorities apply again (an out-of-band re-rank still lands).
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0 }));
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-1', 'ALF-2', 'ALF-3']);
+      });
+
+      // ALF-250: two bursts committed back to back raced each other on the server.
+      it('holds a second burst until the first has synced', async () => {
+        let releaseFirst!: (rows: CodeItem[]) => void;
+        mockReorderCode
+          .mockReturnValueOnce(
+            new Promise<CodeItem[]>((resolve) => {
+              releaseFirst = resolve;
+            }),
+          )
+          .mockResolvedValueOnce([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+            makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+          ]);
+        const { result } = renderThree();
+
+        let first!: Promise<void>;
+        let second!: Promise<void>;
+        const [stepOne, stepTwo] = burstDownTwice(result);
         act(() => {
-          stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          first = result.current.actions.commitReorderBatch([unwrap(stepOne ?? null)]);
         });
         act(() => {
-          stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+          second = result.current.actions.commitReorderBatch([unwrap(stepTwo ?? null)]);
+        });
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          releaseFirst([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+          ]);
+          await Promise.all([first, second]);
+        });
+        expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        expect(mockReorderCode).toHaveBeenNthCalledWith(2, [
+          { ref: 'ALF-1', priority: 3 },
+          { ref: 'ALF-3', priority: 2 },
+        ]);
+        // The first burst's response must not rewind ALF-1 while the second is still in flight.
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it('on failure, rolls back the failed burst and every burst queued behind it', async () => {
+        let rejectFirst!: (error: Error) => void;
+        mockReorderCode.mockReturnValueOnce(
+          new Promise<CodeItem[]>((_resolve, reject) => {
+            rejectFirst = reject;
+          }),
+        );
+        const { result } = renderThree();
+
+        let first!: Promise<void>;
+        let second!: Promise<void>;
+        const [stepOne, stepTwo] = burstDownTwice(result);
+        act(() => {
+          first = result.current.actions.commitReorderBatch([unwrap(stepOne ?? null)]);
+          second = result.current.actions.commitReorderBatch([unwrap(stepTwo ?? null)]);
         });
 
         await act(async () => {
-          await result.current.actions.commitReorderBatch([stepOne, stepTwo]);
+          rejectFirst(new Error('reorder failed'));
+          await Promise.all([first, second]);
         });
 
-        expect(mockReorderCode).toHaveBeenNthCalledWith(1, 'ALF-1', 'ALF-2');
-        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
-        // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
-        // swap rolls back, so ALF-3 is restored to its original priority.
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+        // The queued burst never reaches the server, and every rank is restored.
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
       });
     });
 

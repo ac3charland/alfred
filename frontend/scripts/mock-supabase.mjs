@@ -28,8 +28,8 @@
  *                                                             → computed views
  *     POST /rest/v1/rpc/complete_subtree                      → cascade complete
  *     POST /rest/v1/rpc/{next_code_ref,create_epic,enter_code_module,create_code_story,
- *                         convert_to_code_epic,swap_code_priority,move_code_priority,
- *                         move_code_priority_in_project}
+ *                         convert_to_code_epic,swap_code_priority,reorder_code_priorities,
+ *                         move_code_priority,move_code_priority_in_project}
  *                                                             → Software Factory RPCs
  *     POST /rest/v1/rpc/create_weekly_plan_items              → a week's plan items, in one batch
  *     POST /rest/v1/rpc/{comm_purge,comm_record_reply,comm_example_set_version,
@@ -1352,6 +1352,29 @@ function handleRpc(req, res, fn, body) {
       return;
     }
     sendJson(res, 200, [a, b]);
+    return;
+  }
+
+  // Commit one Backlog chevron burst (migration 0042, ALF-250): every touched story's final
+  // rank in one statement. Mirrors the RPC's guard — the ranks must be a permutation of those
+  // stories' current ones, else the burst is stale and is refused — and its end-of-statement
+  // uniqueness check (the constraint is deferrable since 0031), so a rotation is fine.
+  if (fn === 'reorder_code_priorities' && req.method === 'POST') {
+    const refs = Array.isArray(body?.p_refs) ? body.p_refs : [];
+    const priorities = Array.isArray(body?.p_priorities) ? body.p_priorities : [];
+    const rows = refs.map((ref) => codeItems.find((row) => row.ref === ref));
+    const sorted = (values) => values.toSorted((x, y) => x - y).join(',');
+    if (
+      refs.length < 2 ||
+      refs.length !== priorities.length ||
+      rows.includes(undefined) ||
+      sorted(rows.map((row) => row.priority)) !== sorted(priorities)
+    ) {
+      sendJson(res, 400, { message: 'reorder_code_priorities: stale or invalid ranks' });
+      return;
+    }
+    for (const [index, row] of rows.entries()) row.priority = priorities[index];
+    sendJson(res, 200, rows);
     return;
   }
 

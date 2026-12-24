@@ -449,15 +449,15 @@ export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
 }
 
 /**
- * Reorder the Backlog: swap two stories' global `priority` (the chevron move). POSTs both refs
- * to the atomic `swap_code_priority` RPC behind `/api/code/reorder` — one statement so the
- * `unique(priority)` index never sees a transient duplicate — and returns the two updated
- * `code_items` rows, which the store reconciles via `codeItemToStoryPatch`.
+ * Reorder the Backlog: commit one chevron burst as the final global `priority` of every story it
+ * touched (ALF-250). POSTs the ranks to the atomic `reorder_code_priorities` RPC behind
+ * `/api/code/reorder`, which writes each story ONCE and refuses ranks that aren't a permutation
+ * of those stories' current ones, and returns the updated `code_items` rows.
  */
-export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
+export async function reorderCode(ranks: { ref: string; priority: number }[]): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
     method: 'POST',
-    body: JSON.stringify({ a, b }),
+    body: JSON.stringify({ ranks }),
   });
   return rows;
 }
