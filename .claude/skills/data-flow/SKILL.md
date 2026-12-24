@@ -277,7 +277,10 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
 - `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+  cross-device reorder into an open tab. A priority echo is **not** idempotent, though: a burst of
+  chevron swaps runs ahead of the server, so an echo or earlier step's response is older than the
+  screen. Rows with a swap in flight (`heldPrioritiesRef`) drop incoming `priority` until their
+  last swap answers — otherwise the row snaps back onto a rank another story holds (ALF-250).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
