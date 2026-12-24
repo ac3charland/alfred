@@ -1336,6 +1336,7 @@ describe('worker.scheduled', () => {
         refused: 0,
         countedFailures: 0,
         uncountedFailures: 0,
+        pickFailures: [],
         skippedForCap: 0,
         skippedForBudget: 0,
         failures: [],
@@ -1389,6 +1390,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1445,7 +1447,7 @@ describe('worker.scheduled', () => {
   });
 
   it('runs only the reader tick on the reader cron, with the tick instant and nothing else', async () => {
-    // The reader tick spends up to 48 of an invocation's 50 subrequests, so it can share with
+    // The reader tick spends up to 44 of an invocation's 50 subrequests, so it can share with
     // nothing: not the classifier sweep, not the judge pass, not the poll.
     const fetchSpy = spyOnFetch().mockResolvedValue(Response.json([]));
     const reader = jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
@@ -1455,6 +1457,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1482,6 +1485,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 1,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: ['gmail: 503 upstream'],
@@ -1504,6 +1508,33 @@ describe('worker.scheduled', () => {
     expect(errors).toEqual(['reader: gmail: 503 upstream']);
   });
 
+  it('logs each failed pick with its reason, apart from the tick’s own failures', async () => {
+    jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
+      discovered: 0,
+      intake: 1,
+      summarized: 1,
+      refused: 0,
+      countedFailures: 0,
+      uncountedFailures: 0,
+      pickFailures: ['post p1: transport: 529 overloaded', 'post p2: truncated'],
+      skippedForCap: 0,
+      skippedForBudget: 0,
+      failures: [],
+    });
+    jest.spyOn(console, 'log').mockReturnValue();
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+
+    expect(errors).toEqual([
+      'reader: auto-pick: post p1: transport: 529 overloaded',
+      'reader: auto-pick: post p2: truncated',
+    ]);
+  });
+
   it('logs the To Reader leg as a second line of counts, and each Instapaper failure', async () => {
     jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
       discovered: 0,
@@ -1512,6 +1543,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1546,6 +1578,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1569,6 +1602,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1599,6 +1633,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],

@@ -74,7 +74,10 @@ export interface Env {
    * sweep is written to notice that loudly rather than mistake it for an outage.
    */
   ANTHROPIC_API_KEY?: string;
-  /** Which model judges an Inbox item. A `[vars]` entry, so changing it is a deploy flag. */
+  /**
+   * Which model judges an Inbox item, and picks a Reader post's summary kind. A `[vars]` entry, so
+   * changing it is a deploy flag.
+   */
   CLASSIFIER_MODEL?: string;
   /** The IANA zone "friday" resolves against, e.g. `America/Chicago`. Also a `[vars]` entry. */
   CLASSIFIER_TIMEZONE?: string;
@@ -84,7 +87,7 @@ export interface Env {
    */
   READER_MODEL?: string;
   /**
-   * The Reader's daily model-call ceiling, as the string every var arrives as. Absent
+   * The Reader's daily ceiling on summary calls, as the string every var arrives as. Absent
    * it defaults to 30 inside the tick; present but not a positive integer it is a systemic
    * failure the tick records rather than a ceiling it silently ignores.
    */
@@ -195,7 +198,7 @@ export const RETENTION_CRON = '17 9 * * *';
 
 /**
  * The Reader tick — discovery, intake, the To Reader leg and the summariser, every five minutes
- * on its own trigger. Its own schedule for the reason the poll has one: a tick spends up to 48 of
+ * on its own trigger. Its own schedule for the reason the poll has one: a tick spends up to 44 of
  * the 50 subrequests an invocation gets, so it cannot share. Offset-free like the others, because a
  * stepped range with a nonzero start collapses onto another schedule (see `POLL_CRON`).
  * Coinciding with the two- and three-minute schedules on some minutes is harmless — each trigger
@@ -404,7 +407,8 @@ function logReaderRetention(summary: ReaderRetentionSummary): void {
 
 /**
  * The reader tick, as ONE line of counts, so `wrangler tail` can say how much of a tick ran. The
- * counts are the tick's own summary; each failure that ended a unit is an error line beneath them.
+ * counts are the tick's own summary; each failure that ended a unit is an error line beneath them,
+ * and so is each failed pick of a summary kind, whose post was summarised as an essay instead.
  * The To Reader leg follows on a line of its own, with each Instapaper failure beneath it.
  */
 function logReaderTick(summary: ReaderTickSummary): void {
@@ -417,6 +421,7 @@ function logReaderTick(summary: ReaderTickSummary): void {
       `${String(summary.skippedForBudget)} left for the budget`,
   );
   for (const failure of summary.failures) console.error(`reader: ${failure}`);
+  for (const failure of summary.pickFailures) console.error(`reader: auto-pick: ${failure}`);
 
   // The feed leg's own line — nothing when the tick stopped before deciding on it.
   const feed = summary.feed;
