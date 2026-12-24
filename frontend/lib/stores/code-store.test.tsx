@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
+import { stableSorted } from '@/lib/sort';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -325,6 +326,61 @@ function prioritiesById(backlog: CodeStory[]): Record<string, number | null> {
 function unwrap<T>(value: T | null): T {
   if (value === null) throw new Error('expected a non-null value');
   return value;
+}
+
+/**
+ * The database behind `reorderCode`, run the way `swap_code_priority` (0014) runs: park
+ * `p_a` one below every rank, hand `p_b` a's rank, land `p_a` on b's. Every UPDATE is kept
+ * as the realtime echo Supabase broadcasts for it, and each call answers only when released.
+ */
+function makeSwapServer(stories: CodeStory[]) {
+  const rows = new Map(
+    stories.map((story) => [
+      story.ref ?? '',
+      { item_id: story.item_id ?? '', priority: story.priority ?? 0 },
+    ]),
+  );
+  const echoes: CodeItem[] = [];
+  const pending: (() => void)[] = [];
+  const row = (ref: string) => {
+    const found = rows.get(ref);
+    if (found === undefined) throw new Error(`unknown ref ${ref}`);
+    return found;
+  };
+  const write = (ref: string, priority: number) => {
+    row(ref).priority = priority;
+    echoes.push(makeSavedSidecar({ item_id: row(ref).item_id, ref, priority }));
+  };
+  mockReorderCode.mockImplementation(
+    (a, b) =>
+      new Promise<CodeItem[]>((resolve) => {
+        pending.push(() => {
+          const aPri = row(a).priority;
+          const bPri = row(b).priority;
+          write(a, Math.min(...[...rows.values()].map((r) => r.priority)) - 1);
+          write(b, aPri);
+          write(a, bPri);
+          resolve([a, b].map((ref) => makeSavedSidecar({ ...row(ref), ref })));
+        });
+      }),
+  );
+  return {
+    /** Answer the oldest outstanding call (its transaction commits now). */
+    async release() {
+      await act(async () => {
+        pending.shift()?.();
+        await Promise.resolve();
+      });
+    },
+    /** Deliver every realtime echo broadcast so far, in commit order. */
+    deliverEchoes() {
+      for (const echo of echoes.splice(0)) emitUpdate(echo);
+    },
+    order: () =>
+      stableSorted([...rows.entries()], ([, x], [, y]) => x.priority - y.priority).map(
+        ([ref]) => ref,
+      ),
+  };
 }
 
 describe('code-store', () => {
@@ -2230,6 +2286,157 @@ describe('code-store', () => {
         // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+      });
+    });
+
+    describe('a chevron burst against a real server (ALF-250)', () => {
+      const epic = makeEpic('e1', 'p1');
+      const seed = [
+        makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 }),
+        makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 }),
+        makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 }),
+        makeStory('i4', 'e1', 'p1', { ref: 'ALF-4', priority: 4 }),
+      ];
+
+      function renderBacklog() {
+        return renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: seed }) },
+        );
+      }
+
+      /** Click "down" on ALF-1 `times` times, each a separate render, as the Backlog row does. */
+      function clickDown(
+        result: { current: ReturnType<typeof renderBacklog>['result']['current'] },
+        times: number,
+      ) {
+        const steps: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>[] = [];
+        for (let click = 0; click < times; click += 1) {
+          act(() => {
+            const refs = result.current.backlog.map((s) => s.ref);
+            const below = refs[refs.indexOf('ALF-1') + 1] ?? '';
+            steps.push(unwrap(result.current.actions.applyReorderOptimistic('ALF-1', below)));
+          });
+        }
+        return steps;
+      }
+
+      it('keeps the burst where it was clicked while its swaps commit one by one', async () => {
+        const server = makeSwapServer(seed);
+        const { result } = renderBacklog();
+        const steps = clickDown(result, 3);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+
+        let committed!: Promise<void>;
+        act(() => {
+          committed = result.current.actions.commitReorderBatch(steps);
+        });
+        // The first swap's answer is ALF-1 one place down — true then, but two clicks stale. It
+        // must not drag the story back up (nor leave two stories on one rank) while the rest land.
+        await server.release();
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+        await server.release();
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+        await server.release();
+        await act(async () => {
+          await committed;
+        });
+
+        expect(server.order()).toEqual(['ALF-2', 'ALF-3', 'ALF-4', 'ALF-1']);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(server.order());
+      });
+
+      it('ignores the realtime echo of its own swaps — the parked rank and every stale step', async () => {
+        const server = makeSwapServer(seed);
+        const { result } = renderBacklog();
+        const steps = clickDown(result, 2);
+        await act(async () => {
+          const committed = result.current.actions.commitReorderBatch(steps);
+          await server.release();
+          await server.release();
+          await committed;
+        });
+        // A third click lands before the echo of the first two arrives.
+        const late = clickDown(result, 1);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+
+        // The echo replays every UPDATE — ALF-1 parked above the whole list, then each step's
+        // rank. None of it is news to this tab, so nothing may move.
+        server.deliverEchoes();
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+
+        await act(async () => {
+          const committed = result.current.actions.commitReorderBatch(late);
+          await server.release();
+          await committed;
+        });
+        server.deliverEchoes();
+        expect(server.order()).toEqual(['ALF-2', 'ALF-3', 'ALF-4', 'ALF-1']);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(server.order());
+      });
+
+      it('ignores the echo of its own jump once a newer jump is applied', async () => {
+        mockMoveCode.mockResolvedValueOnce([
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 5 }),
+        ]);
+        const { result } = renderBacklog();
+        await act(async () => {
+          const applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-1', false));
+          await result.current.actions.commitMove('ALF-1', false, applied.priorityBefore);
+        });
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-1', true);
+        });
+
+        // The first jump's echo (ALF-1 at the bottom) lands after the jump back to the top.
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 5 }));
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-1',
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+        ]);
+      });
+
+      it('still applies a priority another tab writes', () => {
+        makeSwapServer(seed);
+        const { result } = renderBacklog();
+        emitUpdate(makeSavedSidecar({ item_id: 'i4', ref: 'ALF-4', priority: 0 }));
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-4',
+          'ALF-1',
+          'ALF-2',
+          'ALF-3',
+        ]);
       });
     });
 
