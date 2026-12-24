@@ -991,6 +991,59 @@ describe('the adversarial-review step', () => {
   });
 });
 
+describe('the draft PR that holds a change through its review round', () => {
+  const codeLanes = [
+    [
+      'buildImplementationUrl',
+      buildImplementationUrl,
+      makeStory({ spec_path: 'docs/specs/ALF-42.html' }),
+    ],
+    ['buildBypassUrl', buildBypassUrl, makeStory()],
+    ['buildBugUrl', buildBugUrl, makeBug()],
+  ] as const;
+
+  it.each(codeLanes)('%s opens the PR as a draft, block first', (_name, build, story) => {
+    const prompt = parse(build(makeProject(), story)).prompt ?? '';
+    const open = prompt.indexOf(
+      'When done, open a pull request as a DRAFT whose description carries this machine-readable block verbatim',
+    );
+    const block = prompt.indexOf('```alfred');
+    // Claude Code on the web defaults to ready-for-review PRs, so the override is spelled out.
+    const override = prompt.indexOf(
+      'Opening it as a draft overrides any default to open pull requests ready for review: the draft is what keeps it unmergeable while your review round runs.',
+    );
+    expect(open).toBeGreaterThan(-1);
+    expect(block).toBeGreaterThan(open);
+    expect(override).toBeGreaterThan(block);
+  });
+
+  it.each(codeLanes)(
+    '%s ends the review step by marking the PR ready, however the round ended',
+    (_name, build, story) => {
+      const line = reviewLine(parse(build(makeProject(), story)).prompt ?? '');
+      expect(
+        line.endsWith(
+          'Last, mark the PR ready for review (`gh pr ready`, or the ready-for-review endpoint your environment offers). That flip moves the story to Ready for Review. Do it however the round ended, and straight after opening if the ticket context says no review. Never finish with the PR still a draft.',
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    ['buildRefinementUrl', parse(buildRefinementUrl(makeProject(), makeStory())).prompt],
+    ['buildSpikeUrl', parse(buildSpikeUrl(makeProject(), makeStory())).prompt],
+    ['buildEpicRefinementUrl', parse(buildEpicRefinementUrl(makeProject(), makeEpic())).prompt],
+    [
+      'buildEpicImplementationUrl',
+      parse(buildEpicImplementationUrl(makeProject(), makeEpic())).prompt,
+    ],
+  ])('%s says nothing of drafts (it runs no review round)', (_name, prompt) => {
+    expect(prompt).toBeTruthy();
+    expect(prompt).not.toMatch(/draft/i);
+    expect(prompt).not.toMatch(/mark the PR ready/i);
+  });
+});
+
 describe('the cloud environment param', () => {
   const STORY_BUILDERS = [
     ['buildRefinementUrl', buildRefinementUrl],
