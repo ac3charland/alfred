@@ -3017,7 +3017,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
       // Every row on the SAME second, which is what the daemon's pre-nanosecond chat.db branch
       // produces for a rapid exchange. A `received_at < target.received_at` predicate returns
       // NOTHING here — the classifier would be shown no transcript at all for the newest message.
-      const at = '2026-09-09T12:00:00Z';
+      // A whole second an hour back — recent, so the 60-day comms sweep below never reaps it.
+      const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000).toISOString();
       for (const source of ['t1', 't2', 't3', 't4']) {
         await client.query(
           `insert into comm_messages (account_id, source_id, thread_key, direction, sender_handle,
