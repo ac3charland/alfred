@@ -15,6 +15,7 @@ import { FolderSortProvider } from '@/lib/stores/folder-sort-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
 import { HabitsProvider } from '@/lib/stores/habits-store';
 import { InboxSelectionProvider } from '@/lib/stores/inbox-selection-store';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider } from '@/lib/stores/reader-store';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
@@ -97,8 +98,6 @@ interface ProviderRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   reader?: {
     posts?: ReaderPostListItem[];
     health?: ReaderHealth;
-    /** Whether the deployment can send to Instapaper. Defaults to true, as in production. */
-    instapaperConfigured?: boolean;
   };
   /** The Reader's roster seed: the publications and the off-roster senders offered beside them. */
   readerSettings?: {
@@ -121,6 +120,11 @@ interface ProviderRenderOptions extends Omit<RenderOptions, 'wrapper'> {
    * deployment, which offers Research nowhere — so every existing test renders exactly as before.
    */
   researchConfigured?: boolean;
+  /**
+   * Whether the deployment can save to Instapaper. Defaults to false — which offers Article nowhere
+   * in the Inbox and draws the Reader's Send verbs disabled.
+   */
+  instapaperConfigured?: boolean;
 }
 
 export function renderWithProviders(
@@ -139,6 +143,7 @@ export function renderWithProviders(
     readerSettings = {},
     wiki = {},
     researchConfigured = false,
+    instapaperConfigured = false,
     ...options
   }: ProviderRenderOptions = {},
 ) {
@@ -146,77 +151,78 @@ export function renderWithProviders(
     return (
       <ToastProvider>
         <ResearchConfigProvider configured={researchConfigured}>
-          {/* Directly inside ToastProvider and outside every other store, as in the shell layout:
+          <InstapaperConfigProvider configured={instapaperConfigured}>
+            {/* Directly inside ToastProvider and outside every other store, as in the shell layout:
         the Reader overview and the Inbox menus read `writable` from it, and TasksProvider does
         too. */}
-          <WikiProvider
-            initialPages={wiki.pages ?? []}
-            initialSync={wiki.sync ?? null}
-            config={{ repo: wiki.repo ?? null, writable: wiki.writable ?? false }}
-          >
-            <FoldersProvider initialFolders={folders}>
-              {/* Above TasksProvider, as in the shell layout — the store calls its remapId when a
+            <WikiProvider
+              initialPages={wiki.pages ?? []}
+              initialSync={wiki.sync ?? null}
+              config={{ repo: wiki.repo ?? null, writable: wiki.writable ?? false }}
+            >
+              <FoldersProvider initialFolders={folders}>
+                {/* Above TasksProvider, as in the shell layout — the store calls its remapId when a
           create reconciles (ALF-199). */}
-              <ExpansionProvider>
-                <TasksProvider initialTasks={tasks}>
-                  <ActiveEditorProvider>
-                    <InboxSelectionProvider>
-                      <DepartingItemsProvider>
-                        <CodeProvider
-                          initialProjects={projects}
-                          initialEpics={epics}
-                          initialStories={stories}
-                        >
-                          <CodeFilterProvider>
-                            <FolderSortProvider>
-                              <WeeklyPlanProvider
-                                initialIndex={weeklyPlans.index}
-                                initialLatest={weeklyPlans.latest}
-                              >
-                                <HabitsProvider
-                                  initialHabits={habits.habits}
-                                  initialEntries={habits.entries}
-                                  initialStats={habits.stats ?? {}}
-                                  serverToday={habits.today}
+                <ExpansionProvider>
+                  <TasksProvider initialTasks={tasks}>
+                    <ActiveEditorProvider>
+                      <InboxSelectionProvider>
+                        <DepartingItemsProvider>
+                          <CodeProvider
+                            initialProjects={projects}
+                            initialEpics={epics}
+                            initialStories={stories}
+                          >
+                            <CodeFilterProvider>
+                              <FolderSortProvider>
+                                <WeeklyPlanProvider
+                                  initialIndex={weeklyPlans.index}
+                                  initialLatest={weeklyPlans.latest}
                                 >
-                                  <CommsProvider
-                                    initialSeed={makeCommsSeed(comms)}
-                                    initialFailed={comms.failed ?? false}
+                                  <HabitsProvider
+                                    initialHabits={habits.habits}
+                                    initialEntries={habits.entries}
+                                    initialStats={habits.stats ?? {}}
+                                    serverToday={habits.today}
                                   >
-                                    <CommsSettingsProvider
-                                      initialPeople={commsSettings.people ?? []}
-                                      initialRubrics={commsSettings.rubrics ?? []}
-                                      initialCorrections={commsSettings.corrections ?? []}
+                                    <CommsProvider
+                                      initialSeed={makeCommsSeed(comms)}
+                                      initialFailed={comms.failed ?? false}
                                     >
-                                      <ReaderProvider
-                                        initialPosts={reader.posts ?? []}
-                                        initialHealth={{
-                                          health: reader.health,
-                                          account: undefined,
-                                        }}
-                                        instapaperConfigured={reader.instapaperConfigured ?? true}
+                                      <CommsSettingsProvider
+                                        initialPeople={commsSettings.people ?? []}
+                                        initialRubrics={commsSettings.rubrics ?? []}
+                                        initialCorrections={commsSettings.corrections ?? []}
                                       >
-                                        <ReaderSettingsProvider
-                                          initialPublications={readerSettings.publications ?? []}
-                                          initialCandidates={readerSettings.candidates ?? []}
+                                        <ReaderProvider
+                                          initialPosts={reader.posts ?? []}
+                                          initialHealth={{
+                                            health: reader.health,
+                                            account: undefined,
+                                          }}
                                         >
-                                          {children}
-                                        </ReaderSettingsProvider>
-                                      </ReaderProvider>
-                                    </CommsSettingsProvider>
-                                  </CommsProvider>
-                                </HabitsProvider>
-                              </WeeklyPlanProvider>
-                            </FolderSortProvider>
-                          </CodeFilterProvider>
-                        </CodeProvider>
-                      </DepartingItemsProvider>
-                    </InboxSelectionProvider>
-                  </ActiveEditorProvider>
-                </TasksProvider>
-              </ExpansionProvider>
-            </FoldersProvider>
-          </WikiProvider>
+                                          <ReaderSettingsProvider
+                                            initialPublications={readerSettings.publications ?? []}
+                                            initialCandidates={readerSettings.candidates ?? []}
+                                          >
+                                            {children}
+                                          </ReaderSettingsProvider>
+                                        </ReaderProvider>
+                                      </CommsSettingsProvider>
+                                    </CommsProvider>
+                                  </HabitsProvider>
+                                </WeeklyPlanProvider>
+                              </FolderSortProvider>
+                            </CodeFilterProvider>
+                          </CodeProvider>
+                        </DepartingItemsProvider>
+                      </InboxSelectionProvider>
+                    </ActiveEditorProvider>
+                  </TasksProvider>
+                </ExpansionProvider>
+              </FoldersProvider>
+            </WikiProvider>
+          </InstapaperConfigProvider>
         </ResearchConfigProvider>
         {/* The toast viewport (normally mounted in AppShell) so components that fire a
             toast — e.g. the gate in TaskRow — render their message under test. */}
