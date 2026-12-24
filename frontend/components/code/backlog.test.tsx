@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
+import { MOVE_SYNC_DEBOUNCE_MS } from '@/lib/hooks/use-move-burst';
 import { renderWithProviders } from '@/lib/test-utils';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -369,15 +370,10 @@ describe('Backlog', () => {
     // the CURRENT on-screen order, not a stale snapshot from before the burst.
     expect(rowOrder()).toEqual(['ALF-a', 'ALF-b', 'ALF-c']);
 
-    // The network sync still debounces, then sends the burst ONCE as its net result (ALF-250) —
-    // here the swaps cancelled out, so every story keeps the rank it started on.
-    await waitFor(() => {
-      expect(mockReorderCode).toHaveBeenCalledTimes(1);
-    });
-    expect(mockReorderCode).toHaveBeenCalledWith([
-      { ref: 'ALF-b', priority: 2 },
-      { ref: 'ALF-a', priority: 1 },
-    ]);
+    // The burst syncs as its net result (ALF-250) — here the swaps cancelled out, so there is
+    // nothing to write and no request goes out.
+    await new Promise((resolve) => setTimeout(resolve, MOVE_SYNC_DEBOUNCE_MS + 50));
+    expect(mockReorderCode).not.toHaveBeenCalled();
   });
 
   it('disables to-top-of-list on the first row and to-bottom-of-list on the last', () => {

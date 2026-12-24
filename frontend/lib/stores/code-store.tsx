@@ -22,10 +22,12 @@ import type { ProjectColor } from '@/lib/code/project-color';
 import { renameStateChange, requiresRefinementFor } from '@/lib/code/refinement';
 import { refinementMarkTarget } from '@/lib/code/refinement-mark';
 import { codeStoryStatusPatch } from '@/lib/code/status';
+import { MOVE_SYNC_DEBOUNCE_MS } from '@/lib/hooks/use-move-burst';
 import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
+import { type ReorderStep, createPrioritySync } from '@/lib/stores/priority-sync';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { createClient } from '@/lib/supabase/client';
 import { deliveredColumns, joinWhenAuthenticated } from '@/lib/supabase/realtime';
@@ -177,21 +179,7 @@ export interface CreateProjectInput {
   key: string;
 }
 
-/** One story's rank in a committed reorder burst — `api.reorderCode`'s payload entry. */
-export interface ReorderRank {
-  ref: string;
-  priority: number;
-}
-
-/** One applied-but-not-yet-committed chevron swap — `applyReorderOptimistic`'s return shape. */
-export interface ReorderStep {
-  ref: string;
-  neighbourRef: string;
-  aItemId: string;
-  bItemId: string;
-  aPriorityBefore: number | null;
-  bPriorityBefore: number | null;
-}
+export type { ReorderStep } from '@/lib/stores/priority-sync';
 
 /**
  * Mutation actions for the code module — the optimistic + reconcile/rollback recipe
@@ -342,15 +330,11 @@ export interface CodeActions {
    */
   applyReorderOptimistic: (ref: string, neighbourRef: string) => ReorderStep | null;
   /**
-   * Commit a burst of `applyReorderOptimistic` swaps to the server as ONE `reorderCode` call
-   * carrying every touched story's final rank (`burstFinalRanks`) — never a replay of the swaps,
-   * whose intermediate ranks would echo back and drag the row up the list it already left
-   * (ALF-250). Bursts sync strictly one at a time, in commit order; the returned promise settles
-   * once the queue drains. Until a story's swaps have synced, any server-reported priority for
-   * it (response or realtime) is ignored. If a burst fails, it and every burst queued behind it
-   * roll back to their pre-swap priorities (newest first) and toast.
+   * Sync the swaps `applyReorderOptimistic` has buffered NOW, rather than when the store's own
+   * debounce settles — one `reorderCode` write of their final ranks, queued behind any sync in
+   * flight. Resolves once the queue drains. See `createPrioritySync` (ALF-250).
    */
-  commitReorderBatch: (steps: ReorderStep[]) => Promise<void>;
+  commitReorderBatch: () => Promise<void>;
   /**
    * Apply ONE top/bottom jump's optimistic half only (re-rank `ref`'s `priority` past the
    * current extreme — the same `min-1` / `max+1` the `move_code_priority` RPC computes) — no
@@ -562,12 +546,6 @@ export function CodeProvider({
     stateRef.current = state;
   }, [state]);
 
-  // The reorder sync's bookkeeping (ALF-250, see `drainReorders`): per story, how many applied
-  // chevron swaps have not yet synced; the bursts waiting their turn; and the drain in flight.
-  const unsyncedReorderRef = React.useRef(new Map<string, number>());
-  const reorderQueueRef = React.useRef<ReorderStep[][]>([]);
-  const reorderDrainRef = React.useRef<Promise<void> | null>(null);
-
   const { showToast } = useToastActions();
   // The stable (`[]`) action closures surface a failed write as a toast (ALF-33). They can't
   // close over `showToast` directly (it would need to be a memo dep), so read it through a ref
@@ -577,6 +555,22 @@ export function CodeProvider({
   React.useEffect(() => {
     showToastRef.current = showToast;
   }, [showToast]);
+
+  // Every optimistic priority write syncs through this one queue (ALF-250).
+  const [prioritySync] = React.useState(() =>
+    createPrioritySync({
+      patch: (itemId, patch) => {
+        dispatch({ type: 'patchStory', itemId, patch });
+      },
+      toPatch: codeItemToStoryPatch,
+      sendReorder: (ranks) => api.reorderCode(ranks),
+      delayMs: MOVE_SYNC_DEBOUNCE_MS,
+    }),
+  );
+  React.useEffect(() => {
+    prioritySync.setToast(showToast);
+  }, [prioritySync, showToast]);
+  React.useEffect(() => prioritySync.dispose, [prioritySync]);
 
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
@@ -613,8 +607,10 @@ export function CodeProvider({
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
       const patch = deliveredColumns(codeItemToStoryPatch(row));
-      // A story mid-reorder keeps its local rank: this echo is of an older write (ALF-250).
-      if (unsyncedReorderRef.current.has(row.item_id)) delete patch.priority;
+      // A story mid-reorder keeps its local rank, and a late echo of an older write is dropped
+      // (ALF-250, see `createPrioritySync`).
+      if (patch.priority !== undefined && !prioritySync.acceptPriority(row.item_id, row.priority))
+        delete patch.priority;
       dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
@@ -690,70 +686,9 @@ export function CodeProvider({
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
     };
-  }, [showToast]);
+  }, [showToast, prioritySync]);
 
   const actions = React.useMemo<CodeActions>(() => {
-    // The reorder sync (ALF-250). Each burst goes out as ONE write of its touched stories' final
-    // ranks, strictly one burst at a time, and a story with a reorder still unsynced ignores any
-    // priority the server reports for it (a response or realtime echo of an older write) — its
-    // local rank is newer, and taking the older one snapped the row back up the list.
-    function markReorderUnsynced(itemIds: string[], delta: 1 | -1) {
-      const counts = unsyncedReorderRef.current;
-      for (const itemId of itemIds) {
-        const next = (counts.get(itemId) ?? 0) + delta;
-        if (next > 0) counts.set(itemId, next);
-        else counts.delete(itemId);
-      }
-    }
-
-    function settleReorderSteps(steps: ReorderStep[]) {
-      markReorderUnsynced(
-        steps.flatMap((step) => [step.aItemId, step.bItemId]),
-        -1,
-      );
-    }
-
-    async function drainReorders(): Promise<void> {
-      const queue = reorderQueueRef.current;
-      for (let steps = queue.shift(); steps !== undefined; steps = queue.shift()) {
-        const ranks = burstFinalRanks(steps);
-        try {
-          if (ranks === null) throw new Error('A reordered story has no priority');
-          const rows = await api.reorderCode(ranks);
-          settleReorderSteps(steps);
-          for (const row of rows) {
-            const patch = codeItemToStoryPatch(row);
-            if (unsyncedReorderRef.current.has(row.item_id)) delete patch.priority;
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch });
-          }
-        } catch {
-          // This burst never landed, and every burst queued behind it was applied on top of it,
-          // so none of them can land either: undo them all, newest step first, so each rollback
-          // exactly cancels its own swap.
-          const failed = [steps, ...queue.splice(0)];
-          for (let b = failed.length - 1; b >= 0; b -= 1) {
-            const burst = failed[b] ?? [];
-            settleReorderSteps(burst);
-            for (let i = burst.length - 1; i >= 0; i -= 1) {
-              const step = burst[i];
-              if (step === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: step.aItemId,
-                patch: { priority: step.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: step.bItemId,
-                patch: { priority: step.bPriorityBefore },
-              });
-            }
-          }
-          showToastRef.current("Couldn't reorder story");
-        }
-      }
-    }
-
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
     // known to the Code view, and one crossing from Tasks), so neither relies on `this`.
     async function admitToFactory(
@@ -1324,16 +1259,12 @@ export function CodeProvider({
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
-        markReorderUnsynced([aItemId, bItemId], 1);
-        return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
+        const step = { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
+        prioritySync.recordSwap(step);
+        return step;
       },
-      commitReorderBatch(steps) {
-        if (steps.length === 0) return reorderDrainRef.current ?? Promise.resolve();
-        reorderQueueRef.current.push(steps);
-        reorderDrainRef.current ??= drainReorders().finally(() => {
-          reorderDrainRef.current = null;
-        });
-        return reorderDrainRef.current;
+      commitReorderBatch() {
+        return prioritySync.flushReorders();
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1360,15 +1291,13 @@ export function CodeProvider({
         const target = stories.find((s) => s.ref === ref);
         const itemId = target?.item_id ?? null;
         if (itemId === null) return;
-        try {
-          const rows = await api.moveCode(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+        // Through the shared priority queue, behind any reorder in flight (ALF-250).
+        await prioritySync.commitJump(
+          itemId,
+          () => api.moveCode(ref, toTop),
+          priorityBefore,
+          "Couldn't move story",
+        );
       },
       applyMoveInProjectOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1388,15 +1317,13 @@ export function CodeProvider({
         const target = stories.find((s) => s.ref === ref);
         const itemId = target?.item_id ?? null;
         if (itemId === null) return;
-        try {
-          const rows = await api.moveCodeInProject(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+        // Through the shared priority queue, behind any reorder in flight (ALF-250).
+        await prioritySync.commitJump(
+          itemId,
+          () => api.moveCodeInProject(ref, toTop),
+          priorityBefore,
+          "Couldn't move story",
+        );
       },
       async refreshStatuses() {
         let stories: CodeStory[];
@@ -1420,7 +1347,7 @@ export function CodeProvider({
         }
       },
     };
-  }, []);
+  }, [prioritySync]);
 
   return (
     <CodeActionsContext.Provider value={actions}>
@@ -1538,29 +1465,6 @@ function byPriorityAsc(a: CodeStory, b: CodeStory): number {
  */
 function byRecentlyUpdatedDesc(a: CodeStory, b: CodeStory): number {
   return (b.code_updated_at ?? '').localeCompare(a.code_updated_at ?? '');
-}
-
-/**
- * A reorder burst's net effect: every story its swaps touched, in first-touched order, with the
- * rank it ends on — replayed from each story's rank before the burst, exactly as
- * `applyReorderOptimistic` applied the swaps locally. So the ranks are always a permutation of
- * the touched stories' prior ranks, which is what `reorder_code_priorities` checks. Null when a
- * touched story has no priority (nothing a permutation could be checked against).
- */
-export function burstFinalRanks(steps: ReorderStep[]): ReorderRank[] | null {
-  const ranks = new Map<string, { ref: string; priority: number | null }>();
-  for (const step of steps) {
-    const a = ranks.get(step.aItemId) ?? { ref: step.ref, priority: step.aPriorityBefore };
-    const b = ranks.get(step.bItemId) ?? { ref: step.neighbourRef, priority: step.bPriorityBefore };
-    ranks.set(step.aItemId, { ref: a.ref, priority: b.priority });
-    ranks.set(step.bItemId, { ref: b.ref, priority: a.priority });
-  }
-  const out: ReorderRank[] = [];
-  for (const { ref, priority } of ranks.values()) {
-    if (priority === null) return null;
-    out.push({ ref, priority });
-  }
-  return out;
 }
 
 /**
