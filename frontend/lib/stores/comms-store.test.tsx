@@ -1247,6 +1247,26 @@ describe('CommsProvider — shelf paging', () => {
     expect(mockApi.fetchCommsSnapshot).toHaveBeenLastCalledWith(SHELF_PAGE_SIZE * 2, []);
   });
 
+  it('asks past every row already held, so a page the server completed never makes "Show more" a no-op', () => {
+    // The first page came back completed well past one page: the conversation at its edge ran on.
+    const shelf = Array.from({ length: SHELF_PAGE_SIZE * 5 }, () =>
+      makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
+    );
+    const held = SHELF_PAGE_SIZE + SHELF_PAGE_SIZE + 20;
+    const seed = makeCommsSeed({ messages: shelf, shelfLimit: held });
+    const { result } = renderHook(() => useStore(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <CommsProvider initialSeed={seed}>{children}</CommsProvider>
+      ),
+    });
+
+    act(() => {
+      result.current.actions.showMoreShelf();
+    });
+
+    expect(mockApi.fetchCommsSnapshot).toHaveBeenLastCalledWith(held + SHELF_PAGE_SIZE, []);
+  });
+
   it('asks for no more of the shelf than there is', async () => {
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(LONG_SHELF) });
     mockApi.fetchCommsSnapshot.mockResolvedValue(
