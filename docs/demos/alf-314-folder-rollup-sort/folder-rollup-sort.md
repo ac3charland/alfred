@@ -8,7 +8,7 @@ branch: alf-377/replay-314-sonnet-xhigh
 
 Seed: the Work folder holds two Medium tasks, an unprioritised one, and "Launch the new site" — itself Low, with a High subtask that is overdue.
 
-**The reference: By Priority** already ranked the parent first, by its subtask.
+**The reference: By Priority** already ranked the parent first, by its subtask. It now goes through the shared sort, and a re-shot after the change was byte-identical to this one.
 
 ![](folder-rollup-sort-image-1.png)
 
