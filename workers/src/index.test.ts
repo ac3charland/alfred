@@ -180,7 +180,7 @@ describe('worker.fetch', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -190,7 +190,7 @@ describe('worker.fetch', () => {
     const { response } = await invoke(new Request('https://worker.dev/'));
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -205,7 +205,7 @@ describe('worker.fetch', () => {
       CLASSIFIER_TIMEZONE: 'Europe/London',
     });
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -241,6 +241,14 @@ describe('worker.fetch', () => {
     );
     expect(await healthLine({ DIGEST_TIME: '7am', DIGEST_MODEL: 'claude-sonnet-5' })).toContain(
       '; digest off (DIGEST_TIME invalid); ',
+    );
+  });
+
+  it('GET / reports the evening round-up’s time, or that it is off and why', async () => {
+    expect(await healthLine({ TODAY_ALERT_TIME: '20:10' })).toContain('; today alert 20:10; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '' })).toContain('; today alert off; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '8pm' })).toContain(
+      '; today alert off (TODAY_ALERT_TIME invalid); ',
     );
   });
 
@@ -1001,6 +1009,11 @@ describe('worker.scheduled', () => {
     expect(shipped('CLASSIFIER_MODEL')).toBe('claude-haiku-5-5');
     expect(shipped('READER_MODEL')).toBe('claude-sonnet-5-5');
     expect(shipped('DIGEST_MODEL')).toBe('claude-sonnet-5-5');
+  });
+
+  it('ships the evening round-up at 20:10', () => {
+    const toml = readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+    expect(/^TODAY_ALERT_TIME = "([^"]+)"$/m.exec(toml)?.[1]).toBe('20:10');
   });
 
   it('names an unrecognised cron in the log rather than taking the tick path in silence', async () => {

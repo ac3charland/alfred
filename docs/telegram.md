@@ -1,9 +1,14 @@
 # Telegram pings
 
-alfred messages your phone through a private Telegram bot in three cases:
+alfred messages your phone through a private Telegram bot in five cases:
 
 - **ASAP comms** — the model has just judged an inbound message ASAP. The ping names the sender,
   the account and alfred's one-line ask, never the message body or subject.
+- **ASAP, an hour on** — an ASAP message is still in the queue an hour after it was judged. One
+  follow-up per thread, then silence.
+- **Today, unanswered** — once an evening at `TODAY_ALERT_TIME` (20:10 Chicago): the Today threads
+  that reached the end of the day unanswered, up to ten, plus a count of older ones still waiting.
+  Nothing is sent on an evening with nothing new.
 - **Due times** — a task with a due *time* has reached that minute. Tasks with only a date never ping.
 - **The morning digest** — once a day at `DIGEST_TIME` (07:10 Chicago): a short model-written
   opener, then what's due (the Today view's list, at most eight rows), your ASAP and Today comms
@@ -13,6 +18,11 @@ alfred messages your phone through a private Telegram bot in three cases:
 ASAP · Dana · iMessage                Due 3:00 PM
 Asks whether you can pick up …        Call the dentist about the crown
 Open comms                            Open Today
+
+ASAP, unanswered for an hour · Dana   Due today, unanswered · 1
+Asks whether you can pick up …        • Chad · Gmail — Wants your read on …
+Open comms                            +3 older still waiting
+                                      Open comms
 ```
 
 The bot only sends: it has no buttons and ignores replies. Bot chats are Telegram "cloud chats",
@@ -21,7 +31,7 @@ which are stored on Telegram's servers **without end-to-end encryption**, so eve
 ## How it works
 
 The Worker's `* * * * *` cron runs the notify tick (`workers/src/notify/tick.ts`). Each minute it
-calls `claim_notifications` (migration `0054_notifications.sql`), sends each claim with one
+calls `claim_notifications` (latest in migration `0060_unanswered_alerts.sql`), sends each claim with one
 `sendMessage` (`workers/src/telegram.ts`), and records the result in the `notifications` table.
 
 - **Never pings:** a tier you set yourself, a verdict over 30 minutes old (so deploy day and outages
@@ -43,6 +53,18 @@ calls `claim_notifications` (migration `0054_notifications.sql`), sends each cla
   instead: until a chosen date (it resumes that morning by itself) or, two steps further, with no
   end date. The pause lives in `digest_pause` and only stops new digest claims — ASAP and due pings
   keep coming, and skipped mornings are not sent later.
+- **Unanswered** means still in the Comms queue. Any exit counts as dealt with: a reply alfred saw,
+  "nothing to answer", "not replying", or sent to the Inbox. alfred sees iMessage and work-mail
+  replies only through the Mac daemon, so answering from your phone while the Mac sleeps can still
+  bring an alert.
+- **ASAP follow-up:** the hour runs from the verdict, like the first ping, not from when the message
+  arrived. It covers everything its thread had asked by then; an ASAP message judged later earns its
+  own. A tier you set yourself is never followed up, because it had no first ping.
+- **Evening round-up:** claimed in the hour after `TODAY_ALERT_TIME`, once per local date. That time
+  also splits the days: a message that becomes Today later (by the model or by you) counts toward
+  the next evening. A thread is listed the evening it comes due and only counted after that, unless
+  a new Today message lands in it. A thread with an ASAP message open is left to the ASAP alerts. If Telegram is down for the whole hour, that evening is not made
+  up. Pausing the digest doesn't pause it; `TODAY_ALERT_TIME = ""` turns it off (a redeploy).
 - **Off switch:** until `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `ALFRED_APP_URL` are all set,
   the tick logs `notify: telegram unconfigured` and claims nothing.
 

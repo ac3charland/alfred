@@ -1992,9 +1992,11 @@ export type Database = {
       }
       claim_notifications: {
         Args: {
+          p_asap_overdue?: boolean
           p_digest_time?: string
           p_limit: number
           p_now: string
+          p_today_alert_time?: string
           p_zone: string
         }
         Returns: {
@@ -2437,6 +2439,21 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      today_alert_queue: {
+        Args: { p_alert_time: string; p_now: string; p_zone: string }
+        Returns: {
+          account: string
+          account_id: string
+          account_kind: Database["public"]["Enums"]["comm_account_kind"]
+          ask: string
+          evening: string
+          id: string
+          received_at: string
+          sender: string
+          thread_key: string
+          tier: Database["public"]["Enums"]["comm_tier"]
+        }[]
       }
       top_of_project_priority: { Args: { p_project: string }; Returns: number }
       upsert_code_sessions: {
