@@ -157,6 +157,8 @@ useEffect(() => {
 
 - **A `URLSearchParams`-percent-encoded PostgREST `or=(…)` disjunction is correct, not a bug to fix.** The parens, commas and colons ride inside one query-parameter VALUE, and the server decodes it before parsing — so a test asserting the built URL has to `decodeURIComponent` it before comparing. (`workers/src/reader/worklist.ts`, its test.)
 
+- **A realtime `UPDATE`'s `payload.new` is NOT the whole row, whatever its type says.** Logical decoding doesn't re-send a large (TOASTed, over ~2 KB) value the write left unchanged, so under the default replica identity the key is **absent**: `undefined`, not `null`. Spreading it into a store wipes the held value (ALF-277: `spec_markdown` → `undefined.trim()` → Next's "This page couldn't load"). Drop `undefined` keys before patching (`withoutUnsentColumns` in `code-store.tsx`). Fixtures built from a full row can't catch it, so delete the key in the test.
+
 - **Never run recursive subtask queries in a JS loop.** Fetching children level-by-level results in N+1 queries. Use a `WITH RECURSIVE` CTE in a Postgres function and call it via `supabase.rpc()`.
 
 - **A `check` constraint over an array must use `cardinality()`, not `array_length(col, 1)`.**
