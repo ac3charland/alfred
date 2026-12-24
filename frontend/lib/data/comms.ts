@@ -136,9 +136,9 @@ async function readActiveMessages(
  * twice is held once.
  *
  * The shelf is DRAWN as conversations but paged by message, so a page edge can fall inside one.
- * When the walk ends on a full page, the conversation its oldest row belongs to is completed (see
- * {@link completeEdgeConversation}): every conversation the client holds is then whole, its count
- * exact, and the next page only ever adds conversations below the last one. That can return a few
+ * When the walk ends on a full page, every held conversation that runs on past the page is
+ * completed (see {@link completeCutConversations}): every conversation the client holds is then
+ * whole, its count exact, and the next page only ever adds conversations below the last one. That can return a few
  * more than `limit` rows; `count` stays the shelf's message count either way.
  */
 async function readShelfPage(
@@ -175,53 +175,79 @@ async function readShelfPage(
     if (!cut) break;
   }
 
+  // A short last page, or a shelf held whole, left nothing below the page to complete.
   const edge = messages.at(-1);
-  if (!cut || edge === undefined) return { messages, count, error: null };
-  const rest = await completeEdgeConversation(supabase, since, messages, edge, accounts);
+  if (!cut || edge === undefined || messages.length >= count) {
+    return { messages, count, error: null };
+  }
+  const rest = await completeCutConversations(supabase, since, messages, edge, accounts);
   if (rest.error) return { messages: [], count: 0, error: rest.error };
   return { messages: [...messages, ...rest.messages], count, error: null };
 }
 
 /**
- * The rest of the conversation a full shelf page ended inside: the shelf rows of the edge row's
- * thread at or before it, kept only where the conversation rule puts them with the edge row (an
- * iMessage chat stops at its gap). Read with `<=` and an id dedupe rather than `<`, so a row that
- * ties the edge row on time but sorted after it is neither lost nor held twice. Paged, so a vast
- * group chat can't silently stop at the row cap.
+ * The rest of every held conversation a full shelf page cut off. Threads interleave — a reply that
+ * landed today can sit on the first page while its original, weeks older, is far past the edge —
+ * so it is not only the edge row's conversation that can be cut: any held thread can continue
+ * below the page. So this reads the shelf rows at or before the edge row for EVERY held thread,
+ * and keeps those the conversation rule puts with a held message (an iMessage chat stops at its
+ * gap, so an older burst stays a conversation of its own, to be paged in later).
+ *
+ * Read with `<=` and an id dedupe rather than `<`, so a row that ties the edge row on time but
+ * sorted after it is neither lost nor held twice. The thread keys go in chunks, for the same
+ * request-size reason the verdict read chunks its ids, and each chunk is paged, so a vast group
+ * chat can't silently stop at the row cap. A thread key is per account: a same-key row on another
+ * account is dropped here rather than filtered in SQL, which keeps it one request per chunk.
  */
-async function completeEdgeConversation(
+async function completeCutConversations(
   supabase: SupabaseClient<Database>,
   since: string,
   held: CommMessage[],
   edge: CommMessage,
   accounts: Pick<CommAccount, 'id' | 'kind'>[],
 ): Promise<{ messages: CommMessage[]; error: PostgrestError | null }> {
-  const { rows, error } = await readAllPages<CommMessage>((offset) =>
-    supabase
-      .from('comm_messages')
-      .select('*')
-      .eq('direction', 'inbound')
-      .gte('received_at', since)
-      .or(SHELF_ELIGIBLE_FILTER)
-      .is('reader_claimed_at', null)
-      .eq('account_id', edge.account_id)
-      .eq('thread_key', edge.thread_key)
-      .lte('received_at', edge.received_at)
-      .order('received_at', { ascending: false })
-      .order('id', { ascending: true })
-      .range(offset, offset + COMMS_PAGE_SIZE - 1),
-  );
-  if (error) return { messages: [], error };
-
+  const threadOf = (message: CommMessage) => `${message.account_id}\u0000${message.thread_key}`;
+  const heldThreads = new Set(held.map((message) => threadOf(message)));
+  const keys = [...new Set(held.map((message) => message.thread_key))];
   const heldIds = new Set(held.map((message) => message.id));
-  const candidates = rows.filter((message) => !heldIds.has(message.id));
-  const thread = held.filter(
-    (message) => message.account_id === edge.account_id && message.thread_key === edge.thread_key,
-  );
-  const conversation = groupConversations([...thread, ...candidates], accounts).find((group) =>
-    group.messages.some((message) => message.id === edge.id),
-  );
-  const members = new Set(conversation?.messages.map((message) => message.id));
+
+  const candidates: CommMessage[] = [];
+  for (let start = 0; start < keys.length; start += COMMS_VERDICT_CHUNK_SIZE) {
+    const chunk = keys.slice(start, start + COMMS_VERDICT_CHUNK_SIZE);
+    const { rows, error } = await readAllPages<CommMessage>((offset) =>
+      supabase
+        .from('comm_messages')
+        .select('*')
+        .eq('direction', 'inbound')
+        .gte('received_at', since)
+        .or(SHELF_ELIGIBLE_FILTER)
+        .is('reader_claimed_at', null)
+        .in('thread_key', chunk)
+        .lte('received_at', edge.received_at)
+        .order('received_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + COMMS_PAGE_SIZE - 1),
+    );
+    if (error) return { messages: [], error };
+    for (const message of rows) {
+      if (heldThreads.has(threadOf(message)) && !heldIds.has(message.id)) {
+        heldIds.add(message.id);
+        candidates.push(message);
+      }
+    }
+  }
+  if (candidates.length === 0) return { messages: [], error: null };
+
+  // Keep a candidate only where it lands in a conversation that holds at least one held row.
+  const candidateIds = new Set(candidates.map((message) => message.id));
+  const members = new Set<string>();
+  for (const conversation of groupConversations(
+    [...held.filter((message) => heldThreads.has(threadOf(message))), ...candidates],
+    accounts,
+  )) {
+    const reachesPage = conversation.messages.some((message) => !candidateIds.has(message.id));
+    if (reachesPage) for (const message of conversation.messages) members.add(message.id);
+  }
   return { messages: candidates.filter((message) => members.has(message.id)), error: null };
 }
 

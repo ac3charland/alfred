@@ -189,10 +189,10 @@ function messageRead(
   query: RecordedQuery,
 ): 'active' | 'shelf' | 'completion' | 'claimed' | 'last' | 'watched' {
   // The only `comm_messages` read that names ids: the rows a tab is waiting on a re-run for.
-  if (query.in !== undefined) return 'watched';
+  if (query.in?.[0] === 'id') return 'watched';
   if (query.or === 'tier.is.null,tier.neq.fyi') return 'active';
-  // The only shelf read pinned to one thread: finishing the conversation the page edge cut.
-  if (query.eq.some(([column]) => column === 'thread_key')) return 'completion';
+  // The only shelf read pinned to threads: finishing the conversations the page edge cut.
+  if (query.in?.[0] === 'thread_key') return 'completion';
   if (query.not.some(([column]) => column === 'reader_claimed_at')) return 'claimed';
   if (query.not.some(([column]) => column === 'classified_at')) return 'last';
   return 'shelf';
@@ -616,7 +616,7 @@ describe('readCommsSnapshot', () => {
       });
     }
 
-    it('pulls in the rest of the oldest held thread, asking only for its shelf rows', async () => {
+    it('pulls in the rest of a thread the page edge cut, asking only for shelf rows', async () => {
       const { rows, edge } = fullPageEndingIn(ACCOUNT.id, 'thread-1');
       const rest = [
         older(ACCOUNT.id, 'thread-1', 24, 'r1'),
@@ -641,13 +641,9 @@ describe('readCommsSnapshot', () => {
       // The shelf's count is still the server's message count, untouched by completion.
       expect(seed.shelfCount).toBe(500);
       const completion = calls.comm_messages.find((query) => messageRead(query) === 'completion');
-      expect(completion?.eq).toEqual(
-        expect.arrayContaining([
-          ['direction', 'inbound'],
-          ['account_id', ACCOUNT.id],
-          ['thread_key', 'thread-1'],
-        ]),
-      );
+      expect(completion?.eq).toContainEqual(['direction', 'inbound']);
+      expect(completion?.in?.[0]).toBe('thread_key');
+      expect(completion?.in?.[1]).toContain('thread-1');
       expect(completion?.lte).toEqual(['received_at', EDGE]);
       expect(completion?.gte).toEqual(['received_at', CUTOFF]);
       expect(completion?.or).toBe('tier.eq.fyi,cleared_at.not.is.null');
@@ -706,6 +702,49 @@ describe('readCommsSnapshot', () => {
       expect(seed.messages).toHaveLength(SHELF_PAGE_SIZE + 1);
       expect(seed.messages.at(-1)?.id).toBe('z-tie');
       expect(new Set(seed.messages.map((message) => message.id)).size).toBe(SHELF_PAGE_SIZE + 1);
+    });
+
+    it('completes every held thread, not only the edge row’s: threads interleave', async () => {
+      // A reply on page one whose original sits past the edge, behind other mail.
+      const { rows, edge } = fullPageEndingIn(ACCOUNT.id, 'thread-edge');
+      const reply = makeCommMessage(ACCOUNT.id, {
+        id: 'reply',
+        thread_key: 'thread-early',
+        tier: 'fyi',
+        judged_by: 'model',
+      });
+      const page = [reply, ...rows.slice(1)];
+      const original = older(ACCOUNT.id, 'thread-early', 500, 'original');
+      const { client, calls } = makeClient({
+        comm_accounts: { data: [ACCOUNT], error: null },
+        comm_messages: messages({
+          shelf: { data: page, error: null, count: 500 },
+          completion: { data: [edge, original], error: null },
+        }),
+      });
+
+      const { seed } = await readCommsSnapshot(client);
+
+      expect(seed.messages.map((message) => message.id)).toContain('original');
+      const completion = calls.comm_messages.find((query) => messageRead(query) === 'completion');
+      expect(completion?.in?.[0]).toBe('thread_key');
+      expect(completion?.in?.[1]).toEqual(expect.arrayContaining(['thread-early', 'thread-edge']));
+    });
+
+    it('drops a same-key row on another account: a thread key is per account', async () => {
+      const { rows, edge } = fullPageEndingIn(ACCOUNT.id, 'thread-1');
+      const elsewhere = older(IMESSAGE.id, 'thread-1', 1, 'other-account');
+      const { client } = makeClient({
+        comm_accounts: { data: [ACCOUNT, IMESSAGE], error: null },
+        comm_messages: messages({
+          shelf: { data: rows, error: null, count: 500 },
+          completion: { data: [edge, elsewhere], error: null },
+        }),
+      });
+
+      const { seed } = await readCommsSnapshot(client);
+
+      expect(seed.messages.map((message) => message.id)).not.toContain('other-account');
     });
 
     it('makes no completion read when the shelf came back short: nothing was cut', async () => {
