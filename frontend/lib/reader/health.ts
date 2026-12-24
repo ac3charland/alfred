@@ -298,9 +298,9 @@ export function readerBanner(
 }
 
 /**
- * The To Reader leg's own health, apart from the summariser's: Instapaper refusing alfred leaves
+ * An Instapaper leg's own health, apart from the summariser's: Instapaper refusing alfred leaves
  * newsletters flowing, and a summariser dot that went amber over it would send the owner to the
- * wrong fix.
+ * wrong fix. Two legs keep it, To Reader and To Inbox, each in its own columns.
  *
  * `hidden` is a row the leg has never stamped — a deployment without the Instapaper secrets, or
  * one where the leg has not run yet — so an owner who never set it up is never shown a dot for it.
@@ -309,21 +309,31 @@ export function readerBanner(
  * the likelier failure, and one cadence of red is the price of never having it go unseen.
  *
  * `since` is the last success, never the error's own stamp: a failing leg re-stamps its error
- * every tick, so the error's age would always read "just now". Null when the leg never succeeded.
+ * every run, so the error's age would always read "just now". Null when the leg never succeeded.
  * There is no staleness rule of its own — the summariser's dot already says when the tick stopped.
  */
 export type InstapaperHealthReading =
   | { state: 'hidden' }
   | { state: 'live'; checkedAt: string }
-  | { state: 'erroring'; error: string; errorAt: string; since: string | null };
+  | InstapaperFailure;
 
-/** What the leg is put down to when it recorded a failure but no words for it. */
+/** A failing leg: why, when it last said so, and how long since it last worked. */
+export interface InstapaperFailure {
+  state: 'erroring';
+  error: string;
+  errorAt: string;
+  since: string | null;
+}
+
+/** What a leg is put down to when it recorded a failure but no words for it. */
 const INSTAPAPER_SILENT_CAUSE = "Instapaper didn't answer";
 
-/** The To Reader leg's state, read off the health row. Clock-free: nothing here ages. */
-export function instapaperHealth(health?: ReaderHealth): InstapaperHealthReading {
-  const success = health?.instapaper_last_success_at ?? null;
-  const errorAt = health?.instapaper_last_error_at ?? null;
+/** The rule both legs share, over one leg's three columns. Clock-free: nothing here ages. */
+function legHealth(
+  success: string | null,
+  error: string | null,
+  errorAt: string | null,
+): InstapaperHealthReading {
   if (errorAt === null) {
     return success === null ? { state: 'hidden' } : { state: 'live', checkedAt: success };
   }
@@ -332,8 +342,26 @@ export function instapaperHealth(health?: ReaderHealth): InstapaperHealthReading
   }
   return {
     state: 'erroring',
-    error: recordedWords(health?.instapaper_last_error ?? null) ?? INSTAPAPER_SILENT_CAUSE,
+    error: recordedWords(error) ?? INSTAPAPER_SILENT_CAUSE,
     errorAt,
     since: success,
   };
+}
+
+/** The To Reader leg's state: articles moved into "To Reader" becoming Reader posts. */
+export function instapaperHealth(health?: ReaderHealth): InstapaperHealthReading {
+  return legHealth(
+    health?.instapaper_last_success_at ?? null,
+    health?.instapaper_last_error ?? null,
+    health?.instapaper_last_error_at ?? null,
+  );
+}
+
+/** The To Inbox leg's state: TODO highlights in "To Inbox" becoming Inbox items. */
+export function toInboxHealth(health?: ReaderHealth): InstapaperHealthReading {
+  return legHealth(
+    health?.to_inbox_last_success_at ?? null,
+    health?.to_inbox_last_error ?? null,
+    health?.to_inbox_last_error_at ?? null,
+  );
 }

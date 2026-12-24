@@ -369,6 +369,10 @@ export function makeReaderHealth(
     instapaper_last_success_at: stated(overrides.instapaper_last_success_at, null),
     instapaper_last_error: stated(overrides.instapaper_last_error, null),
     instapaper_last_error_at: stated(overrides.instapaper_last_error_at, null),
+    // The To Inbox leg's, null for the same reason. {@link makeToInboxHealth} states them.
+    to_inbox_last_success_at: stated(overrides.to_inbox_last_success_at, null),
+    to_inbox_last_error: stated(overrides.to_inbox_last_error, null),
+    to_inbox_last_error_at: stated(overrides.to_inbox_last_error_at, null),
   };
 }
 
@@ -810,4 +814,44 @@ export function readerArticleFixtureSet(): {
   });
 
   return { summarised, arriving, noText };
+}
+
+/** The failure {@link makeToInboxHealth}'s `erroring` stamps, in the words the Worker writes. */
+export const TO_INBOX_NO_REFERENCE_ERROR = 'there is no “Reference” folder in Instapaper';
+
+/** The failure its `refused` stamps. */
+export const TO_INBOX_NO_FOLDER_ERROR = 'there is no “To Inbox” folder in Instapaper';
+
+/** The To Inbox leg's three columns, in the same states as {@link makeInstapaperHealth}'s. */
+export function makeToInboxHealth(
+  preset: InstapaperHealthPreset,
+  now: Date = new Date(READER_HEALTH_FIXTURE_NOW),
+): Pick<
+  ReaderHealth,
+  'to_inbox_last_success_at' | 'to_inbox_last_error' | 'to_inbox_last_error_at'
+> {
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * MINUTE_MS).toISOString();
+  switch (preset) {
+    case 'live': {
+      return {
+        to_inbox_last_success_at: ago(1),
+        to_inbox_last_error: null,
+        to_inbox_last_error_at: null,
+      };
+    }
+    case 'erroring': {
+      return {
+        to_inbox_last_success_at: ago(35),
+        to_inbox_last_error: TO_INBOX_NO_REFERENCE_ERROR,
+        to_inbox_last_error_at: ago(2),
+      };
+    }
+    case 'refused': {
+      return {
+        to_inbox_last_success_at: null,
+        to_inbox_last_error: TO_INBOX_NO_FOLDER_ERROR,
+        to_inbox_last_error_at: ago(2),
+      };
+    }
+  }
 }

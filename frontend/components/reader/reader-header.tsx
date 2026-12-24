@@ -8,11 +8,13 @@ import { ViewHeading } from '@/components/atoms/view-heading';
 import { formatElapsed } from '@/components/comms/comms-format';
 import { accountHealth, heldNow } from '@/lib/comms';
 import {
+  type InstapaperFailure,
   type InstapaperHealthReading,
   type SummariserReading,
   type SummariserState,
   instapaperHealth,
   summariserStalled,
+  toInboxHealth,
 } from '@/lib/reader/health';
 import type {
   CommAccount,
@@ -29,9 +31,11 @@ import { cn } from '@/lib/utils';
  * Two dots, because the Reader has two ways of going quiet and they need different fixes: the
  * mailbox can stop delivering (nothing new arrives at all) and the summariser can stop working
  * (posts arrive and sit unsummarised). An empty list looks identical under either, which is
- * exactly why the module needs this line at all. A third, on a deployment whose To Reader leg has
+ * exactly why the module needs this line at all. A third, on a deployment whose Instapaper legs have
  * run: Instapaper refusing alfred is a third fix again, and while it lasts newsletters still flow,
- * so it must not read as the summariser stalling.
+ * so it must not read as the summariser stalling. Two legs share that dot, because it says
+ * Instapaper and alfred are talking: To Reader, and To Inbox, which feeds the Inbox rather than this
+ * list but has nowhere better to say it stopped. Each failing leg gets its own sentence.
  *
  * Beneath the dots, a sentence per state that is not live — a coloured dot says that something
  * is wrong and never what or what to do about it. The module's own banner, which says more and
@@ -141,37 +145,70 @@ function summariserSentence(stall: SummariserReading, now: Date): string | null 
 /** The source's name beside its dot, and the start of every line about it. */
 export const INSTAPAPER_LABEL = 'Instapaper';
 
-/** How an Instapaper failure ends: where the articles are while it lasts. */
+/** How a To Reader failure ends: where the articles are while it lasts. */
 const ARTICLES_WAIT = "Articles wait there until it's fixed.";
 
-/**
- * The Instapaper dot's hover/focus title. A live leg says when it last read To Reader; a failing
- * one quotes the failure and how long ago it was written, in the mailbox dot's form.
- */
-function instapaperReason(
-  reading: Exclude<InstapaperHealthReading, { state: 'hidden' }>,
-  now: Date,
-): string {
-  if (reading.state === 'live') {
-    return `${INSTAPAPER_LABEL} — To Reader last checked ${formatElapsed(reading.checkedAt, now)}`;
-  }
-  return `${INSTAPAPER_LABEL} — ${reading.error} (${formatElapsed(reading.errorAt, now)})`;
+/** How a To Inbox failure ends. True of every one of them, a missing folder included. */
+const HIGHLIGHTS_SAFE = 'Your highlights are safe in Instapaper meanwhile.';
+
+/** The one Instapaper dot, as both legs' readings come to. */
+interface InstapaperDot {
+  state: 'live' | 'erroring';
+  title: string;
+  /** The last success of the leg it is red for. */
+  since: string | null;
 }
 
 /**
- * The one line a failing leg owes the owner: since when, why, and where the articles are. Counted
- * from the last success, because a failing leg re-stamps its error every tick; a leg that never
- * succeeded has no "since", so its line says it can't take articles rather than that it stopped.
+ * Both legs as one dot: red when either is failing, green when neither is and at least one has
+ * run, and none at all until then. A red dot quotes the failing leg, To Reader if both are, and how
+ * long ago it said so; a green one says when each leg that has run last checked its folder.
  */
-function instapaperSentence(
-  reading: Extract<InstapaperHealthReading, { state: 'erroring' }>,
+function instapaperDot(
+  toReader: InstapaperHealthReading,
+  toInbox: InstapaperHealthReading,
   now: Date,
-): string {
+): InstapaperDot | null {
+  const failing = [toReader, toInbox].find((reading) => reading.state === 'erroring');
+  if (failing !== undefined) {
+    const title = `${INSTAPAPER_LABEL} — ${failing.error} (${formatElapsed(failing.errorAt, now)})`;
+    return { state: 'erroring', title, since: failing.since };
+  }
+
+  const checks: string[] = [];
+  for (const [name, reading] of [
+    ['To Reader', toReader],
+    ['To Inbox', toInbox],
+  ] as const) {
+    if (reading.state !== 'live') continue;
+    const verb = checks.length === 0 ? 'last checked ' : '';
+    checks.push(`${name} ${verb}${formatElapsed(reading.checkedAt, now)}`);
+  }
+  if (checks.length === 0) return null;
+  return { state: 'live', title: `${INSTAPAPER_LABEL} — ${checks.join(', ')}`, since: null };
+}
+
+/**
+ * The one line a failing To Reader leg owes the owner: since when, why, and where the articles are.
+ * Counted from the last success, because a failing leg re-stamps its error every tick; a leg that
+ * never succeeded has no "since", so its line says it can't take articles rather than that it
+ * stopped.
+ */
+function toReaderSentence(reading: InstapaperFailure, now: Date): string {
   const opening =
     reading.since === null
       ? `${INSTAPAPER_LABEL} can't take articles from To Reader`
       : `${INSTAPAPER_LABEL} stopped taking articles from To Reader ${formatElapsed(reading.since, now)}`;
   return `${opening} — ${reading.error}. ${ARTICLES_WAIT}`;
+}
+
+/** The same for To Inbox, counted the same way. */
+function toInboxSentence(reading: InstapaperFailure, now: Date): string {
+  const opening =
+    reading.since === null
+      ? "To Inbox isn't working yet"
+      : `To Inbox hit a problem ${formatElapsed(reading.since, now)}`;
+  return `${opening} — ${reading.error}. ${HIGHLIGHTS_SAFE}`;
 }
 
 export interface ReaderHeaderProperties {
@@ -207,7 +244,9 @@ export function ReaderHeader({
   // dot is untouched: its cron isn't governed by this tab's own reconnect at all.
   const gmailNow = heldNow(now, reconcileStartedAt);
   const gmail = account === undefined ? undefined : accountHealth(account, gmailNow);
-  const instapaper = instapaperHealth(health);
+  const toReader = instapaperHealth(health);
+  const toInbox = toInboxHealth(health);
+  const instapaper = instapaperDot(toReader, toInbox, now);
 
   const notes: { key: string; tone: 'amber' | 'red'; text: string }[] = [];
   const summariser = summariserSentence(stall, now);
@@ -222,8 +261,17 @@ export function ReaderHeader({
       });
     }
   }
-  if (instapaper.state === 'erroring') {
-    notes.push({ key: 'instapaper', tone: 'red', text: instapaperSentence(instapaper, now) });
+  if (toReader.state === 'erroring') {
+    notes.push({ key: 'to-reader', tone: 'red', text: toReaderSentence(toReader, now) });
+  }
+  // One cause gets one line: a rejected credential stops both legs with the same words, and the
+  // same fix.
+  const sameCause =
+    toReader.state === 'erroring' &&
+    toInbox.state === 'erroring' &&
+    toReader.error === toInbox.error;
+  if (toInbox.state === 'erroring' && !sameCause) {
+    notes.push({ key: 'to-inbox', tone: 'red', text: toInboxSentence(toInbox, now) });
   }
 
   return (
@@ -254,17 +302,15 @@ export function ReaderHeader({
                 }
               />
             )}
-            {/* Hidden until the To Reader leg has stamped anything — never on a deployment
+            {/* Absent until one of the legs has stamped anything — never drawn on a deployment
                 without the Instapaper secrets. */}
-            {instapaper.state !== 'hidden' && (
+            {instapaper !== null && (
               <StatusDot
                 state={instapaper.state}
                 label={INSTAPAPER_LABEL}
-                title={instapaperReason(instapaper, now)}
+                title={instapaper.title}
                 elapsed={
-                  instapaper.state === 'erroring' && instapaper.since !== null
-                    ? formatElapsed(instapaper.since, now)
-                    : undefined
+                  instapaper.since === null ? undefined : formatElapsed(instapaper.since, now)
                 }
               />
             )}

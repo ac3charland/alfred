@@ -8,6 +8,7 @@ import {
   makeInstapaperHealth,
   makeReaderHealth,
   makeReaderPost,
+  makeToInboxHealth,
 } from '@/lib/reader/fixtures';
 import { DEFAULT_READER_SORT, READER_SORT_OPTIONS } from '@/lib/reader/post-sort';
 import type { ReaderPostListItem } from '@/lib/types';
@@ -17,7 +18,7 @@ import { ReaderHeader } from './reader-header';
 /**
  * One story per state the health block can be in — healthy, mailbox dead, summariser stalled,
  * daily ceiling spent, summariser never run — and the To Reader leg's third dot: live, refused
- * after a success, and refused before any. Everything here is read against `now`, so the instant
+ * after a success, and refused before any — plus the To Inbox leg that shares it. Everything here is read against `now`, so the instant
  * is pinned: an unpinned header would bake the capture day into its own baseline.
  */
 
@@ -177,6 +178,48 @@ export const InstapaperNeverSucceeded: Story = {
   args: {
     snapshot: {
       health: makeReaderHealth('live', makeInstapaperHealth('refused', NOW), NOW),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** To Inbox stopped after working, while To Reader still does: the shared dot is red for it. */
+export const ToInboxStopped: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('erroring', NOW) },
+        NOW,
+      ),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** To Inbox has failed since it first ran — its folder was never made: red, and no time. */
+export const ToInboxNeverWorked: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('refused', NOW) },
+        NOW,
+      ),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** Both legs failing for different reasons: one dot, and a line for each. */
+export const BothInstapaperLegsFailing: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('erroring', NOW), ...makeToInboxHealth('erroring', NOW) },
+        NOW,
+      ),
       account: LIVE_ACCOUNT,
     },
   },
