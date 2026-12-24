@@ -198,6 +198,14 @@ describe('todoArticles', () => {
     ]);
   });
 
+  it('cleans the article’s title, which a failed capture writes to the health row', () => {
+    const [article] = todoArticles({
+      bookmarks: [bookmark({ title: 'Why \u0000Habits Stick' })],
+      highlights: [highlight()],
+    });
+    expect(article?.title).toBe('Why Habits Stick');
+  });
+
   it('stops at the run’s share of TODOs, whole articles only', () => {
     expect(taken([TODOS_PER_RUN - 1, 1, 1])).toEqual([1, 2]);
     expect(taken([TODOS_PER_RUN - 1, 2, 1])).toEqual([1]);
