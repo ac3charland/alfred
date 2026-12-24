@@ -91,4 +91,24 @@ describe('byReceivedAscending', () => {
       '2026-09-16',
     ]);
   });
+
+  it('puts the first-inserted first among posts that arrived in the same instant', () => {
+    const received_at = '2026-09-16T09:00:00.000Z';
+    const first = makeReaderPost(PUBLICATION_ID, {
+      id: 'p-first',
+      received_at,
+      created_at: '2026-09-16T09:00:01.000Z',
+    });
+    const second = makeReaderPost(PUBLICATION_ID, {
+      id: 'p-second',
+      received_at,
+      created_at: '2026-09-16T09:00:02.000Z',
+    });
+
+    // The order the list read hands them over in: newest insert first.
+    expect(byReceivedAscending([second, first]).map((post) => post.id)).toEqual([
+      'p-first',
+      'p-second',
+    ]);
+  });
 });

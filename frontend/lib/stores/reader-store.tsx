@@ -155,8 +155,9 @@ export interface ReaderState {
   furtherSendsInFlight: string[];
   /**
    * The reading list's order — the owner's choice, kept for the session. Held here rather than in
-   * the view, which unmounts on every navigation and would forget it. The archive has no choice:
-   * it reads only its newest {@link ARCHIVE_READ_LIMIT} posts, so its "oldest" would be a lie.
+   * the view, which unmounts on every navigation and would forget it. It orders the posts held,
+   * and the list read takes only the newest 200 unarchived ones, so past that "oldest" is the
+   * oldest of those. The archive, which outgrows its own cap by design, stays newest first.
    */
   sortOrder: ReaderSortOrder;
 }
