@@ -324,6 +324,45 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  // Realtime replays every row version a transaction writes, not just the committed result, so a
+  // swap that parks a row on a temporary rank broadcasts that rank to every open Backlog.
+  const swapWritesResult = await attempt(
+    'swap_code_priority writes each row once, straight to its new rank (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'swap writes A');
+      const b = await createStory(client, 'swap writes B');
+      await client.query(`create table swap_writes (ref text, priority double precision)`);
+      try {
+        await client.query(`grant insert on swap_writes to authenticated`);
+        await client.query(
+          `create function record_swap_write() returns trigger language plpgsql as $$
+             begin insert into swap_writes values (new.ref, new.priority); return null; end $$`,
+        );
+        await client.query(
+          `create trigger record_swap_write after update on code_items
+             for each row execute function record_swap_write()`,
+        );
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+        const { rows } = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from swap_writes`,
+        );
+        const written = rows.map((r) => `${r.ref}=${String(r.priority)}`);
+        const expected = [`${a.ref}=${b.priority}`, `${b.ref}=${a.priority}`];
+        // Row order within the statement is the planner's business, so compare as a set.
+        if (written.length !== expected.length || !expected.every((w) => written.includes(w))) {
+          throw new Error(`wrote [${written.join(', ')}], expected [${expected.join(', ')}]`);
+        }
+        return written.join(', ');
+      } finally {
+        await client.query(`drop trigger if exists record_swap_write on code_items`);
+        await client.query(`drop function if exists record_swap_write()`);
+        await client.query(`drop table swap_writes`);
+      }
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4820,6 +4859,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapWritesResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
