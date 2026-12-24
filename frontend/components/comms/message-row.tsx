@@ -63,6 +63,8 @@ export interface MessageRowProperties {
   onAddSender: (message: CommMessage) => void;
   /** A shelf row is muted and offers only the verbs that still mean something there. */
   shelved?: boolean;
+  /** Called as a tier change takes the row off the shelf and into the queue. */
+  onPromote?: (() => void) | undefined;
 }
 
 export function MessageRow({
@@ -76,6 +78,7 @@ export function MessageRow({
   onSelect,
   onAddSender,
   shelved = false,
+  onPromote,
 }: MessageRowProperties) {
   const actions = useCommsActions();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -119,7 +122,10 @@ export function MessageRow({
         // Picking the tier the row is already in is not a correction, so it is not a write and
         // certainly not an exit animation.
         if (tier === message.tier) return;
-        runExit(() => actions.changeTier(messageId, tier));
+        runExit(() => {
+          if (tier !== 'fyi') onPromote?.();
+          return actions.changeTier(messageId, tier);
+        });
       },
       reclassify: () => {
         // No exit: asking for a re-run does not move the row, and pretending it did would show
@@ -137,7 +143,7 @@ export function MessageRow({
         onAddSender(message);
       },
     }),
-    [actions, message, messageId, onAddSender, people, runExit],
+    [actions, message, messageId, onAddSender, onPromote, people, runExit],
   );
 
   // The verb hotkeys, live only while this row is the selected one — so exactly one listener is

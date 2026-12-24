@@ -4,6 +4,8 @@ import type { CommPersonWithHandles } from '@/lib/types';
 import {
   TIER_LABEL,
   accountLabel,
+  conversationAskLine,
+  conversationWho,
   formatElapsed,
   formatMessageTime,
   senderLabel,
@@ -122,5 +124,83 @@ describe('TIER_LABEL', () => {
       whenever: 'Whenever',
       fyi: 'FYI',
     });
+  });
+});
+
+/** A shelf message from `name`; the lists below are written newest first. */
+function from(name: string, overrides: Parameters<typeof makeCommMessage>[1] = {}) {
+  return makeCommMessage(ACCOUNT, {
+    sender_name: name,
+    sender_handle: `${name.toLowerCase().replaceAll(' ', '.')}@example.com`,
+    ...overrides,
+  });
+}
+
+describe('the collapsed conversation’s two lines', () => {
+  const GMAIL = makeCommAccount('personal', { kind: 'gmail' });
+  const IMESSAGE = makeCommAccount('iMessage', { kind: 'imessage' });
+
+  it('names the distinct senders of a thread, newest first, the roster’s names winning', () => {
+    const roster: CommPersonWithHandles[] = [
+      {
+        ...makeCommPerson('Dana Whitfield'),
+        comm_handles: [
+          {
+            id: 'h',
+            person_id: 'p',
+            handle: 'dana@example.com',
+            kind: 'email',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+    ];
+
+    const messages = [from('Dana'), from('Lee Park'), from('Dana')];
+
+    expect(conversationWho(messages, GMAIL, roster)).toBe('Dana Whitfield, Lee Park');
+  });
+
+  it('counts the senders past the second', () => {
+    const messages = [from('Dana'), from('Lee'), from('Ana'), from('Sam')];
+
+    expect(conversationWho(messages, GMAIL, [])).toBe('Dana, Lee +2');
+  });
+
+  it('calls a named group chat by its name', () => {
+    const messages = [from('Sam', { chat_name: 'Climbing crew' })];
+
+    expect(conversationWho(messages, IMESSAGE, [])).toBe('Climbing crew');
+  });
+
+  it('lists an unnamed group chat’s members, by the names its messages give them', () => {
+    const participants = ['sam@example.com', 'lee@example.com', '+15550100000'];
+    const messages = [from('Lee', { participants }), from('Sam', { participants })];
+
+    expect(conversationWho(messages, IMESSAGE, [])).toBe('Sam, Lee +1');
+  });
+
+  it('reads a one-to-one chat as its sender', () => {
+    const messages = [from('Mom', { participants: ['mom@example.com'] })];
+
+    expect(conversationWho(messages, IMESSAGE, [])).toBe('Mom');
+  });
+
+  it('reads an email thread by who wrote, whatever its recipient list says', () => {
+    const messages = [from('Dana', { participants: ['a@x.com', 'b@x.com'] })];
+
+    expect(conversationWho(messages, GMAIL, [])).toBe('Dana');
+  });
+
+  it('leaves the newest line unprefixed when one person wrote everything', () => {
+    const messages = [from('Mom', { body: 'The gutters are done.' }), from('Mom')];
+
+    expect(conversationAskLine(messages, [])).toBe('The gutters are done.');
+  });
+
+  it('attributes the newest line when there are several senders', () => {
+    const messages = [from('Sam', { subject: 'Re: Saturday' }), from('Lee')];
+
+    expect(conversationAskLine(messages, [])).toBe('Sam: Re: Saturday');
   });
 });

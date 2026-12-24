@@ -100,6 +100,21 @@ const BAD_DAY = {
   commHandles: [DANA_HANDLE],
 };
 
+const HOUR = 60 * 60 * 1000;
+
+/** A judged FYI message that arrived `hoursAgo`. */
+function fyi(accountId: string, hoursAgo: number, threadKey: string, body: string) {
+  return makeCommMessage(accountId, {
+    tier: 'fyi',
+    judged_by: 'model',
+    thread_key: threadKey,
+    sender_handle: 'lee@example.com',
+    sender_name: 'Lee Park',
+    body,
+    received_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+  });
+}
+
 /** The mock's whole database — the far end of every write below. */
 async function storedState(request: {
   get: (url: string) => Promise<{ json: () => Promise<unknown> }>;
@@ -312,5 +327,66 @@ test.describe('the Comms triage queue', () => {
     await expect(banner).toContainText('2h ago');
     await expect(page.getByText(/Everything still arriving is still being stored/)).toBeVisible();
     await expect(page.getByLabel(/erroring/)).toBeHidden();
+  });
+
+  test('reads the shelf by conversation: a thread as one row, a chat split by its silences', async ({
+    page,
+    seed,
+  }) => {
+    await seed({
+      commAccounts: [PERSONAL, IMESSAGE],
+      commMessages: [
+        fyi(PERSONAL.id, 1, 'potluck', 'Final headcount is nine.'),
+        fyi(PERSONAL.id, 30, 'potluck', 'Count me in.'),
+        fyi(PERSONAL.id, 80, 'potluck', 'Saturday potluck, who is in?'),
+        fyi(IMESSAGE.id, 2, 'chat-mom', 'The gutters are done.'),
+        fyi(IMESSAGE.id, 3, 'chat-mom', 'He went up the ladder.'),
+        fyi(IMESSAGE.id, 20, 'chat-mom', 'Did you get home ok?'),
+        fyi(IMESSAGE.id, 21, 'chat-mom', 'Text me when you land.'),
+      ],
+    });
+    await page.goto('/comms');
+    await page.getByRole('button', { name: /FYI · 7 messages/ }).click();
+
+    const conversations = page.getByTestId('comms-conversation-header');
+    await expect(conversations).toHaveText([
+      /3 messages.*Final headcount is nine\./,
+      /2 messages.*The gutters are done\./,
+      /2 messages.*Did you get home ok\?/,
+    ]);
+
+    const thread = conversations.filter({ hasText: '3 messages' }).getByRole('button');
+    await thread.click();
+
+    await expect(thread).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('comms-row')).toHaveText([
+      /Final headcount is nine\./,
+      /Count me in\./,
+      /Saturday potluck, who is in\?/,
+    ]);
+  });
+
+  test('never cuts a conversation at the shelf’s page edge', async ({ page, seed }) => {
+    // Sixty messages on their own, and a thread whose first message sits far below them all.
+    const singles = Array.from({ length: 60 }, (_, index) =>
+      fyi(PERSONAL.id, index + 2, `receipt-${String(index)}`, `Receipt ${String(index)}.`),
+    );
+    await seed({
+      commAccounts: [PERSONAL],
+      commMessages: [
+        fyi(PERSONAL.id, 1, 'potluck', 'Final headcount is nine.'),
+        fyi(PERSONAL.id, 500, 'potluck', 'Saturday potluck, who is in?'),
+        ...singles,
+      ],
+    });
+    await page.goto('/comms');
+    await page.getByRole('button', { name: /FYI · 62 messages/ }).click();
+
+    await expect(page.getByTestId('comms-conversation-header')).toHaveText(/2 messages/);
+    // The first page is 50 messages plus the one that finishes the thread.
+    await page.getByRole('button', { name: 'Show more (11 older)' }).click();
+
+    await expect(page.getByTestId('comms-row')).toHaveCount(60);
+    await expect(page.getByRole('button', { name: /Show more/ })).toBeHidden();
   });
 });

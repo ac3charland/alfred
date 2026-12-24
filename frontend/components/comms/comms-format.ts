@@ -1,3 +1,4 @@
+import { askLine } from '@/lib/comms/ask';
 import { resolvePerson } from '@/lib/comms/people';
 import type { CommAccount, CommMessage, CommPersonWithHandles, CommTier } from '@/lib/types';
 
@@ -87,4 +88,60 @@ export function accountLabel(
 ): { account: CommAccount | undefined; label: string } {
   const account = accounts.find((row) => row.id === accountId);
   return { account, label: account?.label ?? 'unknown account' };
+}
+
+/** Up to two names, and how many more there are. */
+function firstTwo(names: string[]): string {
+  const shown = names.slice(0, 2).join(', ');
+  return names.length > 2 ? `${shown} +${String(names.length - 2)}` : shown;
+}
+
+/** One name per sender among `messages`, in the order the messages stand. */
+function senderLabels(messages: readonly CommMessage[], people: CommPersonWithHandles[]): string[] {
+  return [...new Set(messages.map((message) => senderLabel(message, people)))];
+}
+
+/**
+ * Who a collapsed conversation is with. An iMessage group chat is its name, or else its members —
+ * a group being a chat with a name or with more than one participant besides the owner, the
+ * daemon's own rule. Anything else is whoever wrote in it, newest first.
+ */
+export function conversationWho(
+  messages: readonly CommMessage[],
+  account: CommAccount | undefined,
+  people: CommPersonWithHandles[],
+): string {
+  const newest = messages[0];
+  const chatName = newest?.chat_name?.trim() ?? '';
+  const members = newest?.participants ?? [];
+  if (account?.kind !== 'imessage' || (chatName === '' && members.length <= 1)) {
+    return firstTwo(senderLabels(messages, people));
+  }
+  if (chatName !== '') return chatName;
+
+  return firstTwo(
+    members.map((handle) => {
+      // A member who has written here has a name on their message; a silent one only a handle.
+      const written = messages.find((message) => message.sender_handle === handle);
+      return written === undefined
+        ? (resolvePerson(handle, people)?.name ?? handle)
+        : senderLabel(written, people);
+    }),
+  );
+}
+
+/**
+ * A collapsed conversation's second line: what its newest message asks, said by whom once more
+ * than one person has written — a group chat's line means little unattributed.
+ */
+export function conversationAskLine(
+  messages: readonly CommMessage[],
+  people: CommPersonWithHandles[],
+): string {
+  const newest = messages[0];
+  if (newest === undefined) return '';
+  const line = askLine(newest);
+  return senderLabels(messages, people).length > 1
+    ? `${senderLabel(newest, people)}: ${line}`
+    : line;
 }
