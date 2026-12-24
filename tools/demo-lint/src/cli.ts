@@ -35,8 +35,8 @@ Rules:
                      .gitignore, .gitattributes, .nvmrc, .editorconfig. If the branch
                      is behind trunk, the error flags the stale base and the rebase
                      fix (a stale base can mask a prose-only branch). If the local
-                     origin/main no longer matches the remote, the error says to fetch
-                     instead of asking for a demo.
+                     origin/main no longer matches the remote, the error adds the
+                     fetch fix in place of the rebase one.
 
 In this repo, run it through the package script: npm run lint:demos -w tools/demo-lint
 `;

@@ -64,9 +64,9 @@ feature branch that touches code. Prose is `docs/**`, `.claude/skills/**` outsid
 The diff is computed against the remote trunk ref; when it can't be computed the branch is
 treated **conservatively** as touching code, so the exception is never granted on a guess.
 
-If the local `origin/<trunk>` differs from what `git ls-remote` reports, `branch-folder` says
-the ref is stale (`git fetch origin main`) instead of "has no demo": the diff is against an old
-commit. Offline, the check is skipped.
+If the local `origin/<trunk>` differs from what `git ls-remote` reports, the "has no demo"
+error adds that the ref is stale (`git fetch origin main`), in place of the rebase hint below:
+the diff is against an old commit. Offline, the check is skipped.
 
 When `branch-folder` fires **and** the branch is behind trunk, the error appends the rebase
 fix — a stale base pulls trunk's intervening code commits into the changed-set, which

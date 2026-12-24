@@ -99,7 +99,7 @@ describe('branch-folder', () => {
     expect(finding?.message).toContain('git rebase origin/main');
   });
 
-  it('reports a stale trunk ref instead of a missing demo', () => {
+  it('adds the stale trunk ref to the missing-demo error', () => {
     const findings = findingsFor(
       'branch-folder',
       makeDemos({
@@ -112,7 +112,7 @@ describe('branch-folder', () => {
     expect(findings[0]?.severity).toBe('error');
     expect(findings[0]?.message).toContain('origin/main ref is stale');
     expect(findings[0]?.message).toContain('git fetch origin main');
-    expect(findings[0]?.message).not.toContain('has no demo');
+    expect(findings[0]?.message).toContain('has no demo');
   });
 
   it('says nothing about a stale trunk ref when the branch already has a demo', () => {

@@ -71,25 +71,22 @@ const branchFolder: Rule = {
     if (!demos.hasCodeChanges) return []; // prose-only branch owes no demo.
     if (demos.declaredBranches.includes(demos.branchFolder)) return []; // claimed in front matter.
     if (demos.branchFolderHasContent) return []; // legacy: folder named after the branch.
-    if (demos.outdatedTrunkRef !== undefined) {
-      const remoteBranch = demos.outdatedTrunkRef.replace('origin/', '');
-      return [
-        {
-          rule: 'branch-folder',
-          severity: 'error',
-          message: `your ${demos.outdatedTrunkRef} ref is stale — run git fetch origin ${remoteBranch}, then re-run. The diff against it can't say whether this branch owes a demo.`,
-        },
-      ];
-    }
+    // A ref behind its remote can fold trunk's own commits into the diff, so a prose-only
+    // branch may land here by mistake; say so alongside the error rather than instead of it,
+    // so a branch that really does owe a demo learns that in the same run.
+    const outdatedHint =
+      demos.outdatedTrunkRef === undefined
+        ? ''
+        : ` NOTE: your ${demos.outdatedTrunkRef} ref is stale — run git fetch origin ${demos.outdatedTrunkRef.replace('origin/', '')}, then re-run; if this branch is really prose-only, the stale ref is why the exemption didn't apply.`;
     const staleHint =
-      demos.staleBaseTrunkRef === undefined
+      demos.outdatedTrunkRef !== undefined || demos.staleBaseTrunkRef === undefined
         ? ''
         : ` NOTE: this branch is behind ${demos.staleBaseTrunkRef}, so the changed-file set includes intervening commits from trunk — if this is really a prose-only branch, that stale base is why the exemption didn't apply. Rebase onto current trunk (git fetch origin && git rebase ${demos.staleBaseTrunkRef}) so the diff is prose-only, then re-run.`;
     return [
       {
         rule: 'branch-folder',
         severity: 'error',
-        message: `branch "${demos.branchFolder}" has no demo. Capture it in its own folder under ${demos.displayPath}/ — npm run demo -- init ${demos.displayPath}/<feature-name>/<name>.md "<title>" records this branch in the doc's front matter automatically.${staleHint}`,
+        message: `branch "${demos.branchFolder}" has no demo. Capture it in its own folder under ${demos.displayPath}/ — npm run demo -- init ${demos.displayPath}/<feature-name>/<name>.md "<title>" records this branch in the doc's front matter automatically.${outdatedHint}${staleHint}`,
       },
     ];
   },
