@@ -1,3 +1,5 @@
+import { isProsePath } from './prose.ts';
+
 /**
  * The decision: whether the wrapped command runs, and the one-line explanation the CLI
  * prints. Keeping it a value (rather than a bare boolean) means every skip is accounted
@@ -12,20 +14,10 @@ export interface ScopeDecision {
 }
 
 /**
- * A path counts as docs iff it is `docs` itself or sits under `docs/`. Deliberately
- * identical to demo-lint's rule, so "docs-only branch" means exactly one thing across
- * both check:slow gates. Paths are repo-relative and POSIX (what `git diff --name-only`
- * emits), so a package's own nested `docs/` folder is NOT docs by this definition.
- */
-export function isDocsPath(p: string): boolean {
-  return p === 'docs' || p.startsWith('docs/');
-}
-
-/**
  * Decide whether the slow tier needs to run for this branch's changes.
  *
- * A branch whose every change lives under `docs/` — a refinement spec, a demo doc, a
- * lint suggestion — cannot break a Storybook snapshot, a Playwright flow, or the
+ * A branch whose every change is prose (see {@link isProsePath}) — a refinement spec, a demo
+ * doc, a skill edit — cannot break a Storybook snapshot, a Playwright flow, or the
  * database integration suite, so those minutes buy nothing. Everything else runs the
  * full tier.
  *
@@ -44,15 +36,15 @@ export function decideScope(changedPaths?: readonly string[], forceAll = false):
   if (changedPaths.length === 0) {
     return { run: true, reason: 'nothing changed vs trunk — running the full tier.' };
   }
-  const outsideDocs = changedPaths.filter((p) => !isDocsPath(p));
-  if (outsideDocs.length === 0) {
+  const code = changedPaths.filter((p) => !isProsePath(p));
+  if (code.length === 0) {
     return {
       run: false,
-      reason: `every change on this branch is under docs/ (${String(changedPaths.length)} file(s)) — skipping.`,
+      reason: `every change on this branch is prose (${String(changedPaths.length)} file(s)) — skipping.`,
     };
   }
   return {
     run: true,
-    reason: `${String(outsideDocs.length)} change(s) outside docs/ (e.g. ${String(outsideDocs[0])}) — running the full tier.`,
+    reason: `${String(code.length)} code change(s) (e.g. ${String(code[0])}) — running the full tier.`,
   };
 }

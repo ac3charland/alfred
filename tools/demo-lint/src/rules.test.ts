@@ -12,8 +12,9 @@ function makeDemos(overrides: Partial<DemosContext> = {}): DemosContext {
     branchFolderHasContent: false,
     declaredBranches: [],
     demoContents: [],
-    hasChangesOutsideDocs: true,
+    hasCodeChanges: true,
     staleBaseTrunkRef: undefined,
+    outdatedTrunkRef: undefined,
     ...overrides,
   };
 }
@@ -98,7 +99,33 @@ describe('branch-folder', () => {
     expect(finding?.message).toContain('git rebase origin/main');
   });
 
-  it('skips a docs-only branch with no demo (every change under docs/)', () => {
+  it('reports a stale trunk ref instead of a missing demo', () => {
+    const findings = findingsFor(
+      'branch-folder',
+      makeDemos({
+        branch: 'claude/foo',
+        branchFolder: 'claude/foo',
+        outdatedTrunkRef: 'origin/main',
+      }),
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.severity).toBe('error');
+    expect(findings[0]?.message).toContain('origin/main ref is stale');
+    expect(findings[0]?.message).toContain('git fetch origin main');
+    expect(findings[0]?.message).not.toContain('has no demo');
+  });
+
+  it('says nothing about a stale trunk ref when the branch already has a demo', () => {
+    const demos = makeDemos({
+      branch: 'claude/foo',
+      branchFolder: 'claude/foo',
+      declaredBranches: ['claude/foo'],
+      outdatedTrunkRef: 'origin/main',
+    });
+    expect(findingsFor('branch-folder', demos)).toEqual([]);
+  });
+
+  it('skips a prose-only branch with no demo', () => {
     expect(
       findingsFor(
         'branch-folder',
@@ -107,7 +134,7 @@ describe('branch-folder', () => {
           branchFolder: 'claude/foo',
           branchFolderHasContent: false,
           declaredBranches: [],
-          hasChangesOutsideDocs: false,
+          hasCodeChanges: false,
         }),
       ),
     ).toHaveLength(0);

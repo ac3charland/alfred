@@ -52,24 +52,27 @@ Both rules are **errors** (exit 1 fails the push).
 | Rule | Fires when | Fix |
 | --- | --- | --- |
 | `no-root-files` | any file other than `README.md` sits **directly** in `docs/demos/` | move it into its own folder: `docs/demos/<feature-name>/` |
-| `branch-folder` | you're on a feature branch that touches code (changes outside `docs/` and outside skill markdown) and no demo doc claims it — no doc has `branch: <current-branch>` in front matter (and no legacy folder named after the branch has content) | capture this branch's demo in its own (semantically-named) folder: `npm run demo -- init docs/demos/<feature-name>/<name>.md "<title>"` stamps the branch into front matter for you |
+| `branch-folder` | you're on a feature branch that touches code (any change that isn't prose) and no demo doc claims it — no doc has `branch: <current-branch>` in front matter (and no legacy folder named after the branch has content) | capture this branch's demo in its own (semantically-named) folder: `npm run demo -- init docs/demos/<feature-name>/<name>.md "<title>"` stamps the branch into front matter for you |
 | `no-test-in-demo` | a demo doc contains a test invocation (e.g. an `npm run test` exec block) | a demo must show the **new behavior** (screenshot the UI, or capture a real request/response), not prove non-regression — drop the test block; the `check` suites already gate the tests |
 
 `branch-folder` **skips** trunk (`main`/`master`), any state where the branch can't be
-determined (detached HEAD, no git), and a **docs-only** branch — one whose every change
-vs trunk is either under `docs/` or a **markdown file under `.claude/skills/`** — so it only
-fires on a real feature branch that touches code. Skill markdown counts as docs for the same
-reason `docs/` does: it is prose, with no behaviour to capture. The exemption is markdown-only,
-so a branch touching a skill's bundled **script** still owes a demo.
-The diff is computed against the first existing trunk ref (`origin/main`, `main`,
-`origin/master`, `master`); when it can't be computed the branch is treated **conservatively**
-as touching code, so the exception is never granted on a guess.
+determined (detached HEAD, no git), and a **prose-only** branch, so it only fires on a real
+feature branch that touches code. Prose is `docs/**`, `.claude/skills/**` outside any
+`scripts/` folder (scripts run), and the root `.gitignore`, `.gitattributes`, `.nvmrc` and
+`.editorconfig` — defined by `isProsePath` in `tools/check-scope/src/prose.ts`, shared with the
+`check-scope` skip (see the `backpressure` skill).
+The diff is computed against the remote trunk ref; when it can't be computed the branch is
+treated **conservatively** as touching code, so the exception is never granted on a guess.
+
+If the local `origin/<trunk>` differs from what `git ls-remote` reports, `branch-folder` says
+the ref is stale (`git fetch origin main`) instead of "has no demo": the diff is against an old
+commit. Offline, the check is skipped.
 
 When `branch-folder` fires **and** the branch is behind trunk, the error appends the rebase
-fix — a stale base pulls trunk's intervening non-docs commits into the changed-set, which
-masks a genuinely docs-only branch and makes the rule demand a demo it doesn't owe. Rebasing
+fix — a stale base pulls trunk's intervening code commits into the changed-set, which
+masks a genuinely prose-only branch and makes the rule demand a demo it doesn't owe. Rebasing
 onto current trunk (`git fetch origin && git rebase origin/main`) shrinks the diff back to
-docs-only and clears the error. This is the exact trap a refinement/spec-only branch hits when
+prose-only and clears the error. This is the exact trap a refinement/spec-only branch hits when
 its base has drifted.
 
 ## Everyday gotchas
@@ -87,11 +90,6 @@ its base has drifted.
   `merge-base(HEAD, trunk)..HEAD`, so a demo doc you haven't committed yet isn't in the changed
   set and the content rules (`no-test-in-demo`, …) report a false `0 errors`. Lint **after
   committing** the demo (or with `--all`); otherwise the rules first bite at pre-push.
-- **A stale `origin/main` makes a docs-only branch owe a demo.** The docs-only exemption is
-  computed from the diff against the remote trunk ref, so a fresh clone that only ever fetched
-  its own branch diffs against a months-old `origin/main` and sweeps every already-merged code
-  change into the branch's "changes" — `branch-folder` then fails a pure docs branch (a spec, a
-  README). `git fetch origin main` and re-run.
 - **Only `README.md` is allowed at the root.** That allow-list lives in
   `ALLOWED_ROOT_FILES` in `src/demos.ts`; everything else at the root is a finding.
 - **It's wired into `check:slow`, not `check:fast`.** The package's `check:slow` script is
@@ -101,13 +99,13 @@ its base has drifted.
 ## Maintaining the tool
 
 It's a standard rule-registry split: `src/demos.ts` gathers a pure `DemosContext`
-(root files + branch facts + `declaredBranches` + `hasChangesOutsideDocs` + `staleBaseTrunkRef`),
+(root files + branch facts + `declaredBranches` + `hasCodeChanges` + `staleBaseTrunkRef` + `outdatedTrunkRef`),
 `src/rules.ts` holds the rule registry (add a `Rule` to the exported `rules` array to lint
 something new), `src/lint.ts` runs them, and `src/cli.ts` is the entry point. Git facts are
 computed in the CLI and injected for testability: `currentBranch()`, `changedPathsSinceTrunk()`,
-and `trunkRefIfBehind()` (the trunk ref this branch is behind, feeding the branch-folder rebase
-hint) shell out to git; the CLI passes them into
-`gatherDemos(demosDir, cwd, branch, changedPaths, changedOnly, staleBaseTrunkRef)`, and tests
+`trunkRefIfBehind()` (the trunk ref this branch is behind, feeding the rebase hint) and
+`outdatedTrunkRef()` (the stale-ref check, its decision in `findOutdatedTrunkRef` with an
+injected git runner) shell out to git; the CLI passes their results into `gatherDemos`, and tests
 pass literals (so the raw git calls stay untested).
 
 **Trunk resolution must match CI, or the changed-only gate retroactively fires on old demos.**
@@ -120,9 +118,9 @@ pass in CI. The fix is the pure `chooseTrunkRef(facts)`: prefer the **remote** t
 **never fall back to a local `main`/`master` while an `origin` remote exists** — return
 `undefined` ("trunk unknown") instead of trusting a possibly-stale local branch. A local trunk
 is used only in a standalone repo with no `origin`. Keep the git probing in the (untested) gather
-helpers and the decision in `chooseTrunkRef` (unit-tested with literal facts). `hasChangesOutsideDocs` is
-`changedPaths` classified by whether any path falls outside `docs/`, defaulting to `true` on an
-`undefined` (unknown) diff so the docs-only exception is never granted on a guess. `changedOnly`
+helpers and the decision in `chooseTrunkRef` (unit-tested with literal facts). `hasCodeChanges` is
+whether any changed path fails `isProsePath`, defaulting to `true` on an
+`undefined` (unknown) diff so the prose-only exception is never granted on a guess. `changedOnly`
 (the gate, set when no dir/`--all` is given) narrows `rootFiles` + `demoContents` to demos whose
 key — the first segment under `docs/demos/`, via `changedDemoKeys` — changed vs trunk; an
 unknown diff lints everything. `declaredBranches` is built by walking every

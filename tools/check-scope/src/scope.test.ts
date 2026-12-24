@@ -1,27 +1,15 @@
-import { decideScope, isDocsPath } from './scope.ts';
-
-describe('isDocsPath', () => {
-  it('accepts the docs directory itself and anything under it', () => {
-    expect(isDocsPath('docs')).toBe(true);
-    expect(isDocsPath('docs/specs/ALF-176.md')).toBe(true);
-    expect(isDocsPath('docs/demos/foo/bar.md')).toBe(true);
-  });
-
-  it('rejects a path that merely starts with the same letters', () => {
-    expect(isDocsPath('docsy/notes.md')).toBe(false);
-    expect(isDocsPath('docs.md')).toBe(false);
-  });
-
-  it('rejects a nested docs folder inside a package', () => {
-    expect(isDocsPath('frontend/docs/readme.md')).toBe(false);
-  });
-});
+import { decideScope } from './scope.ts';
 
 describe('decideScope', () => {
   it('skips when every change on the branch is under docs/', () => {
     const decision = decideScope(['docs/specs/ALF-176.md', 'docs/demos/x/y.md']);
     expect(decision.run).toBe(false);
-    expect(decision.reason).toContain('docs/');
+    expect(decision.reason).toContain('prose');
+  });
+
+  it('skips a skill-and-hygiene-only branch, the same prose definition demo-lint uses', () => {
+    const changed = ['.claude/skills/jest/assets/template.html', '.gitignore'];
+    expect(decideScope(changed).run).toBe(false);
   });
 
   it('runs when a single change falls outside docs/', () => {
@@ -45,11 +33,11 @@ describe('decideScope', () => {
   });
 
   it('runs when nothing changed vs trunk', () => {
-    // An empty diff is trunk itself (or an unrecognizable checkout) — not a docs-only branch.
+    // An empty diff is trunk itself (or an unrecognizable checkout) — not a prose-only branch.
     expect(decideScope([]).run).toBe(true);
   });
 
-  it('runs a docs-only branch anyway when the full tier is forced', () => {
+  it('runs a prose-only branch anyway when the full tier is forced', () => {
     const decision = decideScope(['docs/specs/ALF-176.md'], true);
     expect(decision.run).toBe(true);
     expect(decision.reason).toContain('CHECK_SCOPE_ALL');

@@ -3,6 +3,9 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
+// The prose definition is shared with check-scope, so both check:slow gates agree on it.
+import { isProsePath } from '../../check-scope/src/prose.ts';
+
 /**
  * Files allowed to sit directly in `docs/demos/`. Everything else there is a demo
  * artifact that must live inside its own folder (see the `no-root-files` rule).
@@ -51,21 +54,26 @@ export interface DemosContext {
    */
   readonly demoContents: readonly { relativePath: string; content: string }[];
   /**
-   * True when this branch changed at least one path outside `docs/` — meaning it owes
-   * a demo. A docs-only branch (every change under `docs/`) is exempt from
-   * `branch-folder`. **Conservative default:** when the diff is unknown (git
-   * unavailable, no trunk ref, or a failed command) this is `true`, so we never grant
-   * the exception on a guess.
+   * True when this branch changed at least one path that isn't prose (see `isProsePath`) —
+   * meaning it owes a demo. A prose-only branch is exempt from `branch-folder`.
+   * **Conservative default:** when the diff is unknown (git unavailable, no trunk ref, or a
+   * failed command) this is `true`, so we never grant the exception on a guess.
    */
-  readonly hasChangesOutsideDocs: boolean;
+  readonly hasCodeChanges: boolean;
   /**
    * The trunk ref this branch is *behind* — trunk has commits not reachable from HEAD —
    * or `undefined` when the branch is up to date, trunk is unknown, or git can't tell. A
    * stale base inflates the changed-since-trunk set with trunk's own intervening (often
-   * non-docs) commits, which can wrongly suppress the docs-only `branch-folder` exemption;
+   * code) commits, which can wrongly suppress the prose-only `branch-folder` exemption;
    * the rule surfaces the rebase fix when this is set (see the demo-lint skill).
    */
   readonly staleBaseTrunkRef: string | undefined;
+  /**
+   * The remote-tracking trunk ref (e.g. `origin/main`) when it no longer matches the remote —
+   * the diff is then taken against an old commit, so the changed set can't be trusted to say
+   * what this branch owes. `undefined` when it matches, or the remote can't be asked.
+   */
+  readonly outdatedTrunkRef: string | undefined;
 }
 
 /**
@@ -168,19 +176,6 @@ export function currentBranch(): string | undefined {
   return branch;
 }
 
-/**
- * A path counts as docs iff it is `docs` itself, sits under `docs/`, or is a **markdown file
- * under `.claude/skills/`**. The skills are prose the swarm reads, not code that runs, so a
- * branch that only edits them has no behaviour to capture and owes no demo — the same reason
- * `docs/` is exempt. Deliberately markdown-only: a skill may bundle a **script**
- * (`batch-commits/scripts/batch-commit.mjs`), and a script does have behaviour, so its branch
- * owes a demo like any other code change.
- */
-function isDocsPath(p: string): boolean {
-  if (p === 'docs' || p.startsWith('docs/')) return true;
-  return p.startsWith('.claude/skills/') && p.endsWith('.md');
-}
-
 /** Remote-tracking trunk refs, in priority order — what a fresh CI checkout diffs against. */
 const REMOTE_TRUNK_REFS: readonly string[] = ['origin/main', 'origin/master'];
 /** Local trunk branches — a LAST resort, used only when there is no `origin` remote. */
@@ -266,10 +261,10 @@ function gatherTrunkRefFacts(environment: NodeJS.ProcessEnv = process.env): Trun
  * already; we trim and drop blank lines.
  *
  * `--no-renames` is load-bearing: git's default rename detection prints only a move's
- * destination, so `git mv frontend/e2e/tasks.spec.ts docs/` would read as a docs-only change
+ * destination, so `git mv frontend/e2e/tasks.spec.ts docs/` would read as a prose-only change
  * and hand a code-deleting branch the `branch-folder` exemption. The CLI passes this into {@link gatherDemos}
  * (mirroring how it passes {@link currentBranch}); an `undefined` result yields the
- * conservative `hasChangesOutsideDocs === true` default.
+ * conservative `hasCodeChanges === true` default.
  *
  * Git runs with `environment`, the caller's own by default — which is what lets it find the repo
  * from inside a git hook. A test driving a throwaway repo passes one without the repo-pinning
@@ -304,7 +299,7 @@ export function changedPathsSinceTrunk(
  * or git can't tell (no git, or a failed command). Uses the SAME trunk ref
  * {@link changedPathsSinceTrunk} diffs against, so "behind" lines up exactly with the
  * inflated changed-set it produces. The CLI passes this into {@link gatherDemos}; the
- * `branch-folder` rule reads it to add the rebase hint when a docs-only branch is masked by
+ * `branch-folder` rule reads it to add the rebase hint when a prose-only branch is masked by
  * a stale base.
  */
 export function trunkRefIfBehind(): string | undefined {
@@ -313,6 +308,46 @@ export function trunkRefIfBehind(): string | undefined {
   const behind = spawnSync('git', ['rev-list', '--count', `HEAD..${trunk}`], { encoding: 'utf8' });
   if (behind.status !== 0) return undefined;
   return Number(behind.stdout.trim()) > 0 ? trunk : undefined;
+}
+
+/** Runs git and reports how it ended; injectable so the staleness check stays hermetic. */
+export type GitRunner = (args: readonly string[]) => {
+  readonly status: number | null;
+  readonly stdout: string;
+};
+
+/** `ls-remote` is a network call: it must neither prompt for credentials nor hang a push. */
+const runGit: GitRunner = (args) =>
+  spawnSync('git', [...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    timeout: 10_000,
+  });
+
+/**
+ * `trunk` when it is a remote-tracking ref whose local sha differs from what the remote has
+ * now, else `undefined`. A fresh clone can carry an `origin/main` several merges old, which
+ * {@link trunkRefIfBehind} can't see: it compares HEAD with that same old ref. Offline, or
+ * any failed command, is `undefined` — the diff is then trusted as before.
+ */
+export function findOutdatedTrunkRef(
+  trunk: string | undefined,
+  git: GitRunner = runGit,
+): string | undefined {
+  if (trunk?.startsWith('origin/') !== true) return undefined;
+  const remoteRef = `refs/heads/${trunk.slice('origin/'.length)}`;
+  const local = git(['rev-parse', '--verify', '--quiet', `refs/remotes/${trunk}`]);
+  if (local.status !== 0) return undefined;
+  const remote = git(['ls-remote', '--heads', 'origin', remoteRef]);
+  if (remote.status !== 0) return undefined;
+  const match = remote.stdout.split(/\r?\n/).find((line) => line.endsWith(`\t${remoteRef}`));
+  if (match === undefined) return undefined;
+  return match.split('\t', 1)[0] === local.stdout.trim() ? undefined : trunk;
+}
+
+/** {@link findOutdatedTrunkRef} for the ref {@link changedPathsSinceTrunk} diffs against. */
+export function outdatedTrunkRef(): string | undefined {
+  return findOutdatedTrunkRef(chooseTrunkRef(gatherTrunkRefFacts()));
 }
 
 /** A changed path under `docs/demos/<key>` → the `<key>`: a demo folder or a root file name. */
@@ -346,7 +381,7 @@ function demoKeyOf(relativePath: string): string {
  * "branch unknown", which makes the `branch-folder` rule skip. `changedPaths` is the
  * repo-relative diff vs trunk (the CLI reads it from {@link changedPathsSinceTrunk});
  * pass `undefined` for "diff unknown", which conservatively keeps
- * `hasChangesOutsideDocs === true` so no docs-only exception is granted on a guess.
+ * `hasCodeChanges === true` so no prose-only exception is granted on a guess.
  *
  * `changedOnly` is the gate mode: when `true`, the content/structure inputs (`demoContents`
  * and `rootFiles`) are narrowed to demos touched on this branch vs trunk, so a newly-added
@@ -356,7 +391,8 @@ function demoKeyOf(relativePath: string): string {
  *
  * `staleBaseTrunkRef` is the trunk ref this branch is behind (the CLI reads it from
  * {@link trunkRefIfBehind}); it feeds the branch-folder rule's rebase hint. Pass `undefined`
- * for "up to date / unknown".
+ * for "up to date / unknown". `outdatedRef` is the trunk ref that no longer matches the
+ * remote (the CLI reads it from {@link outdatedTrunkRef}).
  */
 export function gatherDemos(
   demosDir: string,
@@ -365,6 +401,7 @@ export function gatherDemos(
   changedPaths?: readonly string[],
   changedOnly = false,
   staleBaseTrunkRef?: string,
+  outdatedRef?: string,
 ): DemosContext {
   const absolute = path.resolve(demosDir);
   const isTrunk = branch !== undefined && TRUNK_BRANCHES.has(branch);
@@ -383,10 +420,10 @@ export function gatherDemos(
       branchFolder === undefined ? false : isNonEmptyDir(path.join(absolute, branchFolder)),
     declaredBranches: collectDeclaredBranches(absolute),
     demoContents: collectDemoContents(absolute).filter(({ relativePath }) => keep(relativePath)),
-    // Unknown diff (`undefined`) → assume changes outside docs, so we never grant the
-    // docs-only `branch-folder` exception on a guess.
-    hasChangesOutsideDocs:
-      changedPaths === undefined ? true : changedPaths.some((p) => !isDocsPath(p)),
+    // Unknown diff (`undefined`) → assume code changes, so we never grant the prose-only
+    // `branch-folder` exception on a guess.
+    hasCodeChanges: changedPaths === undefined ? true : changedPaths.some((p) => !isProsePath(p)),
     staleBaseTrunkRef,
+    outdatedTrunkRef: outdatedRef,
   };
 }

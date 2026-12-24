@@ -9,8 +9,9 @@
     "types": ["node", "jest"],
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "noEmit": true,
-    "rootDir": "./src"
+    "noEmit": true
+    // No rootDir: src/demos.ts imports the one prose-path definition from check-scope/src/prose.ts
+    // rather than forking it.
   },
   "include": ["src"]
 }

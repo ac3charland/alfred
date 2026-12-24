@@ -3,7 +3,13 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { changedPathsSinceTrunk, currentBranch, gatherDemos, trunkRefIfBehind } from './demos.ts';
+import {
+  changedPathsSinceTrunk,
+  currentBranch,
+  gatherDemos,
+  outdatedTrunkRef,
+  trunkRefIfBehind,
+} from './demos.ts';
 import { countBySeverity, lintDemos } from './lint.ts';
 
 const HELP = `demo-lint — enforce the docs/demos folder-per-demo structure.
@@ -24,9 +30,13 @@ Rules:
                      lives in its own folder.
   ✗ branch-folder  — a feature branch must own a demo; a doc claims a branch via
                      "branch: <name>" in its YAML front matter (folder name is free).
-                     A docs-only branch (every change under docs/) is exempt. If the
-                     branch is behind trunk, the error flags the stale base and the
-                     rebase fix (a stale base can mask a docs-only branch).
+                     A prose-only branch is exempt: every change under docs/, in
+                     .claude/skills/ outside a scripts/ folder, or to the root
+                     .gitignore, .gitattributes, .nvmrc, .editorconfig. If the branch
+                     is behind trunk, the error flags the stale base and the rebase
+                     fix (a stale base can mask a prose-only branch). If the local
+                     origin/main no longer matches the remote, the error says to fetch
+                     instead of asking for a demo.
 
 In this repo, run it through the package script: npm run lint:demos -w tools/demo-lint
 `;
@@ -90,6 +100,7 @@ function main(argv: readonly string[]): number {
     changedPathsSinceTrunk(),
     changedOnly,
     trunkRefIfBehind(),
+    outdatedTrunkRef(),
   );
   const findings = lintDemos(demos);
 
