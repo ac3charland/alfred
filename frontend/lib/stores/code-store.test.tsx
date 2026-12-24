@@ -2231,6 +2231,73 @@ describe('code-store', () => {
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
       });
+
+      // ALF-250: a swap is relative ("exchange whatever these two hold"), so two bursts' swaps
+      // only compose if the server applies them in click order. A second burst must wait for the
+      // first burst's calls to finish instead of racing them.
+      it('a second batch waits for the first batch to finish before sending', async () => {
+        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+        let releaseFirst!: () => void;
+        mockReorderCode
+          .mockImplementationOnce(
+            () =>
+              new Promise((resolve) => {
+                releaseFirst = () => {
+                  resolve([
+                    makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+                    makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+                  ]);
+                };
+              }),
+          )
+          .mockResolvedValueOnce([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+            makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+          ]);
+        const { result } = renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          {
+            wrapper: makeWrapper({
+              projects: [PROJECT_A],
+              epics: [epic],
+              stories: [high, low, third],
+            }),
+          },
+        );
+
+        let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        act(() => {
+          stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+        });
+        let firstBatch!: Promise<void>;
+        act(() => {
+          firstBatch = result.current.actions.commitReorderBatch([stepOne]);
+        });
+        act(() => {
+          stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+        });
+        let secondBatch!: Promise<void>;
+        await act(async () => {
+          secondBatch = result.current.actions.commitReorderBatch([stepTwo]);
+          await Promise.resolve();
+        });
+
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          releaseFirst();
+          await firstBatch;
+          await secondBatch;
+        });
+
+        expect(mockReorderCode).toHaveBeenNthCalledWith(1, 'ALF-1', 'ALF-2');
+        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+      });
     });
 
     describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {

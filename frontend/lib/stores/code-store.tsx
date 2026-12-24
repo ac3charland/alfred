@@ -342,7 +342,8 @@ export interface CodeActions {
    * each step's returned `code_items` rows as it goes. If a step fails, every step from that one
    * onward is rolled back to its pre-swap priorities (in reverse order, so each rollback undoes
    * cleanly); steps that already committed before the failure are left as they are, since the
-   * server already has them.
+   * server already has them. A batch committed while an earlier one is still in flight waits for
+   * it, so swaps reach the server in click order across bursts and rows too (ALF-250).
    */
   commitReorderBatch: (steps: ReorderStep[]) => Promise<void>;
   /**
@@ -562,6 +563,10 @@ export function CodeProvider({
   // synced by an effect — the same pattern as `stateRef`. The realtime effect below keeps using
   // `showToast` directly (it already depends on it).
   const showToastRef = React.useRef(showToast);
+  // The tail of every chevron-swap batch sent so far (ALF-250). A swap is relative — "exchange
+  // whatever these two hold" — so batches only compose if the server applies them in click order;
+  // each new batch waits on this tail instead of racing the one still in flight.
+  const reorderQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   React.useEffect(() => {
     showToastRef.current = showToast;
   }, [showToast]);
@@ -1254,40 +1259,45 @@ export function CodeProvider({
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
-            for (const row of rows) {
-              dispatch({
-                type: 'patchStory',
-                itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
-              });
+      commitReorderBatch(steps) {
+        const run = async () => {
+          for (const [index, step] of steps.entries()) {
+            try {
+              const rows = await api.reorderCode(step.ref, step.neighbourRef);
+              // Apply each returned sidecar through the one projection (carries the real priority).
+              for (const row of rows) {
+                dispatch({
+                  type: 'patchStory',
+                  itemId: row.item_id,
+                  patch: codeItemToStoryPatch(row),
+                });
+              }
+            } catch {
+              // This step and everything queued behind it never reached the server — undo them,
+              // in reverse, so each rollback exactly cancels its own swap. Steps before this one
+              // already committed, so they're left as they are.
+              for (let i = steps.length - 1; i >= index; i -= 1) {
+                const failed = steps[i];
+                if (failed === undefined) continue;
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.aItemId,
+                  patch: { priority: failed.aPriorityBefore },
+                });
+                dispatch({
+                  type: 'patchStory',
+                  itemId: failed.bItemId,
+                  patch: { priority: failed.bPriorityBefore },
+                });
+              }
+              showToastRef.current("Couldn't reorder story");
+              return;
             }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
-              });
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
-              });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
           }
-        }
+        };
+        const batch = reorderQueueRef.current.then(run);
+        reorderQueueRef.current = batch;
+        return batch;
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
