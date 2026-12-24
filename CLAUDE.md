@@ -146,30 +146,11 @@ Every change to the app's functionality should impact **at least one** test. Not
 
 ### Demonstrating changes: the demo doc
 
-Tests prove a change **doesn't regress**; a **demo doc** proves the new behavior
-**actually happens** — and lets a reviewer reproduce it with one command. Unless told
-otherwise, once a user-facing or behavioral change is working and `check` is green,
-capture it as a demo doc at `docs/demos/<feature>/<name>.md` using the
-self-contained demo CLI (no extra runtime, works the same locally, in Claude Code for
-web, and in the sandbox):
-
-- `npm run demo -- init docs/demos/<feature>/<name>.md "<title>"` to start it.
-- `npm run demo -- note …` to narrate; `npm run demo -- exec <file> <lang> "<cmd>"` to
-  run the relevant commands / tests / requests and capture their output.
-- For UI changes, screenshot the running app with
-  `npm run screenshot -w frontend -- <url> shot.png` and embed it via
-  `npm run demo -- image …`.
-- For a change that **moves a committed visual snapshot** (the Storybook atoms), the demo
-  evidence is the **diff image** the snapshot gate auto-emits — embed it, then **approve**
-  the new baseline (`npm run test:storybook:update -w frontend`) and commit the regenerated
-  PNG(s) with the demo doc. See the `storybook` skill (§7) for the full capture-then-approve
-  flow; never hand-edit a baseline.
-- Confirm it reproduces with `npm run demo -- verify docs/demos/<feature>/<name>.md` before you
-  wrap up.
-
-**Read the `showboat` skill first** for the full command set and authoring tips
-(keep `exec` blocks deterministic so `verify` stays green). Trivial,
-non-behavioral changes (pure refactors, docs, config) don't need a demo doc.
+Tests prove a change **doesn't regress**; a **demo doc** (`docs/demos/<feature>/<name>.md`) proves the
+new behavior **actually happens**, one row per thing the spec, plan or bug report asked for. Unless
+told otherwise, once a user-facing or behavioral change is working and `check` is green, **follow the
+`create-demo` skill** to make one; the `showboat` skill covers the `npm run demo` CLI it uses.
+Trivial, non-behavioral changes (pure refactors, docs, config) don't need a demo doc.
 
 ### End of Workflow: committing, pushing & PR
 

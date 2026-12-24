@@ -26,18 +26,19 @@ work these steps in order:
    drifted from the code, surface it and ask — a wrong guess buried in code costs far more to
    unwind than a question up front.
 3. **Build it test-first, pinning every requirement with a test**, so the spec's intent survives
-   as executable back-pressure once the document is gone. (CLAUDE.md owns the TDD + demo-doc
-   workflow.)
-4. **Archive the spec and open the PR** with its `alfred` block (see below).
-5. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
+   as executable back-pressure once the document is gone. (CLAUDE.md owns the TDD workflow.)
+4. **Demo it against the spec.** Follow the create-demo skill: its coverage table carries a row for
+   every acceptance criterion, *Review focus* included.
+5. **Archive the spec and open the PR** with its `alfred` block (see below).
+6. **Dispatch the adversarial reviewer.** Spawn a subagent with its model set to Opus — the Agent
    tool's `model: "opus"`, whatever model you are — briefed per the adversarial-review skill's
    checklist — it owns what the brief holds, the demo doc among them — but not your reasoning.
    Tell it to report only. Dispatch it in the background and wait for its completion notification
    (the adversarial-review skill says how) — that wait is your own work, not a check-in.
-6. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones test-first,
+7. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones test-first,
    raise real out-of-scope ones with the human, and decline the rest only with evidence. Push
    through the normal gates.
-7. **Record the round.** Add an *Adversarial review* section to the PR description — every
+8. **Record the round.** Add an *Adversarial review* section to the PR description — every
    finding with its disposition — leaving the `alfred` block intact.
 
 One review round unless the ticket context says otherwise. Past that, don't proactively schedule
@@ -58,6 +59,9 @@ This bans *unresolvable* references, not all of them: a file path, a symbol, a s
 doc (`README §3`, a CLAUDE.md heading), or an external doc (`PostgreSQL docs §7.8`) is fine —
 the reader can open it with only the repo in hand. Only the spec you're implementing fails
 that test, because it isn't part of the delivered code.
+
+The demo doc is the one exception: its coverage table cites criterion ids (`AC3`) and links the
+archived spec that defines them.
 
 ## Archive the spec on the implementation PR
 

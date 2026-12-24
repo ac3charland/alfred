@@ -48,9 +48,9 @@ once the scope is clear do you write the spec below.
      (epic 12) means split the spec. No `open` row survives merge: if the human approves with one
      open, say so in your PR reply.
    - **Each fact lives once.** The brief states the pick; the detail explains it by id (`D2`,
-     `P1`) and never contradicts it — on conflict the brief wins. Trace every acceptance
-     criterion to the row or plate it realizes, or `impl`: a visible behaviour tracing to nothing
-     above was never signed off — promote it or cut it.
+     `P1`) and never contradicts it — on conflict the brief wins. Number every acceptance
+     criterion (`AC1`, `AC2`, …) and trace it to the row or plate it realizes, or `impl`: a visible
+     behaviour tracing to nothing above was never signed off — promote it or cut it.
    - **Before the criteria are done, ask what the spec meets but never mentions** — empty, huge,
      duplicate or malformed input, a failed request, a concurrent edit. List the likeliest few in
      `#ac`'s *Review focus*, each a criterion with a test, traced to the row or plate whose behaviour
@@ -125,9 +125,10 @@ once the scope is clear do you write the spec below.
   actually a story (a question, a bug report, a duplicate of existing behavior), or can't be
   scoped from what you have, stop and tell the human — propose a split or a next step instead of
   forcing a spec to exist.
-- **Spec demo/acceptance evidence must match showboat's rules — cross-reference, don't
-  restate.** When the spec pins the demo or verification evidence for a user-visible change,
-  follow the `showboat` skill's evidence-matching rather than inventing your own. Point it at the showboat rules and let those stay the source of truth.
+- **The spec's demo evidence follows the repo's demo workflow — cross-reference, don't restate.**
+  The demo shows every `AC#`, so `#demo` names only what the implementer couldn't infer (a state to
+  seed, a condition to shoot under), chosen by the `create-demo` skill's evidence rules. It never
+  asks for test output.
 - **Iterate via PR comments, answered by id** (`D2: B`). Fold each answer back in the same round:
   flip its row to `settled` and rewrite the pick, update its `#dN` record to match (the state in its
   heading, the chosen option up, the rest one "considered" line), re-rest its plate on the chosen

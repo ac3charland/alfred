@@ -36,8 +36,7 @@ export function byReceivedDescending(posts: readonly ReaderPostListItem[]): Read
  * the input order would leave each batch running backwards.
  */
 export function byReceivedAscending(posts: readonly ReaderPostListItem[]): ReaderPostListItem[] {
-  return stableSorted(
-    posts,
+  return posts.toSorted(
     (a, b) =>
       new Date(a.received_at).getTime() - new Date(b.received_at).getTime() ||
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
