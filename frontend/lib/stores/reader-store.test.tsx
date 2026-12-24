@@ -27,6 +27,7 @@ import {
   useReaderHealth,
   useReaderHealthReconcileStartedAt,
   useReaderPosts,
+  useReaderSort,
   useWikiSendInFlight,
 } from './reader-store';
 
@@ -111,6 +112,7 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     healthReconcileStartedAt: null,
     wikiSendsInFlight: [],
     furtherSendsInFlight: [],
+    sortOrder: 'newest',
     instapaperConfigured: true,
   };
 }
@@ -1242,6 +1244,68 @@ describe('unarchive', () => {
       await flush();
     });
     expect(result.current.posts.map((p) => p.id)).toEqual(['p-1']);
+  });
+});
+
+function useSorted() {
+  return { ...useStore(), sort: useReaderSort(), archived: useArchivedPosts() };
+}
+
+describe('useReaderSort', () => {
+  const older = post({ id: 'p-older', received_at: '2026-09-14T09:00:00.000Z' });
+  const newer = post({ id: 'p-newer', received_at: '2026-09-16T09:00:00.000Z' });
+
+  it('rests at newest first', () => {
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older, newer]) });
+
+    expect(result.current.sort).toBe('newest');
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('orders the reading list oldest first once chosen, and back again', () => {
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older, newer]) });
+
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+    expect(result.current.sort).toBe('oldest');
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-older', 'p-newer']);
+
+    act(() => {
+      result.current.actions.setSortOrder('newest');
+    });
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('leaves the archive newest first whatever the reading list is sorted by', () => {
+    const archived_at = '2026-09-17T09:00:00.000Z';
+    const { result } = renderHook(useSorted, {
+      wrapper: makeWrapper([
+        { ...older, archived_at },
+        { ...newer, archived_at },
+      ]),
+    });
+
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+
+    expect(result.current.archived.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('keeps the choice through a re-read of the list', async () => {
+    mockApi.fetchReaderPosts.mockResolvedValue([newer, older]);
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older]) });
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+
+    await act(async () => {
+      result.current.actions.refresh();
+      await flush();
+    });
+
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-older', 'p-newer']);
   });
 });
 

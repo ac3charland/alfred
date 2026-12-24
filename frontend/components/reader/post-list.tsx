@@ -59,6 +59,9 @@ export function PostList({ posts, now, variant = 'list' }: PostListProperties) {
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Already spent by a focused control: an arrow that opened a menu must not also move the row.
+      if (event.defaultPrevented) return;
+
       const action = readerHotkeyAction(event);
       if (action === undefined) return;
 

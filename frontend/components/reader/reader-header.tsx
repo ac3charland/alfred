@@ -188,6 +188,8 @@ export interface ReaderHeaderProperties {
    * — ALF-252.
    */
   reconcileStartedAt?: string | null | undefined;
+  /** The view's own controls over its list, beside the dots. */
+  controls?: React.ReactNode;
 }
 
 export function ReaderHeader({
@@ -196,6 +198,7 @@ export function ReaderHeader({
   now,
   description,
   reconcileStartedAt = null,
+  controls,
 }: ReaderHeaderProperties) {
   const { account, health } = snapshot;
   const stall = summariserStalled(health, posts, now);
@@ -228,42 +231,45 @@ export function ReaderHeader({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ViewHeading icon={BookOpen} title="Reader" description={description} accent="reader" />
 
-        <div className="flex flex-wrap items-center gap-3" data-testid="reader-health-dots">
-          <StatusDot
-            state={SUMMARISER_TONE[stall.state]}
-            label="summariser"
-            // The summariser's own three words, not the dot's three tones: amber covers both
-            // "stalled" and "never ran" here, so the tone word alone would not say which.
-            stateLabel={SUMMARISER_WORD[stall.state]}
-            title={summariserReason(health, stall, now)}
-          />
-          {/* No account row means the mailbox was never provisioned — there is no dot to draw. */}
-          {account !== undefined && gmail !== undefined && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3" data-testid="reader-health-dots">
             <StatusDot
-              state={gmail}
-              label={GMAIL_LABEL}
-              title={gmailReason(account, gmailNow)}
-              elapsed={
-                gmail !== 'live' && account.last_seen_at !== null
-                  ? formatElapsed(account.last_seen_at, gmailNow)
-                  : undefined
-              }
+              state={SUMMARISER_TONE[stall.state]}
+              label="summariser"
+              // The summariser's own three words, not the dot's three tones: amber covers both
+              // "stalled" and "never ran" here, so the tone word alone would not say which.
+              stateLabel={SUMMARISER_WORD[stall.state]}
+              title={summariserReason(health, stall, now)}
             />
-          )}
-          {/* Hidden until the To Reader leg has stamped anything — never on a deployment
-              without the Instapaper secrets. */}
-          {instapaper.state !== 'hidden' && (
-            <StatusDot
-              state={instapaper.state}
-              label={INSTAPAPER_LABEL}
-              title={instapaperReason(instapaper, now)}
-              elapsed={
-                instapaper.state === 'erroring' && instapaper.since !== null
-                  ? formatElapsed(instapaper.since, now)
-                  : undefined
-              }
-            />
-          )}
+            {/* No account row means the mailbox was never provisioned — there is no dot to draw. */}
+            {account !== undefined && gmail !== undefined && (
+              <StatusDot
+                state={gmail}
+                label={GMAIL_LABEL}
+                title={gmailReason(account, gmailNow)}
+                elapsed={
+                  gmail !== 'live' && account.last_seen_at !== null
+                    ? formatElapsed(account.last_seen_at, gmailNow)
+                    : undefined
+                }
+              />
+            )}
+            {/* Hidden until the To Reader leg has stamped anything — never on a deployment
+                without the Instapaper secrets. */}
+            {instapaper.state !== 'hidden' && (
+              <StatusDot
+                state={instapaper.state}
+                label={INSTAPAPER_LABEL}
+                title={instapaperReason(instapaper, now)}
+                elapsed={
+                  instapaper.state === 'erroring' && instapaper.since !== null
+                    ? formatElapsed(instapaper.since, now)
+                    : undefined
+                }
+              />
+            )}
+          </div>
+          {controls}
         </div>
       </div>
 
