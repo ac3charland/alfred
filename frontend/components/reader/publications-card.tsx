@@ -15,7 +15,6 @@ import {
   feedSubline,
   isFeed,
 } from '@/components/reader/feed-format';
-import { settle } from '@/components/reader/publications-settle';
 import {
   FEED_FAILURE_LINE,
   KIND_CHIP,
@@ -25,6 +24,7 @@ import {
 import { formatPostDate } from '@/components/reader/reader-format';
 import { SUMMARY_KIND_OPTIONS, summaryKindLabel } from '@/lib/reader/kinds';
 import { summaryKindOf } from '@/lib/reader/overview';
+import { settle } from '@/lib/settle';
 import { useReaderSettingsActions } from '@/lib/stores/reader-settings-store';
 import type { ReaderPublicationListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';

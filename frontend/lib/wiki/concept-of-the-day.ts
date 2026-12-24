@@ -1,5 +1,4 @@
 import { addDays, fromUtcMillis, toUtcMillis } from '@/lib/date-utils';
-import { stableSorted } from '@/lib/sort';
 import type { WikiPageIndexRow } from '@/lib/types';
 
 /**
@@ -152,10 +151,9 @@ function replay(
     created: isCalendarDate(page.created) ? page.created : undefined,
     featured: false,
   }));
-  const dated = stableSorted(
-    candidates.filter((candidate): candidate is DatedCandidate => candidate.created !== undefined),
-    byCreated,
-  );
+  const dated = candidates
+    .filter((candidate): candidate is DatedCandidate => candidate.created !== undefined)
+    .toSorted(byCreated);
 
   const earliest = dated[0]?.created;
   const undated = dated.length < candidates.length;

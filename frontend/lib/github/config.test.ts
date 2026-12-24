@@ -103,7 +103,7 @@ describe('getPrRatioConfig', () => {
   it('keeps the caller’s order rather than sorting — it is the bar’s left-to-right order', () => {
     withEnvironment(CONFIGURED);
 
-    expect(getPrRatioConfig([ALFRED, REALPLAY])?.repos.map((repo) => repo.label)).toEqual([
+    expect(getPrRatioConfig(PROJECTS.toReversed())?.repos.map((repo) => repo.label)).toEqual([
       'Alfred',
       'RealPlay',
     ]);

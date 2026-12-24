@@ -8,20 +8,22 @@ const HELP = `check-scope — run a command only when the branch changes code.
 
 Usage:
   check-scope <command> [args...]   Run <command> unless every change on this branch
-                                    (vs the trunk merge-base) lives under docs/.
+                                    (vs the trunk merge-base) is prose: docs/**, anything in
+                                    .claude/skills/ outside a scripts/ folder, or the root
+                                    .gitignore, .gitattributes, .nvmrc, .editorconfig.
 
 Only the FIRST argument is read as the command; everything after it is forwarded
 verbatim, so the wrapped command keeps its own flags.
 
 Environment:
   CHECK_SCOPE_ALL=1   Run the command unconditionally (the escape hatch — use it to
-                      get the full tier on a docs-only branch).
+                      get the full tier on a prose-only branch).
 
 Uncertainty always runs the command: an unknown diff (no git, no trunk ref, a shallow
-checkout) or an empty one never counts as docs-only.
+checkout) or an empty one never counts as prose-only.
 
-In this repo it wraps the check:slow fan-out from the root package.json, so a spec- or
-demo-only push skips the Storybook, Playwright, and database suites it cannot break.
+In this repo it wraps the check:slow fan-out from the root package.json, so a prose-only
+push skips the Storybook, Playwright, and database suites it cannot break.
 `;
 
 function main(argv: readonly string[]): number {

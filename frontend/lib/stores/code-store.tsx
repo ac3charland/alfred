@@ -31,7 +31,6 @@ import {
   sessionsForStory,
 } from '@/lib/code/session-links';
 import { codeStoryStatusPatch } from '@/lib/code/status';
-import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -1637,7 +1636,7 @@ export function useRankedProjects(): Project[] {
 
   return React.useMemo<Project[]>(
     () =>
-      stableSorted(projects, (a, b) => {
+      projects.toSorted((a, b) => {
         const rankA = projectRank(a, stories);
         const rankB = projectRank(b, stories);
         // Compare equality first: two no-outstanding projects are both +Infinity, and
@@ -1831,17 +1830,17 @@ function buildEpicBoard(epic: Epic, stories: CodeStory[]): BoardEpic {
   const lanes = HAPPY_PATH_STATES.map<BoardLane>((state) => ({
     state,
     label: STATE_LABELS[state],
-    stories: stableSorted(
-      forEpic.filter((story) => laneStateFor(story) === state),
-      // Done is recency-sorted (latest completion first) to feed its "latest N" collapse (ALF-81);
-      // every other lane keeps the global Backlog priority order.
-      state === 'done' ? byRecentlyUpdatedDesc : byPriorityAsc,
-    ),
+    stories: forEpic
+      .filter((story) => laneStateFor(story) === state)
+      .toSorted(
+        // Done is recency-sorted (latest completion first) to feed its "latest N" collapse (ALF-81);
+        // every other lane keeps the global Backlog priority order.
+        state === 'done' ? byRecentlyUpdatedDesc : byPriorityAsc,
+      ),
   }));
-  const abandonedStories = stableSorted(
-    forEpic.filter((story) => story.factory_state === 'abandoned'),
-    byPriorityAsc,
-  );
+  const abandonedStories = forEpic
+    .filter((story) => story.factory_state === 'abandoned')
+    .toSorted(byPriorityAsc);
   const blockedCount = forEpic.filter((story) => story.factory_state === 'blocked').length;
   return { epic, lanes, abandonedStories, blockedCount };
 }
@@ -1861,18 +1860,14 @@ export function useProjectBoard(projectId: string): ProjectBoard {
     const projectEpics = epics.filter((epic) => epic.project_id === projectId);
     // Epics order by their best story's global priority (no-story epics last) so the board falls
     // in line beneath the Backlog's one ranking; within each epic the lanes are priority-sorted.
-    const activeEpics = stableSorted(
-      projectEpics
-        .filter((epic) => epic.archived_at === null)
-        .map((epic) => buildEpicBoard(epic, stories)),
-      byEpicRank,
-    );
-    const archivedEpics = stableSorted(
-      projectEpics
-        .filter((epic) => epic.archived_at !== null)
-        .map((epic) => buildEpicBoard(epic, stories)),
-      byEpicRank,
-    );
+    const activeEpics = projectEpics
+      .filter((epic) => epic.archived_at === null)
+      .map((epic) => buildEpicBoard(epic, stories))
+      .toSorted(byEpicRank);
+    const archivedEpics = projectEpics
+      .filter((epic) => epic.archived_at !== null)
+      .map((epic) => buildEpicBoard(epic, stories))
+      .toSorted(byEpicRank);
     return { project, activeEpics, archivedEpics };
   }, [projects, epics, stories, projectId]);
 }
@@ -1911,7 +1906,7 @@ export function useBacklog({
         (allowedProjects === null ||
           (story.project_id !== null && allowedProjects.has(story.project_id))),
     );
-    return stableSorted(visible, byPriorityAsc);
+    return visible.toSorted(byPriorityAsc);
   }, [stories, statuses, projectIds]);
 }
 

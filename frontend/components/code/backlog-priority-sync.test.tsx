@@ -3,7 +3,6 @@ import * as React from 'react';
 
 import { BacklogList } from '@/components/code/backlog/backlog-list';
 import * as api from '@/lib/api-client';
-import { stableSorted } from '@/lib/sort';
 import { DEFAULT_BACKLOG_STATUSES, useBacklog } from '@/lib/stores/code-store';
 import { renderWithProviders } from '@/lib/test-utils';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
@@ -244,9 +243,9 @@ async function runSession(seed: number): Promise<string[]> {
    * update names `priority` on every row, so each one is stamped and streams back, changed or not.
    */
   function respace(): [string, number][] {
-    const writes = stableSorted([...server], ([, a], [, b]) => a - b).map(
-      ([ref], index): [string, number] => [ref, index + 1],
-    );
+    const writes = [...server]
+      .toSorted(([, a], [, b]) => a - b)
+      .map(([ref], index): [string, number] => [ref, index + 1]);
     for (const [ref, priority] of writes) server.set(ref, priority);
     return writes;
   }
@@ -311,10 +310,10 @@ async function runSession(seed: number): Promise<string[]> {
     await jest.advanceTimersByTimeAsync(10_000);
   });
 
-  const serverOrder = stableSorted(
-    [...server].filter(([ref]) => projectOf.get(ref) === 'p1'),
-    ([, a], [, b]) => a - b,
-  ).map(([ref]) => ref);
+  const serverOrder = [...server]
+    .filter(([ref]) => projectOf.get(ref) === 'p1')
+    .toSorted(([, a], [, b]) => a - b)
+    .map(([ref]) => ref);
   if (rowOrder().join(',') !== intended.join(',')) {
     disagreements.push(`at rest: shows ${rowOrder().join(',')}`);
   }

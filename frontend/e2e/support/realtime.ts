@@ -33,20 +33,6 @@ export async function installRealtimeStub(page: Page): Promise<void> {
     /** One shape for all four slots, so a listener can be routed to any of them. */
     type SocketHandler = ((event: { data?: string }) => void) | null;
 
-    /**
-     * Which slot each listener type writes. A lookup rather than a branch per slot: written as
-     * `this.onmessage = listener`, `unicorn/prefer-add-event-listener` autofixes the assignment
-     * into `this.addEventListener('message', listener)` — which, inside the very method
-     * `addEventListener` delegates to, is infinite recursion. A computed key says the same thing
-     * and leaves nothing for the rule to rewrite.
-     */
-    const SLOTS: Record<string, 'onopen' | 'onmessage' | 'onclose' | 'onerror' | undefined> = {
-      open: 'onopen',
-      message: 'onmessage',
-      close: 'onclose',
-      error: 'onerror',
-    };
-
     class FakeSocket {
       readyState = 0;
       onopen: SocketHandler = null;
@@ -109,8 +95,24 @@ export async function installRealtimeStub(page: Page): Promise<void> {
         this.slotFor(type, null);
       }
       private slotFor(type: string, listener: SocketHandler) {
-        const slot = SLOTS[type];
-        if (slot !== undefined) this[slot] = listener;
+        switch (type) {
+          case 'open': {
+            this.onopen = listener;
+            break;
+          }
+          case 'message': {
+            this.onmessage = listener;
+            break;
+          }
+          case 'close': {
+            this.onclose = listener;
+            break;
+          }
+          case 'error': {
+            this.onerror = listener;
+            break;
+          }
+        }
       }
     }
 

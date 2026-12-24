@@ -325,9 +325,7 @@ function furtherReadingOf(
     if (entry.title.trim() === '' || !urls.has(entry.link) || firstPick.has(entry.link)) continue;
     firstPick.set(entry.link, entry);
   }
-  // Sorted in place, on the fresh copy: `toSorted` is not in this package's ES2022 lib.
-  const ordered = [...firstPick.values()];
-  ordered.sort((left, right) => left.link - right.link);
+  const ordered = [...firstPick.values()].toSorted((left, right) => left.link - right.link);
 
   const items: ReaderFurtherReading[] = [];
   for (const entry of ordered) {

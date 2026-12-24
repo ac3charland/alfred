@@ -7,7 +7,7 @@ import { Badge } from '@/components/atoms/badge';
 import { Button } from '@/components/atoms/button';
 import { exampleKindLabel, tierTransition } from '@/components/comms/settings-format';
 import { PRUNED_CARD, SETTINGS_CARD, VERSION_STAMP } from '@/components/comms/settings.styles';
-import { settle } from '@/components/comms/settle';
+import { settle } from '@/lib/settle';
 import { useCommsSettingsActions } from '@/lib/stores/comms-settings-store';
 import type { CommCorrection } from '@/lib/types';
 import { cn } from '@/lib/utils';

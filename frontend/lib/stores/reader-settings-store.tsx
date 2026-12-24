@@ -10,7 +10,6 @@ import {
 } from '@/lib/api-client';
 import { copyToClipboard } from '@/lib/clipboard';
 import { gmailFilterQuery } from '@/lib/reader/gmail-filter';
-import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -306,7 +305,7 @@ export function ReaderSettingsProvider({
 export function useReaderPublications(): ReaderPublicationListItem[] {
   const { publications } = useStateValue('useReaderPublications');
   return React.useMemo(
-    () => stableSorted(publications, (a, b) => a.name.localeCompare(b.name)),
+    () => publications.toSorted((a, b) => a.name.localeCompare(b.name)),
     [publications],
   );
 }

@@ -1,7 +1,5 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 
-import { stableSorted } from '@/lib/sort';
-
 import { wikiWebFixtureSet } from './support/constants';
 import { expect, test } from './support/fixtures';
 
@@ -43,7 +41,7 @@ async function restyledDuring(
 }
 
 const median = (values: readonly number[]): number =>
-  stableSorted(values, (a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
 /** Where `locator` sits on the page; it must be laid out. */
 async function boxOf(locator: Locator) {

@@ -157,9 +157,9 @@ export function takeOldest(
   bookmarks: readonly InstapaperBookmark[],
   slots: number,
 ): InstapaperBookmark[] {
-  // Sorted in place, on the fresh copy: `toSorted` is not in this package's ES2022 lib.
-  const oldestFirst = [...bookmarks];
-  oldestFirst.sort((left, right) => left.time - right.time || left.bookmarkId - right.bookmarkId);
+  const oldestFirst = bookmarks.toSorted(
+    (left, right) => left.time - right.time || left.bookmarkId - right.bookmarkId,
+  );
   return oldestFirst.slice(0, Math.max(0, slots));
 }
 
