@@ -5609,6 +5609,22 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const factoryStateOrderResult = await attempt(
+    'code_factory_state sorts in board lane order, in_agent_review sitting just before ' +
+      'ready_for_review (ALF-300)',
+    async () => {
+      const { rows } = await client.query<{ states: string }>(
+        `select array_to_string(enum_range(null::code_factory_state), ',') as states`,
+      );
+      const states = rows[0]?.states;
+      const expected =
+        'needs_refinement,in_refinement,ready_for_dev,in_development,in_agent_review,' +
+        'ready_for_review,done,blocked,abandoned';
+      if (states !== expected) throw new Error(`enum order is ${String(states)}`);
+      return expected;
+    },
+  );
+
   const researchSendItemsResult = await attempt(
     'send_items_to_research refuses a non-research row, a research parent with subtasks, an ' +
       'already-dispatched row and a mixed batch, and consumes a valid batch into queued posts ' +
@@ -6378,6 +6394,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     furtherReadingSentResult,
     wikiSearchResult,
     researchEnumResult,
+    factoryStateOrderResult,
     researchSendItemsResult,
     researchSendLogsCorrectionResult,
     researchShapeResult,
