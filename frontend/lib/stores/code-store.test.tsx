@@ -3643,6 +3643,32 @@ describe('code-store', () => {
       expect(findStoryState(result.current)).toBe('ready_for_dev');
     });
 
+    // ALF-277: Postgres logical replication leaves an UNCHANGED out-of-line (TOASTed) column out
+    // of an UPDATE record, so a large `spec_markdown` is simply absent from `payload.new` when a
+    // launch only moves the state. Patching that absent key wrote `undefined` over the stored
+    // spec, and the open detail modal's `spec.trim()` crashed the page.
+    it('keeps a stored spec when the UPDATE omits the unchanged (TOASTed) spec column', () => {
+      const spec = '<!doctype html><html><body>A large plan</body></html>';
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: spec,
+      });
+      const { result } = renderHook(() => useProjectBoard('p1'), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      const { spec_markdown: _omitted, ...row } = makeSavedSidecar({
+        item_id: 'i1',
+        ref: 'ALF-42',
+        factory_state: 'in_development',
+      });
+      emitUpdate(row as CodeItem);
+
+      expect(findStoryState(result.current)).toBe('in_development');
+      expect(findStory(result.current)?.spec_markdown).toBe(spec);
+    });
+
     it('ignores an UPDATE for an item_id not in the store (no-op, no resurrection)', () => {
       const story = makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', factory_state: 'in_refinement' });
       const { result } = renderHook(() => useProjectBoard('p1'), {
@@ -3942,6 +3968,24 @@ describe('code-store', () => {
         spec_markdown: '<!doctype html><html><body>Epic plan</body></html>',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
       });
+    });
+
+    // ALF-277: an unchanged TOASTed epic spec is absent from the UPDATE record (e.g. a rename
+    // elsewhere); the patch must keep the stored spec rather than overwrite it with `undefined`.
+    it('keeps a stored epic spec when the UPDATE omits the unchanged (TOASTed) spec column', () => {
+      const spec = '<!doctype html><html><body>Epic plan</body></html>';
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({
+          projects: [PROJECT_A],
+          epics: [{ ...epic, spec_markdown: spec }],
+          stories: [],
+        }),
+      });
+
+      const { spec_markdown: _omitted, ...row } = { ...epic, spec_markdown: spec };
+      emitEpicUpdate(row as Epic);
+
+      expect(result.current[0]?.spec_markdown).toBe(spec);
     });
 
     it('fires no toast — nothing visibly moves on the board for an epic spec', () => {
