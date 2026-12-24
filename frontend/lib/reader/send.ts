@@ -29,8 +29,8 @@ export const ARTICLE_NOT_ARRIVED = "The article hasn't arrived yet.";
 
 /**
  * Why Send can't run for this post on this deployment, or `undefined` when it can. An article
- * from To Reader is sendable on a configured deployment once it has arrived: its send moves the owner's own
- * bookmark back to Unread, which needs neither a link nor a body in hand. A research post is
+ * from To Reader is sendable on a configured deployment once it has arrived: its send moves the
+ * owner's own bookmark back to Unread, which needs no link and no stored text. A research post is
  * sendable once its report has arrived — it has no link, so the body is what goes, and a swept
  * report reads as nothing to send like any other post whose text is gone.
  */

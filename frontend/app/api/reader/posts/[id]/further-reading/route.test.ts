@@ -194,10 +194,11 @@ describe('POST /api/reader/posts/[id]/further-reading — all saved', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    expect(await response.json()).toEqual({
       post: marked,
       sent: [PAPER, RELEASE],
       unsent: [],
+      articles: expect.any(Array) as unknown,
     });
     // Folders first, then one save per link, in order: by URL, the model's title and note.
     expect(calls(fetchSpy)).toEqual([
@@ -345,10 +346,11 @@ describe('POST /api/reader/posts/[id]/further-reading — some saved', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    expect(await response.json()).toEqual({
       post: marked,
       sent: [PAPER],
       unsent: [ESSAY],
+      articles: expect.any(Array) as unknown,
       failure: "Instapaper didn't answer",
     });
     expect(supabase.rpc).toHaveBeenCalledWith('append_further_reading_sent', {
