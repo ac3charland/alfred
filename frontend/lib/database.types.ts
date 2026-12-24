@@ -2105,6 +2105,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      consume_article_items: { Args: { p_ids: string[] }; Returns: number }
       convert_to_code_epic: {
         Args: { p_item: string; p_project: string }
         Returns: Json
@@ -2462,7 +2463,13 @@ export type Database = {
       comm_tier: "asap" | "today" | "whenever" | "fyi"
       habit_day_status: "met" | "partial" | "missed" | "skipped"
       item_status: "active" | "completed"
-      item_type: "unclassified" | "task" | "code" | "knowledge" | "research"
+      item_type:
+        | "unclassified"
+        | "task"
+        | "code"
+        | "knowledge"
+        | "research"
+        | "article"
       task_priority: "high" | "medium" | "low"
     }
     CompositeTypes: {
@@ -2606,7 +2613,14 @@ export const Constants = {
       comm_tier: ["asap", "today", "whenever", "fyi"],
       habit_day_status: ["met", "partial", "missed", "skipped"],
       item_status: ["active", "completed"],
-      item_type: ["unclassified", "task", "code", "knowledge", "research"],
+      item_type: [
+        "unclassified",
+        "task",
+        "code",
+        "knowledge",
+        "research",
+        "article",
+      ],
       task_priority: ["high", "medium", "low"],
     },
   },
