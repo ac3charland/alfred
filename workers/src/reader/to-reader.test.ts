@@ -173,7 +173,7 @@ describe('planBookmark', () => {
     for (const archived of [false, true]) {
       expect(
         planBookmark({ id: 'post-1', archived, awaitingText: true, bookmarkId: 1 }, false),
-      ).toEqual({ kind: 'fill', postId: 'post-1' });
+      ).toEqual({ kind: 'fill', post: { id: 'post-1', archived } });
     }
   });
 

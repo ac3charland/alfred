@@ -558,8 +558,8 @@ function noteArchive(
 /**
  * Carry out one bookmark's plan (`planBookmark`), and say whether there is now a post for the
  * model. Only a freshly taken article with text is — into a new post, or the one already waiting
- * for it; a bookmark whose post has its article is only
- * archived — restored first, when the owner had archived its post in the Reader.
+ * for it; a bookmark whose post has its article is only archived — restored first, when the owner
+ * had archived its post in the Reader.
  */
 async function prepareBookmark(
   env: ReaderEnv,
@@ -601,11 +601,11 @@ async function prepareBookmark(
     leg.api,
     item.bookmark,
     context.now,
-    plan.kind === 'fill' ? plan.postId : undefined,
+    plan.kind === 'fill' ? plan.post : undefined,
   );
   switch (taken.kind) {
     case 'unread': {
-      // Nothing was written, so the bookmark is still in To Reader and still no post's. Unless
+      // Nothing was written, so the bookmark is still in To Reader for the next tick. Unless
       // Instapaper's answer is one every later call would get too (a rejected credential, a lapsed
       // Premium, a rate limit — `legFailure` stops the leg for those), the tick moves on: the
       // bookmarks are taken oldest first, so an article Instapaper can never read would otherwise

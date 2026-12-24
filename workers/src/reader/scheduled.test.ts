@@ -1668,6 +1668,31 @@ describe('runReaderTick — the To Reader leg, a post waiting for its article', 
     expect(summary.instapaper).toMatchObject({ taken: 1, restored: 0 });
   });
 
+  it('writes nothing onto an archived one until its bookmark is out of To Reader', async () => {
+    // Filled with the bookmark still in the folder, it would read next tick as an article the
+    // owner had moved back there, and return to the list.
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        texts: { 11: ARTICLE_HTML },
+        fail: { 'bookmarks/archive': { status: 503, body: 'down' } },
+      },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({
+      taken: 0,
+      archived: 0,
+      restored: 0,
+      failures: ['bookmark 11: bookmarks/archive: unavailable (HTTP 503)'],
+    });
+  });
+
   it('files it failed when Instapaper has no text for the page', async () => {
     const calls = harness({
       bookmarked: [WAITING],
