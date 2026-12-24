@@ -1272,6 +1272,31 @@ describe('CommsProvider — shelf paging', () => {
     ]);
   });
 
+  it('asks past what it already holds when whole conversations overshot the page', async () => {
+    // Completing conversations handed the tab 120 rows of a 500-row shelf on its first page.
+    const held = Array.from({ length: 120 }, () =>
+      makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
+    );
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(held) });
+    mockApi.fetchCommsSnapshot.mockResolvedValue({
+      ...makeCommsSeed({ messages: held, shelfLimit: held.length }),
+      shelfCount: 500,
+    });
+    await fireOnline();
+    await waitFor(() => {
+      expect(result.current.counts.shelfCount).toBe(500);
+    });
+
+    act(() => {
+      result.current.actions.showMoreShelf();
+    });
+
+    // One page more than it holds: a limit of two pages would bring nothing new back.
+    await waitFor(() => {
+      expect(mockApi.fetchCommsSnapshot).toHaveBeenLastCalledWith(120 + SHELF_PAGE_SIZE, []);
+    });
+  });
+
   it('never asks for more of the shelf than the snapshot route serves', async () => {
     const vast = { ...makeCommsSeed({ messages: LONG_SHELF }), shelfCount: SHELF_LIMIT_MAX * 2 };
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(LONG_SHELF) });

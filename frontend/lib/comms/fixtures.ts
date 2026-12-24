@@ -10,6 +10,7 @@ import type {
   CommsSeed,
 } from '@/lib/types';
 
+import { completingRows } from './conversations';
 import { SHELF_PAGE_SIZE, readerClaimedCount, shelved } from './queue';
 
 /**
@@ -211,7 +212,8 @@ export function makeCommHealth(
 /**
  * A queue seed built the way the server builds one, from a plain list of rows: everything above
  * FYI (uncleared, and not on the shelf — unjudged included), then the newest `shelfLimit` shelf
- * rows (one page unless asked for more), with the shelf and the Reader counted from the whole list.
+ * rows (one page unless asked for more) and whatever finishes their conversations, with the shelf
+ * and the Reader counted from the whole list.
  */
 export function makeCommsSeed(
   input: {
@@ -227,6 +229,10 @@ export function makeCommsSeed(
   const all = (input.messages ?? []).filter((message) => message.direction === 'inbound');
   const active = all.filter((message) => message.cleared_at === null && message.tier !== 'fyi');
   const shelf = shelved(all);
+  const limit = input.shelfLimit ?? SHELF_PAGE_SIZE;
+  const page = shelf.slice(0, limit);
+  const rest =
+    page.length === limit ? completingRows(page, shelf.slice(limit), input.accounts ?? []) : [];
   let lastClassifiedAt: string | null = null;
   for (const message of all) {
     if (message.classified_at !== null && (lastClassifiedAt ?? '') < message.classified_at)
@@ -234,7 +240,7 @@ export function makeCommsSeed(
   }
   return {
     accounts: input.accounts ?? [],
-    messages: [...active, ...shelf.slice(0, input.shelfLimit ?? SHELF_PAGE_SIZE)],
+    messages: [...active, ...page, ...rest],
     verdicts: input.verdicts ?? [],
     health: input.health,
     shelfCount: shelf.length,

@@ -18,6 +18,7 @@ import * as supabaseServer from '@/lib/supabase/server';
 import {
   COMMS_MAX_PAGES,
   COMMS_PAGE_SIZE,
+  COMMS_THREAD_CHUNK_SIZE,
   COMMS_VERDICT_CHUNK_SIZE,
   getCommsSeed,
   getCommsSettingsSeed,
@@ -43,6 +44,7 @@ interface Result {
 interface RecordedQuery {
   eq: [string, unknown][];
   gte?: [string, unknown];
+  lte?: [string, unknown];
   in?: [string, unknown];
   is: [string, unknown][];
   not: [string, string, unknown][];
@@ -72,6 +74,7 @@ type Builder = Promise<Result> & {
   select: (columns?: string, options?: unknown) => Builder;
   eq: (column: string, value: unknown) => Builder;
   gte: (column: string, value: unknown) => Builder;
+  lte: (column: string, value: unknown) => Builder;
   in: (column: string, values: unknown) => Builder;
   is: (column: string, value: unknown) => Builder;
   not: (column: string, op: string, value: unknown) => Builder;
@@ -138,6 +141,10 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
         recorded.gte = [column, value];
         return builder;
       }),
+      lte: jest.fn((column: string, value: unknown) => {
+        recorded.lte = [column, value];
+        return builder;
+      }),
       in: jest.fn((column: string, values: unknown) => {
         recorded.in = [column, values];
         return builder;
@@ -178,10 +185,13 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
   return { client: { from } as never, calls };
 }
 
-/** Which of the snapshot's five `comm_messages` reads a request is. */
-function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' {
-  // The only `comm_messages` read that names ids: the rows a tab is waiting on a re-run for.
-  if (query.in !== undefined) return 'watched';
+type MessageRead = 'active' | 'shelf' | 'completion' | 'claimed' | 'last' | 'watched';
+
+/** Which of the snapshot's six `comm_messages` reads a request is. */
+function messageRead(query: RecordedQuery): MessageRead {
+  // Two reads name what they want: threads cut by the shelf's page edge, and rows a tab is
+  // waiting on a re-run for.
+  if (query.in !== undefined) return query.in[0] === 'thread_key' ? 'completion' : 'watched';
   if (query.or === 'tier.is.null,tier.neq.fyi') return 'active';
   if (query.not.some(([column]) => column === 'reader_claimed_at')) return 'claimed';
   if (query.not.some(([column]) => column === 'classified_at')) return 'last';
@@ -190,9 +200,9 @@ function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'la
 
 /** Answer the message reads separately; any of them may be a queue of pages. */
 function messages(
-  answers: Partial<Record<ReturnType<typeof messageRead>, Result | Result[]>>,
+  answers: Partial<Record<MessageRead, Result | Result[]>>,
 ): (query: RecordedQuery) => Result {
-  const served: Partial<Record<ReturnType<typeof messageRead>, number>> = {};
+  const served: Partial<Record<MessageRead, number>> = {};
   return (query) => {
     const read = messageRead(query);
     const answer = answers[read];
@@ -575,6 +585,133 @@ describe('readCommsSnapshot', () => {
     expect(seed.health).toBeUndefined();
     expect(seed.accounts).toEqual([ACCOUNT]);
   });
+  describe('a conversation the shelf page would cut', () => {
+    const CHAT = makeCommAccount('iMessage', {
+      id: '00000000-0000-4000-8000-00000000000b',
+      kind: 'imessage',
+    });
+    const HOUR = 60 * 60 * 1000;
+
+    /** A shelf row `hours` before the pinned now. */
+    function ago(hours: number, threadKey: string, accountId = ACCOUNT.id) {
+      return makeCommMessage(accountId, {
+        tier: 'fyi',
+        judged_by: 'model',
+        thread_key: threadKey,
+        received_at: new Date(Date.UTC(2026, 2, 1, 12) - hours * HOUR).toISOString(),
+      });
+    }
+
+    /** A snapshot whose first shelf page is `page` (full at its own length), with `older` below. */
+    function cut(page: ReturnType<typeof ago>[], older: ReturnType<typeof ago>[]) {
+      return makeClient({
+        comm_accounts: { data: [ACCOUNT, CHAT], error: null },
+        comm_messages: messages({
+          shelf: { data: page, error: null, count: page.length + older.length },
+          completion: { data: older, error: null },
+        }),
+      });
+    }
+
+    it('reads the rest of every thread on the page, not only the oldest row’s', async () => {
+      const page = [ago(1, 'potluck'), ago(2, 'statement')];
+      const older = [ago(100, 'potluck')];
+      const { client, calls } = cut(page, older);
+
+      const { seed } = await readCommsSnapshot(client, page.length);
+
+      expect(seed.messages).toEqual([...page, ...older]);
+      const reads = calls.comm_messages.filter((query) => messageRead(query) === 'completion');
+      expect(reads).toHaveLength(1);
+      expect(reads[0]?.in).toEqual(['thread_key', ['potluck', 'statement']]);
+      // The same eligibility and window as the page itself, from the page's edge down.
+      expect(reads[0]?.eq).toContainEqual(['direction', 'inbound']);
+      expect(reads[0]?.gte).toEqual(['received_at', CUTOFF]);
+      expect(reads[0]?.lte).toEqual(['received_at', page[1]?.received_at]);
+      expect(reads[0]?.or).toBe('tier.eq.fyi,cleared_at.not.is.null');
+      expect(reads[0]?.is).toContainEqual(['reader_claimed_at', null]);
+      expect(reads[0]?.order).toEqual([
+        ['received_at', { ascending: false }],
+        ['id', { ascending: true }],
+      ]);
+    });
+
+    it('stops at the gap in an iMessage chat', async () => {
+      const page = [ago(1, 'chat', CHAT.id)];
+      const burst = ago(2, 'chat', CHAT.id);
+      const yesterday = ago(20, 'chat', CHAT.id);
+      const { client } = cut(page, [burst, yesterday]);
+
+      const { seed } = await readCommsSnapshot(client, page.length);
+
+      expect(seed.messages).toEqual([...page, burst]);
+    });
+
+    it('keeps a row tied with the page edge, once', async () => {
+      const edge = ago(1, 'potluck');
+      const tied = { ...ago(1, 'potluck'), received_at: edge.received_at };
+      const { client } = cut([edge], [edge, tied]);
+
+      const { seed } = await readCommsSnapshot(client, 1);
+
+      expect(seed.messages).toEqual([edge, tied]);
+    });
+
+    it('reads nothing more when the page came back short', async () => {
+      const { client, calls } = cut([ago(1, 'potluck')], []);
+
+      await readCommsSnapshot(client, SHELF_PAGE_SIZE);
+
+      expect(calls.comm_messages.some((query) => messageRead(query) === 'completion')).toBe(false);
+    });
+
+    it('asks for the threads a chunk at a time, so the request line stays bounded', async () => {
+      const page = Array.from({ length: COMMS_THREAD_CHUNK_SIZE + 1 }, (_, index) =>
+        ago(1, `thread-${String(index)}`),
+      );
+      const { client, calls } = cut(page, []);
+
+      await readCommsSnapshot(client, page.length);
+
+      const reads = calls.comm_messages.filter((query) => messageRead(query) === 'completion');
+      expect(reads.map((query) => (query.in?.[1] as string[]).length)).toEqual([
+        COMMS_THREAD_CHUNK_SIZE,
+        1,
+      ]);
+    });
+
+    it('pages a thread longer than the row cap', async () => {
+      const page = [ago(1, 'potluck')];
+      const full = Array.from({ length: COMMS_PAGE_SIZE }, () => ago(2, 'potluck'));
+      const { client } = makeClient({
+        comm_messages: messages({
+          shelf: { data: page, error: null, count: COMMS_PAGE_SIZE + 2 },
+          completion: [
+            { data: full, error: null },
+            { data: [ago(3, 'potluck')], error: null },
+          ],
+        }),
+      });
+
+      const { seed } = await readCommsSnapshot(client, 1);
+
+      expect(seed.messages).toHaveLength(COMMS_PAGE_SIZE + 2);
+    });
+
+    it('fails the whole read rather than shipping a conversation with rows missing', async () => {
+      const { client } = makeClient({
+        comm_messages: messages({
+          shelf: { data: [ago(1, 'potluck')], error: null, count: 2 },
+          completion: { data: null, error: { message: 'cut' } },
+        }),
+      });
+
+      const { error } = await readCommsSnapshot(client, 1);
+
+      expect(error?.message).toBe('cut');
+    });
+  });
+
   describe('watch', () => {
     const WATCHED = [
       makeCommMessage(ACCOUNT.id, { tier: 'fyi', judged_by: 'model' }),

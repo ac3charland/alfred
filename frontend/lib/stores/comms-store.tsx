@@ -46,7 +46,8 @@ export interface CommsState {
   accounts: CommAccount[];
   /**
    * Everything above FYI inside the retention window (the queue, and the rows not judged yet), in
-   * full, plus the shelf pages loaded so far. The queue and the shelf derive from it.
+   * full, plus the shelf pages loaded so far — whole conversations, so a page can overshoot. The
+   * queue and the shelf derive from it.
    */
   messages: CommMessage[];
   /** The current verdict behind each judged message, keyed by verdict id. */
@@ -576,11 +577,14 @@ export function CommsProvider({
       },
       showMoreShelf() {
         const { messages, shelfCount } = stateRef.current;
-        if (shelved(messages).length >= shelfCount) return;
+        const held = shelved(messages).length;
+        if (held >= shelfCount) return;
         // Never past the shelf's own last page, nor past what the snapshot route will serve.
         const lastPage = Math.ceil(shelfCount / SHELF_PAGE_SIZE) * SHELF_PAGE_SIZE;
+        // Past what is already held, too: completing conversations can return more rows than
+        // were asked for, and a limit still short of them would bring back nothing new.
         shelfLimitRef.current = Math.min(
-          shelfLimitRef.current + SHELF_PAGE_SIZE,
+          Math.max(shelfLimitRef.current, held) + SHELF_PAGE_SIZE,
           lastPage,
           SHELF_LIMIT_MAX,
         );
