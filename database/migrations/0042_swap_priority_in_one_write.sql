@@ -16,7 +16,8 @@
 -- immediate mode is checked at the END of each statement, not per row, so a single UPDATE can
 -- exchange the two ranks directly: no sentinel, one write per story. Locking both rows first (in
 -- ref order, so two swaps can't deadlock) makes an overlapping swap wait, then read the ranks the
--- first one committed.
+-- first one committed. `respace_code_priorities` (0031) locks every row in scan order and can
+-- still deadlock with a swap; Postgres then aborts one, and the client rolls that swap back.
 
 create or replace function swap_code_priority(p_a text, p_b text)
 returns setof code_items language plpgsql security invoker as $$

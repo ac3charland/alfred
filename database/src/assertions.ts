@@ -385,9 +385,22 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         await first.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
 
         await second.query(`set role authenticated`);
+        const { rows: pidRows } = await second.query<{ pid: number }>(
+          `select pg_backend_pid() as pid`,
+        );
+        const secondPid = pidRows[0]?.pid;
         const secondPromise = second.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]);
-        // Hold `first` open long enough for `second` to have run as far as it can.
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        // Commit `first` only once `second` is genuinely waiting on its row lock, not merely slow.
+        let waiting = false;
+        for (let i = 0; i < 100 && !waiting; i += 1) {
+          const { rows: activity } = await client.query<{ waiting: boolean }>(
+            `select wait_event_type = 'Lock' as waiting from pg_stat_activity where pid = $1`,
+            [secondPid],
+          );
+          waiting = activity[0]?.waiting === true;
+          if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (!waiting) throw new Error('the second swap never blocked on the first');
         await first.query('commit');
         await secondPromise;
 
