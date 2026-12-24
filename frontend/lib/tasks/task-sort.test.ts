@@ -44,6 +44,14 @@ function node(id: string, overrides: Partial<Item> = {}, children: ItemNode[] = 
   return { ...task(id, overrides), children };
 }
 
+/** A Low parent whose most urgent subtask and most important subtask are different tasks. */
+function splitParent(): ItemNode {
+  return node('parent', { priority: 'low' }, [
+    node('overdue-low', { priority: 'low', due_date: '2026-01-01', parent_id: 'parent' }),
+    node('undated-high', { priority: 'high', parent_id: 'parent' }),
+  ]);
+}
+
 describe('the sort options', () => {
   it('offers Priority and Due date, in that order', () => {
     expect(TASK_SORT_OPTIONS.map((option) => option.value)).toStrictEqual(['priority', 'due']);
@@ -102,6 +110,12 @@ describe('sortNodesBy, in priority mode', () => {
     ];
 
     expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['low-parent', 'medium']);
+  });
+
+  it('rolls up the most important descendant, not the most urgent one', () => {
+    const tree = [node('medium', { priority: 'medium' }), splitParent()];
+
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['parent', 'medium']);
   });
 
   it('does not let a completed descendant lift its parent', () => {
@@ -175,6 +189,12 @@ describe('sortNodesBy, in due-date mode', () => {
     ];
 
     expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['parent', 'sooner']);
+  });
+
+  it('rolls up the most urgent descendant, not the most important one', () => {
+    const tree = [node('dated', { due_date: '2026-02-01' }), splitParent()];
+
+    expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['parent', 'dated']);
   });
 
   it('leaves every subtask group exactly as received', () => {
