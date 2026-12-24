@@ -9,6 +9,7 @@ use it to find where arms differ, and the ledger to decide.
 
 - [Set up the arms](#set-up-the-arms)
 - [Measure cost](#measure-cost)
+- [Which skills an arm read](#which-skills-an-arm-read)
 - [Judge the output](#judge-the-output)
 - [Replaying a review round](#replaying-a-review-round)
 
@@ -87,6 +88,21 @@ use it to find where arms differ, and the ledger to decide.
   Input, cache and request counts are reliable. Subagent output is a placeholder
   (`subagent_usage_partial`), so take subagent output as `get_session` output minus main-thread
   output.
+
+## Which skills an arm read
+
+To compare arms with and without a skill, first check the arm opened it: a skill reached only by a
+conditional pointer ("if reading the code doesn't explain it") can go unread in every arm.
+
+- Sessions read skills with Bash `cat`, `sed` and `grep`, rarely the Read or Skill tool, so a grep
+  of the transcript for `"file_path"` or `"skill"` entries misses them.
+- Have each arm report `grep -oE 'skills/[a-z-]+/[A-Za-z0-9_./-]+' <transcript> | sort | uniq -c`,
+  main and `subagents/*.jsonl`. It overcounts (CLAUDE.md, diffs and the arm's own edits mention
+  paths), but zero mentions means never opened.
+- Don't take the arm's own list of skills read: one named a skill it had only seen referenced.
+- Name the skill in no arm's prompt, and give the base branches neutral names (`-a`, `-b`).
+- A forced-read arm (one prompt rule: read the skill before reproducing, then report against its
+  steps) separates "it doesn't trigger" from "it doesn't help".
 
 ## Judge the output
 
