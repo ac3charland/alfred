@@ -5,7 +5,8 @@
  *
  * Ported from the knowledge repo's `scripts/lib/instapaper.ts` (the To Wiki command's client),
  * with `archive` added: To Reader takes a bookmark out of its folder by archiving it, To Inbox by
- * moving it to Reference. The workspaces share no package, so this is a copy on purpose; two deployables coupled through one file would have to change together.
+ * moving it to Reference. The workspaces share no package, so this is a copy on purpose; two
+ * deployables coupled through one file would have to change together.
  * Two things differ from the source: this package bans the `null` literal, so a bookmark with no
  * text reads `undefined`; and every call goes through the global `fetch`, which the tests stub,
  * as every other client in this Worker does.
@@ -42,7 +43,8 @@ export const NO_SUCH_BOOKMARK_CODE = 1241;
 
 /**
  * API 1.1 where the knowledge client has run it: `bookmarks/list` there answers with its
- * highlights as a separate array. `archive` and `move` are on API 1, as `bookmarks/add` is for the Send route.
+ * highlights as a separate array. `archive` and `move` are on API 1, as `bookmarks/add` is for the
+ * Send route.
  */
 const PATHS = {
   listFolders: '/api/1.1/folders/list',

@@ -17,9 +17,10 @@ import { ReaderHeader } from './reader-header';
 
 /**
  * One story per state the health block can be in — healthy, mailbox dead, summariser stalled,
- * daily ceiling spent, summariser never run — and the To Reader leg's third dot: live, refused
- * after a success, and refused before any — plus the To Inbox leg that shares it. Everything here is read against `now`, so the instant
- * is pinned: an unpinned header would bake the capture day into its own baseline.
+ * daily ceiling spent, summariser never run — and in the Instapaper dot: To Reader live, refused
+ * after a success, and refused before any; then To Inbox, which shares the dot. Everything here is
+ * read against `now`, so the instant is pinned: an unpinned header would bake the capture day into
+ * its own baseline.
  */
 
 const NOW = new Date(READER_HEALTH_FIXTURE_NOW);

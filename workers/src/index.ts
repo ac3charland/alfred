@@ -268,8 +268,8 @@ export default {
     // Naming them here makes that a one-curl check instead of a mystery. It deliberately says
     // nothing about the API key: a health check must not probe a billed endpoint. Instapaper gets
     // the comms ingest treatment — whether its secrets are set, never what they are — because the
-    // To Reader and To Inbox legs are otherwise silently off on a deployment never given them. Telegram
-    // gets the same: presence of both secrets and the app URL, and never a call to Telegram.
+    // To Reader and To Inbox legs are otherwise silently off on a deployment never given them.
+    // Telegram gets the same: presence of both secrets and the app URL, and never a call to it.
     if (request.method === 'GET' && url.pathname === '/') {
       return new Response(
         `alfred workers ok (build ${env.WORKER_VERSION ?? UNSTAMPED}; ` +
