@@ -264,9 +264,11 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   each of the two stories with the other's `priority` (capture the prior pair for rollback) →
   `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
   the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+  It's one `swap_code_priority` RPC (not two PATCHes) — see the supabase skill. Swaps are
+  **relative**, so `commitReorderBatch` chains each batch behind the one in flight (click order),
+  and while a story has a swap unanswered its `priority` comes from the optimistic state: an
+  earlier step's reply or realtime echo carries a rank the user already clicked past, and
+  applying it snaps the row back mid-burst (ALF-250).
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
