@@ -264,11 +264,13 @@ second ordering source — the board *reflects* priority, it doesn't set it:
 - **Re-ranks are apply/commit pairs** (`applyReorderOptimistic` → `commitReorderBatch`, and the two
   jump pairs): the click patches the store at once, the control debounces the commit. The **view**
   owns the filter/sort and picks the visible neighbour.
-- **Every commit sends through one queue, `lib/stores/rank-sync.ts`** — never call a rank endpoint
-  or dispatch a server `priority` around it (ALF-250). It sends in click order (per-control
-  debounces fire in any order, and swaps don't commute), holds server ranks while a write is
-  outstanding (they describe an older screen), and drops late realtime echoes of its own writes.
-  A debounce that carries a write the screen already shows needs `flushOnUnmount`.
+- **Every re-rank commits through one queue, `lib/stores/rank-sync.ts`** — never call a rank
+  endpoint or apply a re-ranked `priority` around it (ALF-250; a newly created story takes its rank
+  from its own reconcile). It sends in click order (per-control debounces fire in any order, and
+  swaps don't commute), holds server ranks while a write is outstanding (they describe an older
+  screen), drops late realtime echoes of its own writes, and refetches all ranks when a reply isn't
+  the predicted one. A debounce that carries a write the screen already shows needs
+  `flushOnUnmount`.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
