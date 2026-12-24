@@ -117,8 +117,9 @@ Realtime subscription exactly when that stops being true. Three do:
 unknown/removed row is ignored; and an echo of the user's own optimistic write re-applies
 identical values, so it's **idempotent** — no self-write filtering. The exception is a *sequence*
 of writes to one field (a chevron burst): echoes of the earlier ones are stale — see the Backlog
-reorder notes. Folders have a single browser
-writer and stay pure seed-once.
+reorder notes.
+
+Folders have a single browser writer and stay pure seed-once.
 
 The shape generalizes: put the "may this payload touch the store?" rule in a **pure function** the
 suite gates, not in branches inside the subscription callback.
@@ -282,7 +283,10 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   cross-device reorder into an open tab. A chevron **burst** commits one swap at a time, so an
   earlier step's echo (response or realtime) is OLDER than the screen: the store counts each
   story's pending swaps (`pendingSwapsRef`) and withholds echoed `priority` until the last one
-  settles (`withoutPendingPriority`) — otherwise the row snaps back mid-burst (ALF-250).
+  settles (`withoutPendingPriority`) — otherwise the row snaps back mid-burst (ALF-250). Bursts
+  commit through one promise queue (`reorderQueueRef`) and the RPC row-locks both stories, so an
+  overlapping second burst lands on top of the first; a row unmounting mid-debounce flushes its
+  queued swaps rather than dropping them (a dropped step would leave its hold stuck).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
