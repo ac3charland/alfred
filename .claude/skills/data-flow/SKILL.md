@@ -115,7 +115,8 @@ Realtime subscription exactly when that stops being true. Three do:
 
 `patchStory` / the `patch` reducer are keyed by id and a no-op when absent, so a change for an
 unknown/removed row is ignored; and an echo of the user's own optimistic write re-applies
-identical values, so it's **idempotent** — no self-write filtering. Folders have a single browser
+identical values, so it's **idempotent** — no self-write filtering (except a `priority`, which can
+trail a burst of clicks; see the Priority section). Folders have a single browser
 writer and stay pure seed-once.
 
 The shape generalizes: put the "may this payload touch the store?" rule in a **pure function** the
@@ -260,13 +261,14 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **`reorderStory(ref, neighbourRef)`** is the only writer: an optimistic **swap** — `patchStory`
-  each of the two stories with the other's `priority` (capture the prior pair for rollback) →
-  `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
-  the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+- **Re-ranks are apply/commit pairs** (`applyReorderOptimistic` → `commitReorderBatch`, and the two
+  jump pairs): the click patches the store at once, the control debounces the commit. The **view**
+  owns the filter/sort and picks the visible neighbour.
+- **Every commit sends through one queue, `lib/stores/rank-sync.ts`** — never call a rank endpoint
+  or dispatch a server `priority` around it (ALF-250). It sends in click order (per-control
+  debounces fire in any order, and swaps don't commute), holds server ranks while a write is
+  outstanding (they describe an older screen), and drops late realtime echoes of its own writes.
+  A debounce that carries a write the screen already shows needs `flushOnUnmount`.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -277,7 +279,7 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
 - `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+  cross-device reorder into an open tab for free (gated by `rankSync.admit`).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
@@ -427,8 +429,8 @@ action closures can fire it without it becoming a memo dep.
 - **A debounced write inside a closable surface must be flushed on unmount.**
   `useDebouncedCallback` cancels its pending timer when the component unmounts, so a change made
   in a popover or dialog and closed on top of (tap a checkbox, press Escape) is silently dropped.
-  Keep the owed value in a ref and fire it from a cleanup effect: closing the surface is not a
-  reason to lose what the owner just recorded.
+  Pass `{ flushOnUnmount: true }`: closing the surface is not a reason to lose what the owner just
+  recorded.
 - **Selector hooks memoize on the store + scope fields** (`useMemo([items, scopeType,
   folderId])`), and take a small, serializable scope (`TaskViews` builds it from the URL).
 
