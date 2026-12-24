@@ -78,7 +78,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
   const applyMove = makeApplyMoveStub(moveReturns);
   const commitMove = jest.fn().mockResolvedValue(undefined);
 
-  render(
+  const { unmount } = render(
     <ul>
       <BacklogRow
         story={makeStory()}
@@ -98,6 +98,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
     </ul>,
   );
   return {
+    unmount,
     applyReorder,
     commitReorder,
     reorderReturns,
@@ -327,6 +328,24 @@ describe('BacklogRow', () => {
       // Latest direction (bottom = false), but the burst's ORIGINAL prior priority, not the
       // second click's — a failed commit must roll back to before the whole burst.
       expect(commitMove).toHaveBeenCalledWith('ALF-1', false, firstApplied.priorityBefore);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('still syncs a burst the row unmounts inside the debounce window (ALF-250)', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const { unmount, commitReorder, reorderReturns, commitMove, moveReturns } = renderRow();
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
+      // The filter changes, or the user opens the story, before the clicks settle.
+      unmount();
+
+      expect(commitReorder).toHaveBeenCalledWith(reorderReturns);
+      expect(commitMove).toHaveBeenCalledWith('ALF-1', true, moveReturns[0]?.priorityBefore);
     } finally {
       jest.useRealTimers();
     }

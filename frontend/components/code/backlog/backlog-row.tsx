@@ -108,6 +108,22 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
     // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
   }, MOVE_SYNC_DEBOUNCE_MS);
 
+  // A row that unmounts inside the debounce window (the filter changes, the story opens) still
+  // syncs the swaps it already showed — cancelling them would leave the screen and the server
+  // disagreeing, and the store holding those stories' ranks local forever (ALF-250).
+  const commitReorderRef = React.useRef(commitReorder);
+  React.useEffect(() => {
+    commitReorderRef.current = commitReorder;
+  }, [commitReorder]);
+  React.useEffect(
+    () => () => {
+      const steps = reorderStepsRef.current;
+      reorderStepsRef.current = [];
+      if (steps.length > 0) void commitReorderRef.current(steps);
+    },
+    [],
+  );
+
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
     const step = applyReorder(storyRef, neighbourRef);

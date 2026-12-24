@@ -30,12 +30,25 @@ export function useMoveBurst(
 ): (toTop: boolean) => void {
   const burstRef = React.useRef<{ toTop: boolean; priorityBefore: number | null } | null>(null);
 
-  const flush = useDebouncedCallback(() => {
+  const send = () => {
     const burst = burstRef.current;
     burstRef.current = null;
     if (burst !== null && storyRef !== null)
       void commit(storyRef, burst.toTop, burst.priorityBefore);
-  }, MOVE_SYNC_DEBOUNCE_MS);
+  };
+  const flush = useDebouncedCallback(send, MOVE_SYNC_DEBOUNCE_MS);
+
+  // Unmounting inside the debounce window still syncs the jump already shown (ALF-250).
+  const sendRef = React.useRef(send);
+  React.useEffect(() => {
+    sendRef.current = send;
+  });
+  React.useEffect(
+    () => () => {
+      sendRef.current();
+    },
+    [],
+  );
 
   return (toTop: boolean) => {
     if (storyRef === null) return;

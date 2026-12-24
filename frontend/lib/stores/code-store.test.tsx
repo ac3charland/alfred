@@ -368,10 +368,14 @@ function makeSwapServer(stories: CodeStory[]) {
     /** Answer the oldest outstanding call (its transaction commits now). */
     async release() {
       await act(async () => {
+        // A queued burst sends its call a microtask after it is committed.
+        await Promise.resolve();
         pending.shift()?.();
         await Promise.resolve();
       });
     },
+    /** Hand over every realtime echo broadcast so far, in commit order. */
+    takeEchoes: () => echoes.splice(0),
     /** Deliver every realtime echo broadcast so far, in commit order. */
     deliverEchoes() {
       for (const echo of echoes.splice(0)) emitUpdate(echo);
@@ -2424,6 +2428,96 @@ describe('code-store', () => {
           'ALF-2',
           'ALF-3',
           'ALF-4',
+        ]);
+      });
+
+      it('ignores the echo that lands after every swap is answered, one UPDATE at a time', async () => {
+        const server = makeSwapServer(seed);
+        const { result } = renderBacklog();
+        const steps = clickDown(result, 3);
+        await act(async () => {
+          const committed = result.current.actions.commitReorderBatch(steps);
+          await server.release();
+          await server.release();
+          await server.release();
+          await committed;
+        });
+
+        for (const echo of server.takeEchoes()) {
+          emitUpdate(echo);
+          expect(result.current.backlog.map((s) => s.ref)).toEqual([
+            'ALF-2',
+            'ALF-3',
+            'ALF-4',
+            'ALF-1',
+          ]);
+        }
+      });
+
+      it('sends a second burst only once the first has landed, so the two never race', async () => {
+        const server = makeSwapServer(seed);
+        const { result } = renderBacklog();
+        let first!: Promise<void>;
+        let second!: Promise<void>;
+        const burstOne = clickDown(result, 1);
+        act(() => {
+          first = result.current.actions.commitReorderBatch(burstOne);
+        });
+        const burstTwo = clickDown(result, 1);
+        act(() => {
+          second = result.current.actions.commitReorderBatch(burstTwo);
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await server.release();
+        await act(async () => {
+          await first;
+        });
+        expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        await server.release();
+        await act(async () => {
+          await second;
+        });
+        expect(server.order()).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(server.order());
+      });
+
+      it('lets go of a story whose swap failed, so the next rank written for it applies', async () => {
+        mockReorderCode.mockRejectedValueOnce(new Error('swap failed'));
+        const { result } = renderBacklog();
+        const steps = clickDown(result, 1);
+        await act(async () => {
+          await result.current.actions.commitReorderBatch(steps);
+        });
+
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 9 }));
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
+        ]);
+      });
+
+      it('lets go of a story whose jump failed, so the next rank written for it applies', async () => {
+        mockMoveCode.mockRejectedValueOnce(new Error('move failed'));
+        const { result } = renderBacklog();
+        await act(async () => {
+          const applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-1', false));
+          await result.current.actions.commitMove('ALF-1', false, applied.priorityBefore);
+        });
+
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 9 }));
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual([
+          'ALF-2',
+          'ALF-3',
+          'ALF-4',
+          'ALF-1',
         ]);
       });
 
