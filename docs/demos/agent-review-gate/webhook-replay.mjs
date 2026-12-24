@@ -28,6 +28,7 @@ const env = {
 };
 
 const stories = new Map();
+let recorded; // the PR url column the latest PATCH wrote, if any
 globalThis.fetch = async (input, init) => {
   const query = new URL(String(input)).searchParams;
   const ref = query.get('ref').replace('eq.', '');
@@ -36,7 +37,9 @@ globalThis.fetch = async (input, init) => {
   if (story === undefined || (allowed && !allowed.includes(story.factory_state))) {
     return Response.json([]);
   }
-  Object.assign(story, JSON.parse(init.body));
+  const patch = JSON.parse(init.body);
+  recorded = Object.keys(patch).find((column) => column.endsWith('_pr_url'));
+  Object.assign(story, patch);
   return Response.json([story]);
 };
 
@@ -76,11 +79,12 @@ async function scenario(title, seed, phase, events) {
   const board = () => [...stories.values()].map((s) => `${s.ref} ${s.factory_state}`).join(', ');
   console.log(`\n${title}\n  ${'start'.padEnd(34)} ${board()}`);
   for (const [action, options] of events) {
+    recorded = undefined;
     const { status, answer } = await deliver(Object.keys(seed), phase, action, options);
     const flags = Object.entries(options ?? {}).map(([k, v]) => `${k}: ${v}`);
     const label = [action, ...flags].join(' · ');
     const matched = answer.tickets ? `matched [${answer.tickets.join(', ')}]` : answer.ignored;
-    console.log(`  ${label.padEnd(34)} ${board()}   (${status}, ${matched})`);
+    console.log(`  ${label.padEnd(34)} ${board()}   (${status}, ${matched}${recorded ? `, ${recorded} recorded` : ''})`);
   }
 }
 
@@ -113,8 +117,13 @@ await scenario(
   'implementation',
   [['ready_for_review', { draft: false }]],
 );
-await scenario('A spike PR ignores the draft flag', dev, 'spike', [
+const flips = [
   ['opened', { draft: true }],
   ['ready_for_review', { draft: false }],
   ['converted_to_draft', { draft: true }],
-]);
+];
+await scenario('A spike PR ignores the draft flag', dev, 'spike', flips);
+await scenario('So does a refinement PR', { 'ALF-301': 'in_refinement' }, 'refinement', flips);
+const epic = { 'ALF-12': '(an epic has no state)' };
+await scenario('And an epic-refinement PR', epic, 'epic-refinement', flips);
+await scenario('And an epic-implementation PR', epic, 'epic-implementation', flips);
