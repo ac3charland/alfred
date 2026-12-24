@@ -1,4 +1,5 @@
 import { accountHealth } from '@/lib/comms';
+import { isAwaitingArticle } from '@/lib/reader/article-arrival';
 import type {
   CommAccount,
   ReaderHealth,
@@ -104,7 +105,8 @@ export function ceilingReached(health: ReaderHealth | undefined, now: Date): boo
  * The claimed posts the tick will still try — and so the ones the ceiling banner counts as
  * "waiting for tomorrow". A post whose text was swept or that never had a body is excluded: the
  * tick files both as failed without a model call, so counting them would report a backlog that
- * nothing is ever going to work through.
+ * nothing is ever going to work through. An article still in To Reader is excluded too: it may
+ * have been moved out of there, so its wait is no sign of a stall. The ceiling banner adds it back.
  */
 export function waitingPosts(posts: ReaderPostListItem[]): ReaderPostListItem[] {
   return posts.filter(
@@ -291,7 +293,9 @@ export function readerBanner(
 
   const cap = health?.daily_cap ?? null;
   if (cap !== null && ceilingReached(health, now)) {
-    return { kind: 'ceiling', cap, waiting: waitingPosts(posts).length };
+    // A capped tick leaves To Reader alone, so an article still in it waits for tomorrow as well.
+    const waiting = waitingPosts(posts).length + posts.filter((p) => isAwaitingArticle(p)).length;
+    return { kind: 'ceiling', cap, waiting };
   }
 
   return null;
