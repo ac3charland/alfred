@@ -2,9 +2,11 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
 import { RETENTION_DAYS, SHELF_ELIGIBLE_FILTER, SHELF_PAGE_SIZE } from '@/lib/comms';
+import { groupConversations } from '@/lib/comms/conversations';
 import type { Database } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  CommAccount,
   CommCorrection,
   CommMessage,
   CommPersonWithHandles,
@@ -132,14 +134,22 @@ async function readActiveMessages(
  * request carries the count; the walk stops once it holds `limit` rows or a page comes up short.
  * A row arriving between two requests shifts the next page down by one, so a row that comes back
  * twice is held once.
+ *
+ * The shelf is DRAWN as conversations but paged by message, so a page edge can fall inside one.
+ * When the walk ends on a full page, the conversation its oldest row belongs to is completed (see
+ * {@link completeEdgeConversation}): every conversation the client holds is then whole, its count
+ * exact, and the next page only ever adds conversations below the last one. That can return a few
+ * more than `limit` rows; `count` stays the shelf's message count either way.
  */
 async function readShelfPage(
   supabase: SupabaseClient<Database>,
   since: string,
   limit: number,
+  accounts: Pick<CommAccount, 'id' | 'kind'>[],
 ): Promise<{ messages: CommMessage[]; count: number; error: PostgrestError | null }> {
   const messages: CommMessage[] = [];
   let count = 0;
+  let cut = false;
   for (let offset = 0; offset < limit; offset += COMMS_PAGE_SIZE) {
     const size = Math.min(COMMS_PAGE_SIZE, limit - offset);
     const {
@@ -161,9 +171,58 @@ async function readShelfPage(
     if (offset === 0) count = total ?? 0;
     const held = new Set(messages.map((message) => message.id));
     messages.push(...data.filter((message) => !held.has(message.id)));
-    if (data.length < size) break;
+    cut = data.length === size;
+    if (!cut) break;
   }
-  return { messages, count, error: null };
+
+  const edge = messages.at(-1);
+  if (!cut || edge === undefined) return { messages, count, error: null };
+  const rest = await completeEdgeConversation(supabase, since, messages, edge, accounts);
+  if (rest.error) return { messages: [], count: 0, error: rest.error };
+  return { messages: [...messages, ...rest.messages], count, error: null };
+}
+
+/**
+ * The rest of the conversation a full shelf page ended inside: the shelf rows of the edge row's
+ * thread at or before it, kept only where the conversation rule puts them with the edge row (an
+ * iMessage chat stops at its gap). Read with `<=` and an id dedupe rather than `<`, so a row that
+ * ties the edge row on time but sorted after it is neither lost nor held twice. Paged, so a vast
+ * group chat can't silently stop at the row cap.
+ */
+async function completeEdgeConversation(
+  supabase: SupabaseClient<Database>,
+  since: string,
+  held: CommMessage[],
+  edge: CommMessage,
+  accounts: Pick<CommAccount, 'id' | 'kind'>[],
+): Promise<{ messages: CommMessage[]; error: PostgrestError | null }> {
+  const { rows, error } = await readAllPages<CommMessage>((offset) =>
+    supabase
+      .from('comm_messages')
+      .select('*')
+      .eq('direction', 'inbound')
+      .gte('received_at', since)
+      .or(SHELF_ELIGIBLE_FILTER)
+      .is('reader_claimed_at', null)
+      .eq('account_id', edge.account_id)
+      .eq('thread_key', edge.thread_key)
+      .lte('received_at', edge.received_at)
+      .order('received_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(offset, offset + COMMS_PAGE_SIZE - 1),
+  );
+  if (error) return { messages: [], error };
+
+  const heldIds = new Set(held.map((message) => message.id));
+  const candidates = rows.filter((message) => !heldIds.has(message.id));
+  const thread = held.filter(
+    (message) => message.account_id === edge.account_id && message.thread_key === edge.thread_key,
+  );
+  const conversation = groupConversations([...thread, ...candidates], accounts).find((group) =>
+    group.messages.some((message) => message.id === edge.id),
+  );
+  const members = new Set(conversation?.messages.map((message) => message.id));
+  return { messages: candidates.filter((message) => members.has(message.id)), error: null };
 }
 
 /** How many shelf-eligible newsletters the Reader claimed — a count, never the rows. */
@@ -295,7 +354,7 @@ export async function readCommsSnapshot(
 
   const active = await readActiveMessages(supabase, since);
   if (active.error) return { seed, error: active.error };
-  const shelf = await readShelfPage(supabase, since, shelfLimit);
+  const shelf = await readShelfPage(supabase, since, shelfLimit, accounts);
   if (shelf.error) return { seed, error: shelf.error };
   // Two reads, so a row cleared between them comes back from both; the shelf's copy is the later.
   const shelfIds = new Set(shelf.messages.map((message) => message.id));

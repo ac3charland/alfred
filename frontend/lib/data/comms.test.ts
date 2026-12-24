@@ -43,6 +43,7 @@ interface Result {
 interface RecordedQuery {
   eq: [string, unknown][];
   gte?: [string, unknown];
+  lte?: [string, unknown];
   in?: [string, unknown];
   is: [string, unknown][];
   not: [string, string, unknown][];
@@ -72,6 +73,7 @@ type Builder = Promise<Result> & {
   select: (columns?: string, options?: unknown) => Builder;
   eq: (column: string, value: unknown) => Builder;
   gte: (column: string, value: unknown) => Builder;
+  lte: (column: string, value: unknown) => Builder;
   in: (column: string, values: unknown) => Builder;
   is: (column: string, value: unknown) => Builder;
   not: (column: string, op: string, value: unknown) => Builder;
@@ -138,6 +140,10 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
         recorded.gte = [column, value];
         return builder;
       }),
+      lte: jest.fn((column: string, value: unknown) => {
+        recorded.lte = [column, value];
+        return builder;
+      }),
       in: jest.fn((column: string, values: unknown) => {
         recorded.in = [column, values];
         return builder;
@@ -178,11 +184,15 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
   return { client: { from } as never, calls };
 }
 
-/** Which of the snapshot's five `comm_messages` reads a request is. */
-function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' {
+/** Which of the snapshot's six `comm_messages` reads a request is. */
+function messageRead(
+  query: RecordedQuery,
+): 'active' | 'shelf' | 'completion' | 'claimed' | 'last' | 'watched' {
   // The only `comm_messages` read that names ids: the rows a tab is waiting on a re-run for.
   if (query.in !== undefined) return 'watched';
   if (query.or === 'tier.is.null,tier.neq.fyi') return 'active';
+  // The only shelf read pinned to one thread: finishing the conversation the page edge cut.
+  if (query.eq.some(([column]) => column === 'thread_key')) return 'completion';
   if (query.not.some(([column]) => column === 'reader_claimed_at')) return 'claimed';
   if (query.not.some(([column]) => column === 'classified_at')) return 'last';
   return 'shelf';
@@ -575,6 +585,154 @@ describe('readCommsSnapshot', () => {
     expect(seed.health).toBeUndefined();
     expect(seed.accounts).toEqual([ACCOUNT]);
   });
+  describe('completing the conversation the page edge cut', () => {
+    const IMESSAGE = makeCommAccount('iMessage', {
+      id: '00000000-0000-4000-8000-00000000000b',
+      kind: 'imessage',
+    });
+    const EDGE = '2026-02-20T12:00:00.000Z';
+    const HOUR = 60 * 60 * 1000;
+
+    /** A full first page whose last, oldest row is on `thread` in `accountId`. */
+    function fullPageEndingIn(accountId: string, thread: string, id = 'edge') {
+      const edge = makeCommMessage(accountId, {
+        id,
+        thread_key: thread,
+        tier: 'fyi',
+        judged_by: 'model',
+        received_at: EDGE,
+      });
+      return { rows: [...shelvedRows(SHELF_PAGE_SIZE - 1), edge], edge };
+    }
+
+    /** A shelf row on `thread`, `hoursBefore` the edge row. */
+    function older(accountId: string, thread: string, hoursBefore: number, id: string) {
+      return makeCommMessage(accountId, {
+        id,
+        thread_key: thread,
+        tier: 'fyi',
+        judged_by: 'model',
+        received_at: new Date(Date.parse(EDGE) - hoursBefore * HOUR).toISOString(),
+      });
+    }
+
+    it('pulls in the rest of the oldest held thread, asking only for its shelf rows', async () => {
+      const { rows, edge } = fullPageEndingIn(ACCOUNT.id, 'thread-1');
+      const rest = [
+        older(ACCOUNT.id, 'thread-1', 24, 'r1'),
+        older(ACCOUNT.id, 'thread-1', 400, 'r2'),
+      ];
+      const { client, calls } = makeClient({
+        comm_accounts: { data: [ACCOUNT], error: null },
+        comm_messages: messages({
+          shelf: { data: rows, error: null, count: 500 },
+          completion: { data: [edge, ...rest], error: null },
+        }),
+      });
+
+      const { seed, error } = await readCommsSnapshot(client);
+
+      expect(error).toBeNull();
+      expect(seed.messages.map((message) => message.id)).toEqual([
+        ...rows.map((message) => message.id),
+        'r1',
+        'r2',
+      ]);
+      // The shelf's count is still the server's message count, untouched by completion.
+      expect(seed.shelfCount).toBe(500);
+      const completion = calls.comm_messages.find((query) => messageRead(query) === 'completion');
+      expect(completion?.eq).toEqual(
+        expect.arrayContaining([
+          ['direction', 'inbound'],
+          ['account_id', ACCOUNT.id],
+          ['thread_key', 'thread-1'],
+        ]),
+      );
+      expect(completion?.lte).toEqual(['received_at', EDGE]);
+      expect(completion?.gte).toEqual(['received_at', CUTOFF]);
+      expect(completion?.or).toBe('tier.eq.fyi,cleared_at.not.is.null');
+      expect(completion?.is).toContainEqual(['reader_claimed_at', null]);
+      expect(completion?.order).toEqual([
+        ['received_at', { ascending: false }],
+        ['id', { ascending: true }],
+      ]);
+      // Paged like every other unbounded read, so a huge thread can't hit the row cap.
+      expect(completion?.range).toEqual([0, COMMS_PAGE_SIZE - 1]);
+    });
+
+    it('stops an iMessage chat at the gap: an older burst is a different conversation', async () => {
+      const { rows, edge } = fullPageEndingIn(IMESSAGE.id, 'chat');
+      const { client } = makeClient({
+        comm_accounts: { data: [ACCOUNT, IMESSAGE], error: null },
+        comm_messages: messages({
+          shelf: { data: rows, error: null, count: 500 },
+          completion: {
+            data: [
+              edge,
+              older(IMESSAGE.id, 'chat', 5, 'same-burst'),
+              older(IMESSAGE.id, 'chat', 10, 'chained'),
+              older(IMESSAGE.id, 'chat', 17, 'next-burst'),
+            ],
+            error: null,
+          },
+        }),
+      });
+
+      const { seed } = await readCommsSnapshot(client);
+
+      const tail = seed.messages.slice(SHELF_PAGE_SIZE).map((message) => message.id);
+      expect(tail).toEqual(['same-burst', 'chained']);
+    });
+
+    it('keeps a row that ties the edge row on time and is not held, and never holds one twice', async () => {
+      const { rows, edge } = fullPageEndingIn(ACCOUNT.id, 'thread-1', 'm-edge');
+      const tie = makeCommMessage(ACCOUNT.id, {
+        id: 'z-tie',
+        thread_key: 'thread-1',
+        tier: 'fyi',
+        judged_by: 'model',
+        received_at: EDGE,
+      });
+      const { client } = makeClient({
+        comm_accounts: { data: [ACCOUNT], error: null },
+        comm_messages: messages({
+          shelf: { data: rows, error: null, count: 500 },
+          completion: { data: [edge, tie], error: null },
+        }),
+      });
+
+      const { seed } = await readCommsSnapshot(client);
+
+      expect(seed.messages).toHaveLength(SHELF_PAGE_SIZE + 1);
+      expect(seed.messages.at(-1)?.id).toBe('z-tie');
+      expect(new Set(seed.messages.map((message) => message.id)).size).toBe(SHELF_PAGE_SIZE + 1);
+    });
+
+    it('makes no completion read when the shelf came back short: nothing was cut', async () => {
+      const { client, calls } = makeClient({
+        comm_messages: messages({ shelf: { data: shelvedRows(3), error: null, count: 3 } }),
+      });
+
+      await readCommsSnapshot(client);
+
+      expect(calls.comm_messages.some((query) => messageRead(query) === 'completion')).toBe(false);
+    });
+
+    it('reports a failed completion read rather than shipping a cut conversation', async () => {
+      const { rows } = fullPageEndingIn(ACCOUNT.id, 'thread-1');
+      const { client } = makeClient({
+        comm_messages: messages({
+          shelf: { data: rows, error: null, count: 500 },
+          completion: { data: null, error: { message: 'boom' } },
+        }),
+      });
+
+      const { error } = await readCommsSnapshot(client);
+
+      expect(error?.message).toBe('boom');
+    });
+  });
+
   describe('watch', () => {
     const WATCHED = [
       makeCommMessage(ACCOUNT.id, { tier: 'fyi', judged_by: 'model' }),
