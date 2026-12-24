@@ -73,8 +73,8 @@ sidebar folders — a row means "re-parent"/"file here", a boundary means "inser
   → NOT SortableContext. Keep the rows as plain droppables and add a thin GAP droppable at each
     boundary, its id encoding the slot; resolve the drop to a fractional rank (see below).
 
-Dropping an item ONTO a fixed target (a sidebar folder, Inbox)?
-  → useDroppable on each target + useDraggable on the row. On drop, call moveTask(id, folderId).
+Dropping an item ONTO a fixed target (a sidebar folder)?
+  → useDroppable on each target + useDraggable on the row. On drop, resolveFolderDrop → moveTask.
 
 Moving an item across containers AND reordering (Trello columns)?
   → Multiple SortableContexts inside ONE DndContext; reconcile in onDragOver/onDragEnd.
