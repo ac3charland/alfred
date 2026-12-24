@@ -2,8 +2,9 @@
 name: research
 description: >
   The alfred research Routine's procedure: research one question or product choice on the web,
-  write a cited markdown report (with order links for a product), and PUT it to alfred's Reader. Followed only by that Routine's session, which
-  its saved prompt (PROMPT.md, beside this file) points here — never by a development session.
+  write a cited markdown report (with order links for a product), and PUT it to alfred's Reader.
+  Followed only by that Routine's session, which its saved prompt (PROMPT.md, beside this file)
+  points here — never by a development session.
 ---
 
 # Research one request for alfred
@@ -166,8 +167,9 @@ One line each: the popular options you'd expect here, and why not.
 ```
 
 Keep the heading *Where to order* and its list exactly in this form, picks in the same order as the
-table and with no `[n]` citations: alfred's Reader takes the order links from it. Order pages
-aren't Sources unless you cite them for a finding.
+table and with no `[n]` citations: alfred's Reader takes the order links from it. Link a product's
+order page only there, never earlier in the report, or the Reader lists the picks out of order.
+Order pages aren't Sources unless you cite them for a finding.
 
 ### Both
 

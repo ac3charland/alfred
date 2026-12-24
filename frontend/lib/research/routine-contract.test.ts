@@ -98,6 +98,12 @@ describe('the research Routine contract', () => {
     expect(SKILL).toContain('\n## Where to order\n');
   });
 
+  // The summary's links are kept in the order the report first uses them, so a shop linked early
+  // would jump ahead of the first choice.
+  it('keeps shop links out of the report until the order section', () => {
+    expect(SKILL).toMatch(/Link a product's\s+order page only there/);
+  });
+
   it('never lets an order link be guessed, disguised, or acted on', () => {
     expect(SKILL).toMatch(/Never write an order URL\s+you haven't opened/);
     expect(SKILL).toContain('no affiliate, shortened or redirect links');
