@@ -118,6 +118,17 @@ describe('sortNodesBy, in priority mode', () => {
     ]);
   });
 
+  it('keeps a High parent High over a Low subtask that is due sooner', () => {
+    const tree = [
+      node('medium', { priority: 'medium' }),
+      node('high-parent', { priority: 'high' }, [
+        node('child', { priority: 'low', due_date: '2026-02-01', parent_id: 'high-parent' }),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['high-parent', 'medium']);
+  });
+
   it('does not let a completed subtask, or anything beneath it, lift its parent', () => {
     const tree = [
       node('low-parent', { priority: 'low' }, [
@@ -190,6 +201,17 @@ describe('sortNodesBy, in due-date mode', () => {
     ];
 
     expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['undated-parent', 'dated']);
+  });
+
+  it('takes a Low subtask date over a High undated parent', () => {
+    const tree = [
+      node('dated', { due_date: '2026-03-01' }),
+      node('high-parent', { priority: 'high' }, [
+        node('child', { priority: 'low', due_date: '2026-02-01', parent_id: 'high-parent' }),
+      ]),
+    ];
+
+    expect(sortNodesBy(tree, 'due').map((n) => n.id)).toStrictEqual(['high-parent', 'dated']);
   });
 
   it('leaves every subtask group exactly as received', () => {

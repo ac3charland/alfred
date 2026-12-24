@@ -2834,6 +2834,18 @@ describe('useScopedTasks', () => {
     expect(result.current.map((n) => n.id)).toStrictEqual(['f-high', 'f-med', 'f-low', 'f-none']);
   });
 
+  it('folder ranks a parent by its highest-priority open subtask (ALF-314)', () => {
+    const nested: Item[] = [
+      item({ id: 'medium', folder_id: 'work', priority: 'medium' }),
+      item({ id: 'low-parent', folder_id: 'work', priority: 'low' }),
+      item({ id: 'high-child', folder_id: 'work', parent_id: 'low-parent', priority: 'high' }),
+    ];
+    const { result } = renderHook(() => useScopedTasks({ type: 'folder', folderId: 'work' }), {
+      wrapper: makeWrapper(nested),
+    });
+    expect(result.current.map((n) => n.id)).toStrictEqual(['low-parent', 'medium']);
+  });
+
   it('folder ranks top-level tasks by due date, undated last, in the due sort mode', () => {
     const ranked: Item[] = [
       item({ id: 'f-undated', folder_id: 'work', priority: 'high' }),
