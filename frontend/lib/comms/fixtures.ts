@@ -72,7 +72,8 @@ export function makeCommAccount(label: string, overrides: Partial<CommAccount> =
 
 /**
  * A mirrored message. Defaults to an inbound row that has not been judged yet — every triage
- * state a test wants (a tier, a clearing exit, a marker) is stated explicitly.
+ * state a test wants (a tier, a clearing exit, a marker) is stated explicitly. The account is
+ * the first argument and nothing else: an `account_id` in `overrides` is ignored.
  */
 export function makeCommMessage(
   accountId: string,

@@ -31,6 +31,9 @@ export {
   isFiltered,
   isRefused,
   isUnjudged,
+  type RowMarkerKind,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
 
 export {
@@ -50,3 +53,10 @@ export { normalizeHandle, resolvePerson } from './people';
 export { type RerunBefore, isReclassifyPending, rerunOutcomeMessage } from './rerun';
 
 export { COMMS_LIVE_WINDOW_MS, COMMS_POLL_MS, isCommsLive } from './live';
+
+export {
+  CONVERSATION_GAP_MS,
+  CONVERSATION_ID_PREFIX,
+  type ShelfConversation,
+  groupConversations,
+} from './conversations';
