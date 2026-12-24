@@ -2231,6 +2231,132 @@ describe('code-store', () => {
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
       });
+
+      // ALF-250: a server snapshot older than the tab's own optimistic swaps must not land on a
+      // row a later swap has already moved — it snapped the row back up and left two stories on
+      // one rank, where the next Down click swapped equal values and did nothing on screen.
+      describe('a row with a swap still awaiting the server keeps its optimistic priority', () => {
+        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+        const fourth = makeStory('i4', 'e1', 'p1', { ref: 'ALF-4', priority: 4 });
+
+        function renderFour() {
+          return renderHook(
+            () => ({
+              actions: useCodeActions(),
+              backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+            }),
+            {
+              wrapper: makeWrapper({
+                projects: [PROJECT_A],
+                epics: [epic],
+                stories: [high, low, third, fourth],
+              }),
+            },
+          );
+        }
+
+        it("an earlier step's response doesn't snap the row back over a later queued swap", async () => {
+          let resolveFirst!: (rows: CodeItem[]) => void;
+          let resolveSecond!: (rows: CodeItem[]) => void;
+          mockReorderCode
+            .mockImplementationOnce(
+              () =>
+                new Promise<CodeItem[]>((resolve) => {
+                  resolveFirst = resolve;
+                }),
+            )
+            .mockImplementationOnce(
+              () =>
+                new Promise<CodeItem[]>((resolve) => {
+                  resolveSecond = resolve;
+                }),
+            );
+          const { result } = renderFour();
+
+          // Down twice: ALF-1 past ALF-2, then past ALF-3.
+          let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          });
+          act(() => {
+            stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+          });
+          expect(result.current.backlog.map((s) => s.ref)).toEqual([
+            'ALF-2',
+            'ALF-3',
+            'ALF-1',
+            'ALF-4',
+          ]);
+
+          let committed!: Promise<void>;
+          act(() => {
+            committed = result.current.actions.commitReorderBatch([stepOne, stepTwo]);
+          });
+          // The first swap's answer (ALF-1 at 2) is already stale: the second swap moved it on.
+          await act(async () => {
+            resolveFirst([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+              makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+            ]);
+            await Promise.resolve();
+          });
+          expect(mockReorderCode).toHaveBeenCalledTimes(2);
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
+
+          await act(async () => {
+            resolveSecond([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+              makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+            ]);
+            await committed;
+          });
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2, i4: 4 });
+        });
+
+        it('a realtime echo of an in-flight swap leaves both rows where the swap put them', async () => {
+          let resolveSwap!: (rows: CodeItem[]) => void;
+          mockReorderCode.mockImplementationOnce(
+            () =>
+              new Promise<CodeItem[]>((resolve) => {
+                resolveSwap = resolve;
+              }),
+          );
+          const { result } = renderFour();
+
+          let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          });
+          let committed!: Promise<void>;
+          act(() => {
+            committed = result.current.actions.commitReorderBatch([step]);
+          });
+
+          // The swap's row changes stream back before its response does — including a parked
+          // intermediate rank above every story.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0 }));
+          expect(result.current.backlog.map((s) => s.ref)).toEqual([
+            'ALF-2',
+            'ALF-1',
+            'ALF-3',
+            'ALF-4',
+          ]);
+
+          await act(async () => {
+            resolveSwap([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+              makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+            ]);
+            await committed;
+          });
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3, i4: 4 });
+
+          // Once nothing is in flight, a realtime priority change (another tab) applies again.
+          emitUpdate(makeSavedSidecar({ item_id: 'i4', ref: 'ALF-4', priority: -1 }));
+          expect(result.current.backlog[0]?.ref).toBe('ALF-4');
+        });
+      });
     });
 
     describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {

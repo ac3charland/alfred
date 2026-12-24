@@ -556,6 +556,11 @@ export function CodeProvider({
     stateRef.current = state;
   }, [state]);
 
+  // item_id → chevron swaps applied on screen but not yet answered by the server (ALF-250). While
+  // a row holds one, any server priority for it — a realtime echo, or an earlier step's response —
+  // is older than what the tab shows, so it is dropped rather than snapping the row back.
+  const heldPrioritiesRef = React.useRef(new Map<string, number>());
+
   const { showToast } = useToastActions();
   // The stable (`[]`) action closures surface a failed write as a toast (ALF-33). They can't
   // close over `showToast` directly (it would need to be a memo dep), so read it through a ref
@@ -603,7 +608,10 @@ export function CodeProvider({
       dispatch({
         type: 'patchStory',
         itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
+        patch: withoutHeldPriority(
+          deliveredColumns(codeItemToStoryPatch(row)),
+          heldPrioritiesRef.current.has(row.item_id),
+        ),
       });
       if (!changedState) return;
 
@@ -1252,18 +1260,26 @@ export function CodeProvider({
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
+        holdPriority(heldPrioritiesRef.current, aItemId);
+        holdPriority(heldPrioritiesRef.current, bItemId);
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
       async commitReorderBatch(steps) {
         for (const [index, step] of steps.entries()) {
           try {
             const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
+            releasePriority(heldPrioritiesRef.current, step.aItemId);
+            releasePriority(heldPrioritiesRef.current, step.bItemId);
+            // Apply each returned sidecar through the one projection. Its priority is the real
+            // one only once no later swap on that row is still pending.
             for (const row of rows) {
               dispatch({
                 type: 'patchStory',
                 itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
+                patch: withoutHeldPriority(
+                  codeItemToStoryPatch(row),
+                  heldPrioritiesRef.current.has(row.item_id),
+                ),
               });
             }
           } catch {
@@ -1273,6 +1289,8 @@ export function CodeProvider({
             for (let i = steps.length - 1; i >= index; i -= 1) {
               const failed = steps[i];
               if (failed === undefined) continue;
+              releasePriority(heldPrioritiesRef.current, failed.aItemId);
+              releasePriority(heldPrioritiesRef.current, failed.bItemId);
               dispatch({
                 type: 'patchStory',
                 itemId: failed.aItemId,
@@ -1550,6 +1568,30 @@ function projectMovePriority(
   const extreme = Math.max(...projectOthers);
   const below = allOthers.filter((p) => p > extreme);
   return below.length === 0 ? extreme + 1 : (Math.min(...below) + extreme) / 2;
+}
+
+/** Count one more unanswered swap on `itemId` (ALF-250). */
+function holdPriority(held: Map<string, number>, itemId: string): void {
+  held.set(itemId, (held.get(itemId) ?? 0) + 1);
+}
+
+/** The server answered (or failed) one swap on `itemId`; forget the row once none remain. */
+function releasePriority(held: Map<string, number>, itemId: string): void {
+  const remaining = (held.get(itemId) ?? 0) - 1;
+  if (remaining > 0) held.set(itemId, remaining);
+  else held.delete(itemId);
+}
+
+/**
+ * A server patch for a row with a swap still in flight, less its `priority` (ALF-250): that value
+ * predates the swap the tab already shows, and applying it re-ranks the row backwards — onto a
+ * rank another story now holds. Every other column still applies.
+ */
+function withoutHeldPriority(patch: Partial<CodeStory>, held: boolean): Partial<CodeStory> {
+  if (!held) return patch;
+  const rest = { ...patch };
+  delete rest.priority;
+  return rest;
 }
 
 /** The outstanding factory states the Backlog shows by default — everything but done/abandoned. */
