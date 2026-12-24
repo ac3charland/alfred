@@ -2262,6 +2262,77 @@ describe('code-store', () => {
           expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
         });
 
+        it('applies the settled rank once the last pending swap is acknowledged, and live ranks after', async () => {
+          // The server's answer can differ from the optimistic guess (another device reordered
+          // meanwhile); once nothing is pending it must win, and later realtime ranks apply again.
+          mockReorderCode
+            .mockResolvedValueOnce([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+              makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+            ])
+            .mockResolvedValueOnce([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 7 }),
+              makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+            ]);
+          const { result } = renderBurst();
+          const steps = clickDownTwice(result);
+          await act(async () => {
+            await result.current.actions.commitReorderBatch(steps);
+          });
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 7, i2: 1, i3: 2 });
+
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0 }));
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-1', 'ALF-2', 'ALF-3']);
+        });
+
+        it('applies live ranks again after a failed swap rolls back', async () => {
+          mockReorderCode.mockRejectedValueOnce(new Error('swap failed'));
+          const { result } = renderBurst();
+          const steps = clickDownTwice(result);
+          await act(async () => {
+            await result.current.actions.commitReorderBatch(steps);
+          });
+          emitUpdate(makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 0 }));
+          expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
+        });
+
+        it('a second burst waits for the first to finish committing, so swaps reach the server in click order', async () => {
+          let finishFirst!: (rows: CodeItem[]) => void;
+          mockReorderCode
+            .mockImplementationOnce(
+              () =>
+                new Promise<CodeItem[]>((resolve) => {
+                  finishFirst = resolve;
+                }),
+            )
+            .mockResolvedValueOnce([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+              makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+            ]);
+          const { result } = renderBurst();
+          const [stepOne, stepTwo] = clickDownTwice(result);
+
+          let firstCommit!: Promise<void>;
+          let secondCommit!: Promise<void>;
+          await act(async () => {
+            firstCommit = result.current.actions.commitReorderBatch([unwrap(stepOne ?? null)]);
+            secondCommit = result.current.actions.commitReorderBatch([unwrap(stepTwo ?? null)]);
+            await Promise.resolve();
+          });
+          expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+          await act(async () => {
+            finishFirst([
+              makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+              makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+            ]);
+            await firstCommit;
+            await secondCommit;
+          });
+          expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+        });
+
         it('a realtime echo of a pending swap does not move the rows it touches', async () => {
           let finish!: (rows: CodeItem[]) => void;
           mockReorderCode.mockImplementation(
@@ -2274,8 +2345,9 @@ describe('code-store', () => {
           const [stepOne] = clickDownTwice(result);
 
           let commit!: Promise<void>;
-          act(() => {
+          await act(async () => {
             commit = result.current.actions.commitReorderBatch([unwrap(stepOne ?? null)]);
+            await Promise.resolve();
           });
           // Echoes of step one land while it (and the second click) are still pending: an
           // intermediate rank, then the step's own final ranks — both older than the screen.

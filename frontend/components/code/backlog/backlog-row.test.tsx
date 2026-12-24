@@ -78,7 +78,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
   const applyMove = makeApplyMoveStub(moveReturns);
   const commitMove = jest.fn().mockResolvedValue(undefined);
 
-  render(
+  const view = render(
     <ul>
       <BacklogRow
         story={makeStory()}
@@ -98,6 +98,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
     </ul>,
   );
   return {
+    unmount: view.unmount,
     applyReorder,
     commitReorder,
     reorderReturns,
@@ -249,6 +250,29 @@ describe('BacklogRow', () => {
         jest.advanceTimersByTime(200);
       });
 
+      expect(commitReorder).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ALF-250: a swap the row already applied on screen must still reach the server when the row
+  // goes away inside the debounce window (a filter change, leaving the view) — dropping it leaves
+  // the store holding the pair's priorities against echoes forever, and the server unsynced.
+  it('flushes queued swaps to the server when the row unmounts before the debounce settles', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const { commitReorder, reorderReturns, unmount } = renderRow();
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+      unmount();
+
+      expect(commitReorder).toHaveBeenCalledTimes(1);
+      expect(commitReorder).toHaveBeenCalledWith(reorderReturns);
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
       expect(commitReorder).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
