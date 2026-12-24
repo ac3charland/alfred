@@ -134,7 +134,10 @@ test('a card dropped on Agent Review persists there, with no Review PR chip', as
   const readyForReview = page.getByRole('region', { name: 'Ready for Review' });
   await expect(readyForReview.getByRole('link', { name: /review pr/i })).toBeVisible();
 
-  await dragOnto(page, readyForReview.getByText('Snooze from the card menu'), agentReview);
+  // The lane sits past the right edge of the row, and the drag presses raw coordinates.
+  const card = readyForReview.getByText('Snooze from the card menu');
+  await card.scrollIntoViewIfNeeded();
+  await dragOnto(page, card, agentReview);
   await expect(agentReview.getByText('ALF-3')).toBeVisible();
 
   await page.reload();
