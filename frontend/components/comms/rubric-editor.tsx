@@ -86,6 +86,7 @@ export function RubricEditor({
         rows={12}
         isPending={isPending}
         canSave={isDirty}
+        unsaved={isDirty}
         saveLabel={isPending ? 'Saving…' : 'Save new version'}
         cancelLabel="Revert"
       />

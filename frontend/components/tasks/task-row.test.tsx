@@ -4228,12 +4228,15 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     expect(save).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Notes' }), '!');
     expect(save).toBeEnabled();
+    // What a reload for a new deployment waits on (ALF-297).
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'true');
 
     // Once the edit is committed the draft matches the stored notes again, so Save greys back out.
     await user.click(save);
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
   });
 
   it.each([

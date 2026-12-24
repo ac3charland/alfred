@@ -187,6 +187,8 @@ export function TaskDetailPanel({
           id={`notes-${node.id}`}
           aria-label="Notes"
           unstyled
+          // Stays open on its saved text, so it says itself when a reload would lose something.
+          data-unsaved={isNotesDirty}
           value={draftNotes}
           onChange={(event) => {
             setDraftNotes(event.target.value);
