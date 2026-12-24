@@ -363,13 +363,14 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <p>[…]</p>
 </section>
 
-<!-- guide: #ac (story), required. A checklist a reviewer and the implementing session can verify. Each
-     item traces up with data-trace: the D#/P# it realizes ("D2 P1"), or "impl". A visible behaviour that
-     traces to nothing above was never signed off: promote it to a row or plate, or cut it. -->
+<!-- guide: #ac (story), required. A checklist a reviewer and the implementing session can verify. Number
+     the items AC1, AC2, … in one series that runs on through Review focus: #tests and the demo cite them.
+     Each item traces up with data-trace: the D#/P# it realizes ("D2 P1"), or "impl". A visible behaviour
+     that traces to nothing above was never signed off: promote it to a row or plate, or cut it. -->
 <section id="ac" data-kind="story">
   <h2>Acceptance criteria</h2>
   <ul class="checks">
-    <li data-trace="[D1 P1|impl]">[…]</li>
+    <li data-trace="[D1 P1|impl]"><span class="tag">AC1</span>[…]</li>
   </ul>
   <!-- guide: Review focus, optional. Up to five inputs or failure modes the spec implies but no criterion
        above exercises, most likely to bite first: one line each, naming the input or condition and what a
@@ -378,18 +379,19 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
        when the expected outcome isn't visible. Delete the h3 and list when none survive. -->
   <h3>Review focus</h3>
   <ul class="checks">
-    <li data-trace="[D1 P1|impl]">[input or condition] → [expected behaviour]</li>
+    <li data-trace="[D1 P1|impl]"><span class="tag">AC[N]</span>[input or condition] → [expected behaviour]</li>
   </ul>
 </section>
 
-<!-- guide: #tests (story), required. Which test tier pins each criterion, red → green. -->
+<!-- guide: #tests (story), required. Which test tier pins each criterion, by AC#, red → green. -->
 <section id="tests" data-kind="story">
   <h2>Tests</h2>
   <p>[…]</p>
 </section>
 
-<!-- guide: #demo (story), required if anything visible changes. Point at the repo's demo-evidence rules;
-     don't restate them. -->
+<!-- guide: #demo (story), required if anything visible changes. The demo shows every AC#, so name only
+     what the implementer couldn't infer: a state to seed, a condition to shoot under. Point at the repo's
+     demo-evidence rules, don't restate them; test output is never demo evidence. -->
 <section id="demo" data-kind="story">
   <h2>Demo evidence</h2>
   <p>[…]</p>
