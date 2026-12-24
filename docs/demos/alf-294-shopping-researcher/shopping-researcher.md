@@ -12,7 +12,7 @@ A Research item that asks **which product to buy** now gets a shopping report: a
 
 ![](shopping-researcher-image-1.png)
 
-**2. A live run of the skill, and what it could not show.** A fresh agent was given the saved prompt and that dispatch's payload, and followed the skill through to a 200 from the delivery route. It recognised a shopping request and used the shopping shape. The container it ran in blocks review and shop sites, so it could open no product page. As the skill requires, it invented no URL; its report said:
+**2. A live run of the skill, and what it could not show.** A fresh agent was given the saved prompt and that dispatch's payload, and followed the skill through to a 200 from the delivery route. It recognised a shopping request and used the shopping shape. The container it ran in blocks review and shop sites, so it could open no product page. As the skill requires, it invented no URL; [its report](live-run-report.md), as delivered and unverified, said:
 
 > - **Roborock Q7 M5+** — no order link confirmed
 > - **eufy C10 (Auto-Empty)** — no order link confirmed
@@ -41,7 +41,7 @@ and what each number opens:
   [4] https://shop-a.example.com/p/lamp-mini
 ```
 
-**4. The order links in the Reader.** The gist leads with the pick and its price, and each pick with a confirmed page has its order link, under *Further reading*; the pick without one is skipped. A Sonnet agent answered the exact request from step 3, standing in for the Worker's API call, and the Worker's own code turned its link numbers into these URLs.
+**4. The order links in the Reader.** The gist leads with the pick and its price, and each pick with a confirmed page has its order link, under *Further reading*; the pick without one is skipped. A Sonnet agent answered the exact request from step 3, standing in for the Worker's API call, and the Worker's own code turned its link numbers into these URLs. This deployment has no Instapaper; with it configured, the same links are a tick list, each opened by its ↗.
 
 ![](shopping-researcher-image-2.png)
 
