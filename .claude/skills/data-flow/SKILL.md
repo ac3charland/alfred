@@ -114,9 +114,12 @@ Realtime subscription exactly when that stops being true. Three do:
   the tab that made it already applied it optimistically.
 
 `patchStory` / the `patch` reducer are keyed by id and a no-op when absent, so a change for an
-unknown/removed row is ignored; and an echo of the user's own optimistic write re-applies
-identical values, so it's **idempotent** — no self-write filtering. Folders have a single browser
-writer and stay pure seed-once.
+unknown/removed row is ignored. Folders have a single browser writer and stay pure seed-once.
+
+**An echo of the tab's own write is not automatically idempotent.** It arrives late and replays
+every row UPDATE, so a column the tab writes repeatedly (or an RPC passes through a temporary
+value on) comes back as *old or intermediate* values. `code_items.priority` is therefore never
+painted from a payload — see "Priority" below.
 
 The shape generalizes: put the "may this payload touch the store?" rule in a **pure function** the
 suite gates, not in branches inside the subscription callback.
@@ -260,13 +263,14 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **`reorderStory(ref, neighbourRef)`** is the only writer: an optimistic **swap** — `patchStory`
-  each of the two stories with the other's `priority` (capture the prior pair for rollback) →
-  `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
-  the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+- **`reorderStory` / `moveStory` / `moveStoryInProject`** are the writers: apply optimistically,
+  then queue on **`priority-sync.ts`** — never call the API or debounce per component. Re-ranks
+  are relative to what's on screen, so they're sent **one at a time, in click order**; a failure
+  undoes it and everything queued behind it. Server priority (write responses, realtime) is stale
+  while writes are queued, so ranks are re-read (`listCode`) only once the queue is idle — which
+  also picks up rows the RPCs rewrote but didn't return (a respace).
+- The **view** picks the visible neighbour for a swap. `swap_code_priority` parks one row on a
+  temporary rank to dodge `unique(priority)` — see the supabase skill.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -276,8 +280,8 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   (`topOfProjectPriority` / `projectMovePriority`) and SQL (`top_of_project_priority` /
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
-- `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+- A cross-device reorder reaches an open tab because a realtime payload whose `priority` differs
+  from the store's triggers that re-read.
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
