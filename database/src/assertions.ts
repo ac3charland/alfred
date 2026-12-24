@@ -247,6 +247,58 @@ async function seedSecondProject(client: Client): Promise<void> {
   );
 }
 
+/** The migration that made ranks survive the API's float rounding (ALF-250). */
+const RANK_GAP_MIGRATION = '0042_priority_min_gap.sql';
+
+/** `code_items` ranks as total, and as distinct values once rendered. Equal counts = no ties. */
+async function rankCounts(client: Client): Promise<{ total: string; distinct: string }> {
+  const { rows } = await client.query<{ total: string; distinct: string }>(
+    `select count(*) as total, count(distinct priority::text) as distinct from code_items`,
+  );
+  const counts = rows[0];
+  if (!counts) throw new Error('could not count the ranks');
+  return counts;
+}
+
+/**
+ * Run `fn` rendering floats the way hosted Supabase does: `extra_float_digits = 0`, i.e. 15
+ * significant digits. A stock cluster prints every double exactly, hiding ranks the app can't
+ * tell apart.
+ */
+async function asSupabaseRenders<T>(client: Client, fn: () => Promise<T>): Promise<T> {
+  await client.query('set extra_float_digits = 0');
+  try {
+    return await fn();
+  } finally {
+    await client.query('reset extra_float_digits');
+  }
+}
+
+/** Replay the history around the rank-gap migration, over ranks production had already crushed. */
+async function replayCrushedRanks(client: Client): Promise<{ total: string; distinct: string }> {
+  const probe = await throwawayDatabase(client, 'alfred_rank_gap');
+  try {
+    await applyMigrations(
+      probe,
+      MIGRATIONS_DIR,
+      (file) => path.basename(file) < RANK_GAP_MIGRATION,
+    );
+    await seed(probe);
+    const first = await createStory(probe, 'crushed rank');
+    const second = await createStory(probe, 'the rank it crushes against');
+    await probe.query(`update code_items set priority = 100 where ref = $1`, [first.ref]);
+    await probe.query(`update code_items set priority = 100 + 1e-13 where ref = $1`, [second.ref]);
+    await applyMigrations(
+      probe,
+      MIGRATIONS_DIR,
+      (file) => path.basename(file) >= RANK_GAP_MIGRATION,
+    );
+    return await asSupabaseRenders(probe, () => rankCounts(probe));
+  } finally {
+    await probe.end();
+  }
+}
+
 /**
  * The integration suite: a small, high-value set that exercises real-Postgres semantics the
  * JS mock can't — the two grant/constraint bugs (0008, 0007) plus RLS read/write enforcement.
@@ -753,6 +805,97 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         );
 
       return `bumped above ${top.ref} without crossing ${above.ref}, through a respace`;
+    },
+  );
+
+  const rankPrecisionResult = await attempt(
+    'repeated dispatches and project bumps never leave two ranks the API renders alike (ALF-250)',
+    async () => {
+      // Each midpoint halves a gap. Around the 45th the two bounds are still distinct doubles but
+      // identical at 15 digits: the browser sees a tie, and swapping the pair changes nothing.
+      const projectHi = 'a5555555-5555-4555-8555-555555555555';
+      const epicHi = 'a6666666-6666-4666-8666-666666666666';
+      const projectLo = 'a7777777-7777-4777-8777-777777777777';
+      const epicLo = 'a8888888-8888-4888-8888-888888888888';
+      await client.query(
+        `insert into projects (id, key, name, repo_owner, repo_name)
+           values ($1, 'APX', 'Apex', 'ac3charland', 'apex'),
+                  ($2, 'NDR', 'Nadir', 'ac3charland', 'nadir')`,
+        [projectHi, projectLo],
+      );
+      await client.query(
+        `insert into epics (id, project_id, name, ref_number, ref)
+           values ($1, $2, 'Apex Epic', 1, 'APX-1'), ($3, $4, 'Nadir Epic', 1, 'NDR-1')`,
+        [epicHi, projectHi, epicLo, projectLo],
+      );
+      const first = await createStory(client, 'sinks below the next one', projectLo, epicLo);
+      // Another project's story directly above: every NDR arrival now has to midpoint under it.
+      const above = await createStory(client, 'the rank above', projectHi, epicHi);
+      await client.query(`select move_code_priority($1, true)`, [above.ref]);
+      await client.query(`select respace_code_priorities()`);
+
+      return asSupabaseRenders(client, async () => {
+        const check = async (step: string) => {
+          const { total, distinct } = await rankCounts(client);
+          if (total !== distinct)
+            throw new Error(`${step}: ${total} stories but only ${distinct} rendered ranks`);
+        };
+        const second = await createStory(client, 'the second NDR story', projectLo, epicLo);
+        for (let n = 1; n <= 60; n += 1) {
+          await createStory(client, `dispatch ${String(n)}`, projectLo, epicLo);
+          await check(`dispatch ${String(n)}`);
+        }
+        for (let n = 1; n <= 60; n += 1) {
+          const ref = n % 2 === 0 ? first.ref : second.ref;
+          await asRole(client, 'authenticated', () =>
+            client.query(`select move_code_priority_in_project($1, true)`, [ref]),
+          );
+          await check(`bump ${String(n)}`);
+        }
+        return '60 dispatches and 60 project bumps, every rank still distinct';
+      });
+    },
+  );
+
+  const rankUnstickResult = await attempt(
+    'the rank-gap migration respaces ranks already too close to tell apart (ALF-250)',
+    async () => {
+      const { total, distinct } = await replayCrushedRanks(client);
+      if (total !== distinct)
+        throw new Error(`${total} stories but only ${distinct} rendered ranks after migrating`);
+      return `${total} crushed ranks render distinctly after the migration`;
+    },
+  );
+
+  const swapVersionsResult = await attempt(
+    'swap_code_priority writes one version of each row — realtime broadcasts every one (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'swap versions a');
+      const b = await createStory(client, 'swap versions b');
+      await client.query(`
+        create table swap_log (ref text);
+        create function log_swap() returns trigger language plpgsql as
+          $$ begin insert into swap_log values (new.ref); return new; end $$;
+        create trigger swap_log_updates after update on code_items
+          for each row execute function log_swap();
+        grant insert on swap_log to authenticated;`);
+      try {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+        const { rows } = await client.query<{ ref: string }>(`select ref from swap_log`);
+        const written = rows.map((row) => row.ref);
+        const eachOnce = written.includes(a.ref) && written.includes(b.ref) && written.length === 2;
+        if (!eachOnce)
+          throw new Error(
+            `one swap wrote ${String(written.length)} row versions: ${written.join(',')}`,
+          );
+        return `one version each of ${written.join(' and ')}`;
+      } finally {
+        await client.query(
+          `drop trigger swap_log_updates on code_items; drop function log_swap; drop table swap_log;`,
+        );
+      }
     },
   );
 
@@ -4828,6 +4971,9 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     outstandingProjectMoveResult,
     respaceOnCreateResult,
     respaceOnMoveResult,
+    rankPrecisionResult,
+    rankUnstickResult,
+    swapVersionsResult,
     taskItemsColumnsResult,
     intendedProjectResult,
     intendedEpicResult,
