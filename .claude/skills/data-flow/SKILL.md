@@ -281,6 +281,8 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   chevron swaps runs ahead of the server, so an echo or earlier step's response is older than the
   screen. Rows with a swap in flight (`heldPrioritiesRef`) drop incoming `priority` until their
   last swap answers — otherwise the row snaps back onto a rank another story holds (ALF-250).
+  Swaps don't commute, so `commitReorderBatch` queues batches (one in flight at a time), and a
+  row unmounting mid-debounce sends its queued swaps rather than dropping them (and their holds).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
