@@ -2362,6 +2362,43 @@ describe('code-store', () => {
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
       });
 
+      it('takes every rank from the server when a reply is not what the screen predicted', async () => {
+        // As after a server-side respace: only the moved row comes back, on a new scale.
+        mockMoveCodeInProject.mockResolvedValue([makeRankRow('i3', 'ALF-3', 10)]);
+        mockListCode.mockResolvedValueOnce([
+          makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 20 }),
+          makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 30 }),
+          makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 10 }),
+        ]);
+        const { result } = renderRanks();
+        act(() => {
+          result.current.actions.applyMoveInProjectOptimistic('ALF-3', true);
+        });
+
+        await act(async () => {
+          await result.current.actions.commitMoveInProject('ALF-3');
+        });
+
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 20, i2: 30, i3: 10 });
+      });
+
+      it('says so when a failed write also undid later moves', async () => {
+        mockMoveCode.mockRejectedValue(new Error('move failed'));
+        const { result } = renderRanks();
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
+        });
+        swap(result, 'ALF-1', 'ALF-2');
+
+        await act(async () => {
+          await result.current.actions.commitMove('ALF-3');
+        });
+
+        expect(mockShowToast).toHaveBeenCalledWith(
+          "Couldn't move story — your later moves were undone too",
+        );
+      });
+
       // Each Backlog row debounces on its own, so a later click's row can flush first.
       it('sends writes in the order they were clicked, whichever row’s debounce fires first', async () => {
         mockReorderCode.mockResolvedValue([]);

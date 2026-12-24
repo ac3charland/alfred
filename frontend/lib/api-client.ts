@@ -312,6 +312,9 @@ export function createEpic(projectId: string, name: string): Promise<Epic> {
   });
 }
 
+/** Rank calls go out one at a time (`rank-sync`), so a hung one must not hold the rest. */
+const RANK_TIMEOUT_MS = 15_000;
+
 /**
  * Patch an epic's header fields: `name`, `notes` and `archived_at`. Lives in `lib/`
  * (the null-aware layer) because clearing notes / un-archiving sends an explicit `null` —
@@ -326,7 +329,7 @@ export function updateEpic(id: string, input: UpdateEpicInput): Promise<Epic> {
 }
 
 export function listCode(): Promise<CodeStory[]> {
-  return apiRequest<CodeStory[]>('/api/code');
+  return apiRequest<CodeStory[]>('/api/code', { signal: AbortSignal.timeout(RANK_TIMEOUT_MS) });
 }
 
 /**
@@ -456,6 +459,7 @@ export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
  */
 export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
+    signal: AbortSignal.timeout(RANK_TIMEOUT_MS),
     method: 'POST',
     body: JSON.stringify({ a, b }),
   });
@@ -470,6 +474,7 @@ export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
  */
 export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move', {
+    signal: AbortSignal.timeout(RANK_TIMEOUT_MS),
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
   });
@@ -485,6 +490,7 @@ export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]>
  */
 export async function moveCodeInProject(ref: string, toTop: boolean): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move-project', {
+    signal: AbortSignal.timeout(RANK_TIMEOUT_MS),
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
   });

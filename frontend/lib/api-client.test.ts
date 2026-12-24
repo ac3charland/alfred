@@ -13,6 +13,10 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  listCode,
+  moveCode,
+  moveCodeInProject,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -255,6 +259,34 @@ describe('fetchCommsSnapshot', () => {
     timeout.abort();
 
     await expect(read).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(15_000);
+    timeoutSpy.mockRestore();
+  });
+});
+
+// Rank writes go out one at a time (ALF-250), so a hung one would freeze every later re-rank.
+describe('the Backlog rank calls', () => {
+  it.each([
+    ['reorderCode', () => reorderCode('ALF-1', 'ALF-2')],
+    ['moveCode', () => moveCode('ALF-1', true)],
+    ['moveCodeInProject', () => moveCodeInProject('ALF-1', true)],
+    ['listCode', () => listCode()],
+  ])('%s gives up after 15s', async (_name, call) => {
+    const timeout = new AbortController();
+    const timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    globalThis.fetch = jest.fn(
+      (_path: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation timed out.', 'TimeoutError'));
+          });
+        }),
+    ) as unknown as typeof fetch;
+
+    const request = call();
+    timeout.abort();
+
+    await expect(request).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
   });

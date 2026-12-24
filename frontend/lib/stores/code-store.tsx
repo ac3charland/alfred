@@ -557,6 +557,12 @@ export function CodeProvider({
         if (write.kind === 'backlog') return api.moveCode(write.ref, write.toTop);
         return api.moveCodeInProject(write.ref, write.toTop);
       },
+      async fetchRanks() {
+        const stories = await api.listCode();
+        return stories.flatMap(({ item_id, priority }) =>
+          item_id === null || priority === null ? [] : [{ item_id, priority }],
+        );
+      },
       onSaved(rows) {
         for (const row of rows) {
           const { priority: _held, ...patch } = codeItemToStoryPatch(row);
@@ -688,9 +694,8 @@ export function CodeProvider({
     async function syncRanks(matches: (write: RankWrite<ReorderStep>) => boolean): Promise<void> {
       const failed = await rankSync.release(matches);
       if (failed === null) return;
-      showToastRef.current(
-        failed.kind === 'swap' ? "Couldn't reorder story" : "Couldn't move story",
-      );
+      const what = failed.write.kind === 'swap' ? "Couldn't reorder story" : "Couldn't move story";
+      showToastRef.current(failed.undidLater ? `${what} — your later moves were undone too` : what);
     }
 
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
@@ -1265,8 +1270,8 @@ export function CodeProvider({
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
         const step = { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
         rankSync.queue({ kind: 'swap', step }, [
-          { itemId: aItemId, priority: aPriorityBefore },
-          { itemId: bItemId, priority: bPriorityBefore },
+          { itemId: aItemId, priority: aPriorityBefore, predicted: bPriorityBefore },
+          { itemId: bItemId, priority: bPriorityBefore, predicted: aPriorityBefore },
         ]);
         return step;
       },
@@ -1286,12 +1291,11 @@ export function CodeProvider({
         // Mirror the RPC's `coalesce(min/max(priority), 0) ± 1` (0 when this is the only story).
         const extreme =
           priorities.length === 0 ? 0 : toTop ? Math.min(...priorities) : Math.max(...priorities);
-        dispatch({
-          type: 'patchStory',
-          itemId,
-          patch: { priority: toTop ? extreme - 1 : extreme + 1 },
-        });
-        rankSync.queue({ kind: 'backlog', ref, toTop }, [{ itemId, priority: priorityBefore }]);
+        const nextPriority = toTop ? extreme - 1 : extreme + 1;
+        dispatch({ type: 'patchStory', itemId, patch: { priority: nextPriority } });
+        rankSync.queue({ kind: 'backlog', ref, toTop }, [
+          { itemId, priority: priorityBefore, predicted: nextPriority },
+        ]);
         return { priorityBefore };
       },
       commitMove(ref) {
@@ -1308,7 +1312,9 @@ export function CodeProvider({
         const priorityBefore = target.priority;
         const nextPriority = projectMovePriority(stories, itemId, projectId, toTop);
         dispatch({ type: 'patchStory', itemId, patch: { priority: nextPriority } });
-        rankSync.queue({ kind: 'project', ref, toTop }, [{ itemId, priority: priorityBefore }]);
+        rankSync.queue({ kind: 'project', ref, toTop }, [
+          { itemId, priority: priorityBefore, predicted: nextPriority },
+        ]);
         return { priorityBefore };
       },
       commitMoveInProject(ref) {
