@@ -13,6 +13,11 @@ create or replace function swap_code_priority(p_a text, p_b text)
 returns setof code_items language plpgsql security invoker as $$
 declare a_pri double precision; b_pri double precision;
 begin
+  -- Hold both rows before reading them: a rank read while another transaction is rewriting it (a
+  -- second device's swap, or a respace) would be written back stale. Locked in one fixed order so
+  -- two opposite swaps cannot deadlock. Each later statement then sees what that writer committed.
+  perform 1 from code_items where ref in (p_a, p_b) order by item_id for update;
+
   select priority into a_pri from code_items where ref = p_a;
   select priority into b_pri from code_items where ref = p_b;
   if a_pri is null or b_pri is null then

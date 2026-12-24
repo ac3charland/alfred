@@ -363,6 +363,60 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapLockResult = await attempt(
+    'swap_code_priority waits for a concurrent rank write instead of writing stale ranks (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'locked swap A');
+      const b = await createStory(client, 'locked swap B');
+      // At the bottom, so ranks read before the respace would visibly fling them elsewhere.
+      for (const ref of [a.ref, b.ref]) {
+        await client.query(`select move_code_priority($1, false)`, [ref]);
+      }
+      // Non-consecutive ranks, so the respace changes every one of them.
+      await client.query(`update code_items set priority = priority * 10 - 1000`);
+      const order = async () => {
+        const { rows } = await client.query<{ ref: string }>(
+          `select ref from code_items order by priority`,
+        );
+        return rows.map((row) => row.ref);
+      };
+      const before = await order();
+
+      const connectionConfig = {
+        host: client.host,
+        port: client.port,
+        user: client.user,
+        database: client.database,
+      };
+      const writer = new pg.Client(connectionConfig);
+      const swapper = new pg.Client(connectionConfig);
+      await writer.connect();
+      await swapper.connect();
+      try {
+        // A respace rewrites every rank; hold it open so the swap overlaps it.
+        await writer.query('begin');
+        await writer.query('select respace_code_priorities()');
+        const swapped = swapper.query('select swap_code_priority($1, $2)', [a.ref, b.ref]);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await writer.query('commit');
+        await swapped;
+      } finally {
+        await writer.end();
+        await swapper.end();
+      }
+
+      const swapOf = new Map([
+        [a.ref, b.ref],
+        [b.ref, a.ref],
+      ]);
+      const expected = before.map((ref) => swapOf.get(ref) ?? ref).join(',');
+      const after = await order();
+      const actual = after.join(',');
+      if (actual !== expected) throw new Error(`order is ${actual}, expected ${expected}`);
+      return `only ${a.ref} and ${b.ref} traded places`;
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4860,6 +4914,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     enterModuleResult,
     swapResult,
     swapWritesResult,
+    swapLockResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
