@@ -2,7 +2,7 @@
 
 **Rule(s):** `unicorn/no-array-sort` (autofixes to `Array#toSorted()`) + tsconfig
 `compilerOptions.lib` not including `es2023`
-**Package / scope:** frontend, workers
+**Package / scope:** frontend, workers, database (`database/tsconfig.json` is also `lib: ["ES2022"]`)
 **Date / branch:** 2026-07-01 · claude/refetch-ticket-statuses-31flil (hit again
 2026-09-09 · oneshot-comms-module, in `workers`, so the `lib` bump is wanted in both packages;
 and 2026-09-28 · claude/alf-268-pr-ratio-repos-ybl459 via the sibling `unicorn/no-array-reverse`,
