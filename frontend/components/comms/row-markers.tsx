@@ -3,16 +3,7 @@
 import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
-import {
-  attachmentNotRead,
-  decodeFailed,
-  expiresSoon,
-  isFiltered,
-  isReclassifyPending,
-  isRefused,
-  isUnjudged,
-} from '@/lib/comms';
-import { resolvePerson } from '@/lib/comms/people';
+import { type RowMarkerKind, expiresSoon, rollUpMarkers, rowMarkerKinds } from '@/lib/comms';
 import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
 
 /**
@@ -24,12 +15,56 @@ import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
  * message it judged confidently — otherwise the failure it represents is indistinguishable from
  * ordinary operation, which is the one failure mode this module cannot recover from.
  *
- * All of them are DERIVED. Nothing here is a stored flag, so nothing can go stale.
- *
- * One chip is about the verdict rather than a way it can be wrong: a re-run that is waiting on the
- * Worker. It leads, because it qualifies every other chip — they describe a verdict that is about
- * to be replaced — and it is on the collapsed row so the wait is visible without opening it.
+ * Which chips a row carries is `rowMarkerKinds`'s; this is how each one looks, on a message and
+ * on the collapsed conversation that rolls it up.
  */
+
+const CHIP_VARIANT: Record<RowMarkerKind, React.ComponentProps<typeof Badge>['variant']> = {
+  'rerun-pending': 'secondary',
+  priority: 'accent',
+  unjudged: 'alert',
+  attachment: 'alert',
+  // A skipped message is a false negative that leaves no trace, so the row that hid it from the
+  // classifier says so on its own face — same treatment as the attachment it couldn't read.
+  'decode-failed': 'alert',
+  expiry: 'overdue',
+  refused: 'destructiveOutline',
+  filtered: 'muted',
+};
+
+/** The expiry chip is absent: its words are a countdown read off the message. */
+const CHIP_LABEL: Record<Exclude<RowMarkerKind, 'expiry'>, string> = {
+  'rerun-pending': 'Re-run pending',
+  priority: 'Priority person',
+  // "Not judged" rather than "not classified": the row is in the queue because nothing decided
+  // it wasn't, and it is treated as owed until it can be read.
+  unjudged: 'Unjudged',
+  attachment: 'Attachment · not read',
+  'decode-failed': 'Body · not decoded',
+  refused: 'Refused',
+  // Filtered mail carries no verdict and no reason, so it has to stay distinguishable on the
+  // shelf from mail the model actually looked at.
+  filtered: 'Filtered',
+};
+
+function expiryLabel(message: CommMessage, now: Date): string {
+  const { daysUntilDeletion } = expiresSoon(message, now);
+  return daysUntilDeletion <= 0 ? 'Deleted today' : `Deleted in ${String(daysUntilDeletion)} days`;
+}
+
+function ChipRow({ chips }: { chips: { kind: RowMarkerKind; label: string }[] }) {
+  if (chips.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="row-markers">
+      {chips.map(({ kind, label }) => (
+        <Badge key={kind} variant={CHIP_VARIANT[kind]} className="font-medium">
+          {label}
+        </Badge>
+      ))}
+    </div>
+  );
+}
 
 interface RowMarkersProperties {
   message: CommMessage;
@@ -42,90 +77,28 @@ interface RowMarkersProperties {
 }
 
 export function RowMarkers({ message, people, now, shelved = false }: RowMarkersProperties) {
-  const person = resolvePerson(message.sender_handle, people);
-  const expiry = expiresSoon(message, now);
+  const chips = rowMarkerKinds(message, people, now, shelved).map((kind) => ({
+    kind,
+    label: kind === 'expiry' ? expiryLabel(message, now) : CHIP_LABEL[kind],
+  }));
+  return <ChipRow chips={chips} />;
+}
 
-  const chips: React.ReactNode[] = [];
-
-  if (isReclassifyPending(message)) {
-    chips.push(
-      <Badge key="rerun-pending" variant="secondary" className="font-medium">
-        Re-run pending
-      </Badge>,
-    );
-  }
-
-  if (person?.priority === 'high') {
-    chips.push(
-      <Badge key="priority" variant="accent" className="font-medium">
-        Priority person
-      </Badge>,
-    );
-  }
-
-  // "Not judged" rather than "not classified": the row is in the queue because nothing decided
-  // it wasn't, and it is treated as owed until it can be read.
-  if (isUnjudged(message)) {
-    chips.push(
-      <Badge key="unjudged" variant="alert" className="font-medium">
-        Unjudged
-      </Badge>,
-    );
-  }
-
-  if (attachmentNotRead(message)) {
-    chips.push(
-      <Badge key="attachment" variant="alert" className="font-medium">
-        Attachment · not read
-      </Badge>,
-    );
-  }
-
-  // A skipped message is a false negative that leaves no trace, so the row that hid it from the
-  // classifier says so on its own face — same treatment as the attachment it couldn't read.
-  if (decodeFailed(message)) {
-    chips.push(
-      <Badge key="decode-failed" variant="alert" className="font-medium">
-        Body · not decoded
-      </Badge>,
-    );
-  }
-
-  // The 60-day sweep is blanket, so a still-owed row can be deleted while still owed. The
-  // marker makes that take a week of not looking rather than happening silently.
-  if (expiry.soon && message.cleared_at === null) {
-    chips.push(
-      <Badge key="expiry" variant="overdue" className="font-medium">
-        {expiry.daysUntilDeletion <= 0
-          ? 'Deleted today'
-          : `Deleted in ${String(expiry.daysUntilDeletion)} days`}
-      </Badge>,
-    );
-  }
-
-  if (shelved && isRefused(message)) {
-    chips.push(
-      <Badge key="refused" variant="destructiveOutline" className="font-medium">
-        Refused
-      </Badge>,
-    );
-  }
-
-  // Filtered mail carries no verdict and no reason, so it has to stay distinguishable on the
-  // shelf from mail the model actually looked at.
-  if (shelved && isFiltered(message)) {
-    chips.push(
-      <Badge key="filtered" variant="muted" className="font-medium">
-        Filtered
-      </Badge>,
-    );
-  }
-
-  if (chips.length === 0) return null;
-
-  return (
-    <div className="flex flex-wrap items-center gap-1.5" data-testid="row-markers">
-      {chips}
-    </div>
-  );
+/** A collapsed conversation's chips: its messages' own, counted where more than one carries it. */
+export function RolledUpMarkers({
+  messages,
+  people,
+  now,
+}: {
+  messages: readonly CommMessage[];
+  people: CommPersonWithHandles[];
+  now: Date;
+}) {
+  const chips = rollUpMarkers(messages, people, now).flatMap(({ kind, count }) => {
+    // `rollUpMarkers` never returns it; this is what tells the type system so.
+    if (kind === 'expiry') return [];
+    const label = count > 1 ? `${CHIP_LABEL[kind]} · ${String(count)}` : CHIP_LABEL[kind];
+    return [{ kind, label }];
+  });
+  return <ChipRow chips={chips} />;
 }

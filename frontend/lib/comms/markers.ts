@@ -1,4 +1,7 @@
-import type { CommMessage } from '@/lib/types';
+import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
+
+import { resolvePerson } from './people';
+import { isReclassifyPending } from './rerun';
 
 /**
  * The per-row markers the queue draws beside a message — all DERIVED, none stored. Each one
@@ -74,4 +77,67 @@ export function attachmentNotRead(message: CommMessage): boolean {
  */
 export function decodeFailed(message: CommMessage): boolean {
   return !message.body_extracted;
+}
+
+/**
+ * Every chip a row can carry, in the order they are drawn. A pending re-run leads because it
+ * qualifies every other chip: they describe a verdict that is about to be replaced.
+ */
+const ROW_MARKER_KINDS = [
+  'rerun-pending',
+  'priority',
+  'unjudged',
+  'attachment',
+  'decode-failed',
+  'expiry',
+  'refused',
+  'filtered',
+] as const;
+
+export type RowMarkerKind = (typeof ROW_MARKER_KINDS)[number];
+
+/**
+ * The chips one message carries, in drawing order. All derived, so nothing can go stale.
+ * `shelved` rows carry two more: a queued row can never be refused or filtered.
+ */
+export function rowMarkerKinds(
+  message: CommMessage,
+  people: CommPersonWithHandles[],
+  now: Date,
+  shelved: boolean,
+): RowMarkerKind[] {
+  const carried: Record<RowMarkerKind, boolean> = {
+    'rerun-pending': isReclassifyPending(message),
+    priority: resolvePerson(message.sender_handle, people)?.priority === 'high',
+    unjudged: isUnjudged(message),
+    attachment: attachmentNotRead(message),
+    'decode-failed': decodeFailed(message),
+    // The 60-day sweep is blanket, so a still-owed row can be deleted while still owed. The
+    // marker makes that take a week of not looking rather than happening silently.
+    expiry: expiresSoon(message, now).soon && message.cleared_at === null,
+    refused: shelved && isRefused(message),
+    filtered: shelved && isFiltered(message),
+  };
+  return ROW_MARKER_KINDS.filter((kind) => carried[kind]);
+}
+
+/**
+ * The chips a collapsed shelf conversation shows for the messages inside it, so collapsing them
+ * can't hide a warning: the union of theirs, each with how many messages carry it.
+ *
+ * Expiry stays behind — any conversation reaching back far enough has an oldest message about to
+ * go, so it would sit on most old conversations and say nothing. Priority describes a sender
+ * rather than a message, so it is never counted past one.
+ */
+export function rollUpMarkers(
+  messages: readonly CommMessage[],
+  people: CommPersonWithHandles[],
+  now: Date,
+): { kind: RowMarkerKind; count: number }[] {
+  const carried = messages.flatMap((message) => rowMarkerKinds(message, people, now, true));
+  return ROW_MARKER_KINDS.flatMap((kind) => {
+    const count = carried.filter((candidate) => candidate === kind).length;
+    if (kind === 'expiry' || count === 0) return [];
+    return [{ kind, count: kind === 'priority' ? 1 : count }];
+  });
 }

@@ -1,4 +1,4 @@
-import { makeCommMessage, resetCommFixtureClock } from './fixtures';
+import { makeCommMessage, makeCommPerson, resetCommFixtureClock } from './fixtures';
 import {
   EXPIRY_WARNING_DAYS,
   RETENTION_DAYS,
@@ -8,6 +8,8 @@ import {
   isFiltered,
   isRefused,
   isUnjudged,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
 
 const ACCOUNT = '00000000-0000-4000-8000-00000000000a';
@@ -82,5 +84,102 @@ describe('the can-not-judge markers', () => {
   it('flags a body that never decoded', () => {
     expect(decodeFailed(makeCommMessage(ACCOUNT, { body_extracted: false }))).toBe(true);
     expect(decodeFailed(makeCommMessage(ACCOUNT))).toBe(false);
+  });
+});
+
+/** A roster naming the sender of {@link troubled} rows as someone who matters. */
+const ROSTER = [
+  {
+    ...makeCommPerson('Dana Whitfield', { id: 'p-dana' }),
+    comm_handles: [
+      {
+        id: 'p-dana-h',
+        person_id: 'p-dana',
+        handle: 'dana@example.com',
+        kind: 'email' as const,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+    ],
+  },
+];
+
+/** A row with everything wrong with it at once, to read the chip order off. */
+function troubled(): ReturnType<typeof makeCommMessage> {
+  return makeCommMessage(ACCOUNT, {
+    sender_handle: 'dana@example.com',
+    received_at: new Date(NOW.getTime() - 55 * MS_PER_DAY).toISOString(),
+    reclassify_requested_at: NOW.toISOString(),
+    judged_by: 'unjudged',
+    has_attachments: true,
+    body_extracted: false,
+    filtered_reason: 'newsletter',
+  });
+}
+
+describe('rowMarkerKinds', () => {
+  it('lists a row’s chips in the order they are drawn', () => {
+    expect(rowMarkerKinds(troubled(), ROSTER, NOW, true)).toEqual([
+      'rerun-pending',
+      'priority',
+      'unjudged',
+      'attachment',
+      'decode-failed',
+      'expiry',
+      'filtered',
+    ]);
+    const refused = makeCommMessage(ACCOUNT, {
+      judged_by: 'refusal',
+      received_at: NOW.toISOString(),
+    });
+    expect(rowMarkerKinds(refused, ROSTER, NOW, true)).toEqual(['refused']);
+  });
+
+  it('keeps the two shelf-only chips off a queued row', () => {
+    const refused = makeCommMessage(ACCOUNT, {
+      judged_by: 'refusal',
+      filtered_reason: 'newsletter',
+      received_at: NOW.toISOString(),
+    });
+
+    expect(rowMarkerKinds(refused, ROSTER, NOW, false)).toEqual([]);
+  });
+
+  it('drops the expiry chip once the row has been cleared', () => {
+    const cleared = { ...aged(55), cleared_at: NOW.toISOString() };
+
+    expect(rowMarkerKinds(cleared, ROSTER, NOW, true)).toEqual([]);
+  });
+});
+
+/** A message that just arrived, so no expiry chip muddies a rollup. */
+function recent(overrides: Parameters<typeof makeCommMessage>[1]) {
+  return makeCommMessage(ACCOUNT, { received_at: NOW.toISOString(), ...overrides });
+}
+
+describe('rollUpMarkers', () => {
+  it('counts the messages carrying each chip, in the row’s own order', () => {
+    const messages = [
+      recent({ judged_by: 'refusal' }),
+      recent({ has_attachments: true }),
+      recent({ has_attachments: true }),
+    ];
+
+    expect(rollUpMarkers(messages, ROSTER, NOW)).toEqual([
+      { kind: 'attachment', count: 2 },
+      { kind: 'refused', count: 1 },
+    ]);
+  });
+
+  it('leaves the expiry chip on the messages themselves', () => {
+    expect(rollUpMarkers([aged(55), aged(56)], ROSTER, NOW)).toEqual([]);
+  });
+
+  it('never counts the priority chip, which describes a sender', () => {
+    const messages = [
+      recent({ sender_handle: 'dana@example.com' }),
+      recent({ sender_handle: 'dana@example.com' }),
+    ];
+
+    expect(rollUpMarkers(messages, ROSTER, NOW)).toEqual([{ kind: 'priority', count: 1 }]);
   });
 });

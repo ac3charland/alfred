@@ -25,13 +25,24 @@ export {
   EXPIRY_WARNING_DAYS,
   type ExpiryMarker,
   RETENTION_DAYS,
+  type RowMarkerKind,
   attachmentNotRead,
   decodeFailed,
   expiresSoon,
   isFiltered,
   isRefused,
   isUnjudged,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
+
+export {
+  CONVERSATION_GAP_MS,
+  type ShelfConversation,
+  completingRows,
+  groupConversations,
+  threadsOpenAtEdge,
+} from './conversations';
 
 export {
   ACCOUNT_RECONNECT_GRACE_MS,
