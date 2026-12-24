@@ -286,7 +286,7 @@ describe('the deploy-fault carve-outs', () => {
       // CLI `--var` that shadows the file's `[vars]` leaves these undefined at runtime.
       const { [name]: _missing, ...withoutVar } = env;
 
-      const summary = await runSweep(withoutVar as SweepEnv, NOW);
+      const summary = await runSweep(withoutVar, NOW);
 
       expect(calls).toHaveLength(0);
       expect(classify).not.toHaveBeenCalled();

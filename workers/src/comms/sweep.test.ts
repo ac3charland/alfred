@@ -332,7 +332,7 @@ describe('the pre-flight checks', () => {
       const logged = captureErrors();
       const { [name]: _missing, ...withoutVar } = env;
 
-      const summary = await runCommsSweep(withoutVar as CommsSweepEnv, NOW);
+      const summary = await runCommsSweep(withoutVar, NOW);
 
       expect(classify).not.toHaveBeenCalled();
       expect(summary.aborted).toBe(true);

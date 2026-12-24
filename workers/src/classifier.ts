@@ -17,6 +17,7 @@ import { type ClassifyFailure, type ClassifyOutcome, parseVerdict } from './verd
 /** The bindings this module reads. The key is a Cloudflare SECRET and lives only here. */
 export interface ClassifierEnv {
   ANTHROPIC_API_KEY?: string;
+  /** Required here: a sweep validates the `[vars]` entry before it calls (`classifier-config`). */
   CLASSIFIER_MODEL: string;
 }
 
