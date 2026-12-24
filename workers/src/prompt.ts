@@ -24,7 +24,7 @@ import {
 
 /** The prompt version stamped onto every verdict. Bump BY HAND when the prompt text or the
  *  output schema changes meaningfully — it is what makes a prompt change safely replayable. */
-export const PROMPT_VERSION = 5;
+export const PROMPT_VERSION = 6;
 
 /** How many worked examples the few-shot block carries. */
 export const EXAMPLE_LIMIT = 12;
@@ -204,8 +204,11 @@ const ABSTENTION_RULES =
   'idea to keep with no action in it, or as a question to research. A capture that asks the owner ' +
   'to read, look up, try, or do something with an idea is a task, not knowledge. It may stay null. ' +
   'Research is an open question to be answered from outside sources and written up (“research…”, ' +
-  '“what’s the evidence on…”, “is X worth it for us”, “compare A vs B”). A quick lookup or errand ' +
-  '(“look up the dentist’s hours”) stays a task, and a thought to keep stays knowledge. When ' +
+  '“what’s the evidence on…”, “is X worth it for us”, “compare A vs B”). Asking which product to ' +
+  'buy is research too (“best robot vacuum under $400”, “find me a good desk lamp”): the choice ' +
+  'is the question. Buying something already settled (“buy milk”, “order more furnace filters”) ' +
+  'stays a task. A quick lookup or errand (“look up the dentist’s hours”) stays a task, and a ' +
+  'thought to keep stays knowledge. When ' +
   'unsure between task and research, answer null. A Research label that gets dispatched spends a ' +
   'research run, so abstain unless it is clearly research.\n' +
   '- due_date: answer only when the text actually states a date or a day. Never infer it from urgency.\n' +

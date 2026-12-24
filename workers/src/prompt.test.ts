@@ -69,7 +69,7 @@ function requestFor(overrides: {
 
 describe('constants', () => {
   it('pins the prompt version and the example limit', () => {
-    expect(PROMPT_VERSION).toBe(5);
+    expect(PROMPT_VERSION).toBe(6);
     expect(EXAMPLE_LIMIT).toBe(12);
   });
 });
@@ -323,6 +323,17 @@ describe('the task / research / knowledge boundary', () => {
     expect(system).toContain('“what’s the evidence on…”');
     expect(system).toContain('“is X worth it for us”');
     expect(system).toContain('“compare A vs B”');
+  });
+
+  it('counts asking which product to get as research, and buying a settled one as a task', () => {
+    const { system } = requestFor({});
+    expect(system).toContain(
+      'Asking which product to buy is research too (“best robot vacuum under $400”, “find me a ' +
+        'good desk lamp”): the choice is the question.',
+    );
+    expect(system).toContain(
+      'Buying something already settled (“buy milk”, “order more furnace filters”) stays a task.',
+    );
   });
 
   it('keeps a quick lookup or errand a task and a thought to keep knowledge', () => {
