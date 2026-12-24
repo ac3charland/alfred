@@ -413,25 +413,25 @@ SheetPicker({ trigger, title, children: (close) =&gt; ReactNode })
 <section id="ac" data-kind="story">
   <h2>Acceptance criteria</h2>
   <ul class="checks">
-    <li data-trace="D1 P1">At 390×844 with 20 epics, ⋯ → Epic… closes the menu and opens a sheet titled Epic that lies wholly inside the viewport.</li>
-    <li data-trace="D1 P1">The last epic can be scrolled to and tapped. The row then shows its ref and the sheet is gone.</li>
-    <li data-trace="D1 D5 P1">The Epic chip, on the row and in Open details, opens the same sheet with the same rows.</li>
-    <li data-trace="D5 P2 P3">Every list in the Behaviour table opens as a sheet on touch, with the listed title, tick, dividers and glyphs.</li>
-    <li data-trace="P1">Every option row is at least 44px tall, and × is at least 44×44px.</li>
-    <li data-trace="P1">×, the dimmed area and Escape each close the sheet and write nothing.</li>
-    <li data-trace="D3 P2">Due date → Custom… shows the calendar in the same sheet. Picking a day saves and closes. Saving a time leaves it open.</li>
-    <li data-trace="D2">A coarse pointer at tablet width gets the sheet. A fine pointer at 1280px gets today’s submenus and popovers, with no existing visual baseline changed.</li>
-    <li data-trace="D4 P4">On desktop in a window too short for the list, the Epic submenu stays inside the window and its last option can be reached by scrolling and by arrow keys.</li>
-    <li data-trace="D7">Comms and Reader pickers still open popovers on touch.</li>
-    <li data-trace="impl">Focus returns to the control that opened the sheet when it still exists.</li>
+    <li data-trace="D1 P1"><span class="tag">AC1</span>At 390×844 with 20 epics, ⋯ → Epic… closes the menu and opens a sheet titled Epic that lies wholly inside the viewport.</li>
+    <li data-trace="D1 P1"><span class="tag">AC2</span>The last epic can be scrolled to and tapped. The row then shows its ref and the sheet is gone.</li>
+    <li data-trace="D1 D5 P1"><span class="tag">AC3</span>The Epic chip, on the row and in Open details, opens the same sheet with the same rows.</li>
+    <li data-trace="D5 P2 P3"><span class="tag">AC4</span>Every list in the Behaviour table opens as a sheet on touch, with the listed title, tick, dividers and glyphs.</li>
+    <li data-trace="P1"><span class="tag">AC5</span>Every option row is at least 44px tall, and × is at least 44×44px.</li>
+    <li data-trace="P1"><span class="tag">AC6</span>×, the dimmed area and Escape each close the sheet and write nothing.</li>
+    <li data-trace="D3 P2"><span class="tag">AC7</span>Due date → Custom… shows the calendar in the same sheet. Picking a day saves and closes. Saving a time leaves it open.</li>
+    <li data-trace="D2"><span class="tag">AC8</span>A coarse pointer at tablet width gets the sheet. A fine pointer at 1280px gets today’s submenus and popovers, with no existing visual baseline changed.</li>
+    <li data-trace="D4 P4"><span class="tag">AC9</span>On desktop in a window too short for the list, the Epic submenu stays inside the window and its last option can be reached by scrolling and by arrow keys.</li>
+    <li data-trace="D7"><span class="tag">AC10</span>Comms and Reader pickers still open popovers on touch.</li>
+    <li data-trace="impl"><span class="tag">AC11</span>Focus returns to the control that opened the sheet when it still exists.</li>
   </ul>
   <h3>Review focus</h3>
   <ul class="checks">
-    <li data-trace="P1">Tapping the dimmed area with Open details showing and a notes draft typed → only the sheet closes; the panel and draft remain.</li>
-    <li data-trace="P3">Move to… or a pick that takes the row out of the current view → the sheet goes with it, and the page still scrolls and takes taps.</li>
-    <li data-trace="P1">Holding the sheet’s title or the dimmed area for half a second → no row drag starts.</li>
-    <li data-trace="P1">A very long epic name, with or without spaces → at most two lines, ref and tick still visible, no sideways scroll.</li>
-    <li data-trace="D1">The save fails → the chip returns to its old value with the usual error toast, and the sheet can be reopened.</li>
+    <li data-trace="P1"><span class="tag">AC12</span>Tapping the dimmed area with Open details showing and a notes draft typed → only the sheet closes; the panel and draft remain.</li>
+    <li data-trace="P3"><span class="tag">AC13</span>Move to… or a pick that takes the row out of the current view → the sheet goes with it, and the page still scrolls and takes taps.</li>
+    <li data-trace="P1"><span class="tag">AC14</span>Holding the sheet’s title or the dimmed area for half a second → no row drag starts.</li>
+    <li data-trace="P1"><span class="tag">AC15</span>A very long epic name, with or without spaces → at most two lines, ref and tick still visible, no sideways scroll.</li>
+    <li data-trace="D1"><span class="tag">AC16</span>The save fails → the chip returns to its old value with the usual error toast, and the sheet can be reopened.</li>
   </ul>
 </section>
 
@@ -439,16 +439,16 @@ SheetPicker({ trigger, title, children: (close) =&gt; ReactNode })
   <h2>Tests</h2>
   <p>Write each red first.</p>
   <ul>
-    <li><strong>Playwright</strong>, new <code>e2e/mobile-pickers.spec.ts</code> at 390×844 with <code>hasTouch</code> (follow <code>habits-mobile.spec.ts</code>), using real taps: sheet bounds, last-epic pick from ⋯ and from both chips, row and × sizes, each way of closing, Custom… and the calendar, focus return, a coarse pointer at tablet width, and all five review-focus items. Geometry, the menu hand-off and dragging can’t be proven in jsdom.</li>
-    <li><strong>Playwright, desktop:</strong> the Epic submenu in a 1280×500 window with 20 epics, last option reached by keyboard and by wheel. The existing <code>inbox-labels.spec.ts</code> and <code>classify.spec.ts</code> must pass unchanged.</li>
-    <li><strong>Jest + RTL</strong>, with <code>matchMedia</code> answering <code>TOUCH_QUERY</code> (as in <code>history-grid.test.tsx</code>): the title, tick and options for each field; <code>undefined</code> versus <code>null</code> ticks; <code>PickerChip</code> without <code>sheetTitle</code> stays a popover; the sheet closes when its field disappears; <code>useDismiss</code> ignores the overlay. Update <code>label-options.test.tsx</code> for <code>hint</code>.</li>
-    <li><strong>Storybook visual</strong> at 390×844, <code>visualTest.target: 'body'</code>: the Epic sheet with a long list and a two-line name, the Priority sheet, and the calendar sheet.</li>
+    <li><strong>Playwright, phone</strong> (AC1–AC7, AC11–AC16): new <code>e2e/mobile-pickers.spec.ts</code> at 390×844 with <code>hasTouch</code>, using real taps (follow <code>habits-mobile.spec.ts</code>). Geometry, the menu hand-off and dragging can’t be proven in jsdom. Add one case with a coarse pointer at tablet width (AC8).</li>
+    <li><strong>Playwright, desktop</strong> (AC8, AC9): the Epic submenu in a 1280×500 window with 20 epics, last option reached by keyboard and by wheel. The existing <code>inbox-labels.spec.ts</code> and <code>classify.spec.ts</code> must pass unchanged.</li>
+    <li><strong>Jest + RTL</strong> (AC4, AC6, AC10, AC12), with <code>matchMedia</code> answering <code>TOUCH_QUERY</code> as in <code>history-grid.test.tsx</code>: the title, tick and options for each field; <code>undefined</code> versus <code>null</code> ticks; <code>PickerChip</code> without <code>sheetTitle</code> stays a popover; the sheet closes when its field disappears; <code>useDismiss</code> ignores the overlay. Update <code>label-options.test.tsx</code> for <code>hint</code>.</li>
+    <li><strong>Storybook visual</strong> (AC4, AC15) at 390×844, <code>visualTest.target: 'body'</code>: the Epic sheet with a long list and a two-line name, the Priority sheet, and the calendar sheet. Existing desktop baselines stay unchanged (AC8).</li>
   </ul>
 </section>
 
 <section id="demo" data-kind="story">
   <h2>Demo evidence</h2>
-  <p>A demo doc under <code>docs/demos/</code>, following the <code>showboat</code> skill’s evidence-matching rules. It should cover the Epic sheet from ⋯ and from a chip, the calendar sheet, and the scrolling desktop submenu.</p>
+  <p>Follow the <code>create-demo</code> skill. Seed a project with at least 20 epics, one with a name that wraps, or the lists won’t scroll. Shoot AC9 in a window about 500px tall.</p>
 </section>
 
 <section id="out">
