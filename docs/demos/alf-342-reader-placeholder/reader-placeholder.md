@@ -4,11 +4,27 @@ branch: claude/jolly-hawking-o8z07v
 
 # ALF-342: a link sent to the Reader is on the list at once
 
-*2026-12-24T19:25:42.923Z*
+*2026-12-24T20:03:01.667Z*
 
-## Sending further reading
+Sending a further-reading link to the Reader puts its article on the list as soon as Instapaper confirms the save. Before this change the list stayed as it was until the Worker's next tick had fetched and filed each article.
 
-Two links ticked in a post's Further reading, on a list holding one post. Before this change, Send to Reader left the list as it was until the Worker's next tick had fetched and filed each article.
+The rows below come from the plan agreed with the owner; there is no spec.
+
+## Coverage
+
+| Criterion | Shown by |
+| --- | --- |
+| "Placeholder is a real database row" | [Reloading](#reloading) |
+| "The Worker fills that same row" | [The Worker's tick](#the-workers-tick) |
+| "It appears when the save confirms" | [Sending](#sending) |
+| "Archived before the Worker fetched it: summarise, keep archived" | [Archiving a waiting row](#archiving-a-waiting-row), [The Worker's tick](#the-workers-tick), [When Instapaper's archive fails](#when-instapapers-archive-fails) |
+| Added · a waiting row says it is being fetched, and holds Send to Instapaper | [Sending](#sending), [The new visual baseline](#the-new-visual-baseline) |
+| Added · an article that is over an hour late says what to do | [A late article](#a-late-article) |
+| Added · the daily-ceiling banner counts waiting articles | [On a capped day](#on-a-capped-day) |
+
+## Sending
+
+Two links ticked in a post's Further reading, on a list holding one post.
 
 ![](reader-placeholder-image-1.png)
 
@@ -16,19 +32,31 @@ Right after Send to Reader: Instapaper has confirmed both saves and each link ha
 
 ![](reader-placeholder-image-2.png)
 
+## Reloading
+
 The same list after a full page reload. The rows are in the database, not in the browser's memory.
 
 ![](reader-placeholder-image-3.png)
 
-An article that has not arrived after an hour says so and says what to do. The FoldBench row's received time was set back for this shot.
+## A late article
+
+An article that has not arrived after an hour says so and says what to do. The FoldBench row's created time was set back for this shot.
 
 ![](reader-placeholder-image-4.png)
 
-A waiting row can be archived, and it waits in the archive.
+## Archiving a waiting row
+
+It leaves the list and waits in the archive.
 
 ![](reader-placeholder-image-5.png)
 
-## The Worker fills the same row
+## On a capped day
+
+The Worker leaves To Reader alone once the day's summaries are spent, so the banner counts the waiting article among tomorrow's.
+
+![](reader-placeholder-image-6.png)
+
+## The Worker's tick
 
 `fill-harness.mjs` bundles the real `runReaderTick` and gives it an in-memory Instapaper, PostgREST and model, because a cloud session can't reach instapaper.com. It starts from two waiting posts, one of them archived. The retry read leaves them alone (0 rows), each is updated rather than inserted a second time, the archived one is summarised and stays archived, and the received times don't move.
 
@@ -40,7 +68,7 @@ node docs/demos/alf-342-reader-placeholder/fill-harness.mjs
 before the tick
   post-on-list: pending, 0 words, on the list, received 15:01
   post-archived: pending, 0 words, archived, received 15:01
-the tick (failures: 0)
+the tick
   retry read → 0 rows
   Instapaper bookmarks/get_text #11
   UPDATE post-on-list (the article)
@@ -48,11 +76,48 @@ the tick (failures: 0)
   model call
   UPDATE post-on-list (the summary)
   Instapaper bookmarks/get_text #12
-  UPDATE post-archived (the article)
   Instapaper bookmarks/archive #12
+  UPDATE post-archived (the article)
   model call
   UPDATE post-archived (the summary)
 after the tick
+  post-on-list: done, 5 words, on the list, received 15:01
+  post-archived: done, 5 words, archived, received 15:01
+```
+
+## When Instapaper's archive fails
+
+The same posts, with one 503 when the archived post's bookmark is taken out of To Reader. The first tick writes nothing onto that post, so the second still sees it waiting, fills it and leaves it archived.
+
+```bash
+node docs/demos/alf-342-reader-placeholder/fill-harness.mjs archive-fails
+```
+
+```output
+before the tick
+  post-on-list: pending, 0 words, on the list, received 15:01
+  post-archived: pending, 0 words, archived, received 15:01
+first tick
+  retry read → 0 rows
+  Instapaper bookmarks/get_text #11
+  UPDATE post-on-list (the article)
+  Instapaper bookmarks/archive #11
+  model call
+  UPDATE post-on-list (the summary)
+  Instapaper bookmarks/get_text #12
+  Instapaper bookmarks/archive #12
+    → 503
+after the first tick
+  post-on-list: done, 5 words, on the list, received 15:01
+  post-archived: pending, 0 words, archived, received 15:01
+second tick
+  retry read → 0 rows
+  Instapaper bookmarks/get_text #12
+  Instapaper bookmarks/archive #12
+  UPDATE post-archived (the article)
+  model call
+  UPDATE post-archived (the summary)
+after the second tick
   post-on-list: done, 5 words, on the list, received 15:01
   post-archived: done, 5 words, archived, received 15:01
 ```
@@ -61,4 +126,4 @@ after the tick
 
 One Storybook baseline is added, for the waiting row. No existing baseline moved.
 
-![](reader-placeholder-image-6.png)
+![](reader-placeholder-image-7.png)

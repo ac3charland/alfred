@@ -5,6 +5,10 @@
  * Instapaper, PostgREST, Google's token endpoint and the model in memory. `now` is pinned.
  *
  *   node docs/demos/alf-342-reader-placeholder/fill-harness.mjs
+ *   node docs/demos/alf-342-reader-placeholder/fill-harness.mjs archive-fails
+ *
+ * `archive-fails` answers the first `bookmarks/archive` of the archived post with a 503, then runs
+ * a second tick.
  *
  * The stand-in PostgREST applies the filters that matter here: the retry read's exclusion of a
  * post with no article yet, and the fill's "still waiting" claim.
@@ -75,6 +79,10 @@ const posts = [
   waiting('post-archived', 12, 'FoldBench v2 release notes', '2026-09-28T15:02:00.000Z'),
 ];
 const calls = [];
+const archiveFails = process.argv[2] === 'archive-fails';
+/** The bookmarks still in To Reader, and whether #12's one refusal is still to come. */
+const inFolder = new Set([11, 12]);
+let refusalOwed = archiveFails;
 const json = (value, status = 200) => Response.json(value, { status });
 
 globalThis.fetch = async (input, init = {}) => {
@@ -87,7 +95,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (call === 'bookmarks/list') {
       return json({
         highlights: [],
-        bookmarks: posts.map((post, index) => ({
+        bookmarks: posts.filter((post) => inFolder.has(post.instapaper_bookmark_id)).map((post, index) => ({
           type: 'bookmark',
           bookmark_id: post.instapaper_bookmark_id,
           url: `https://example.com/${String(index)}`,
@@ -97,6 +105,12 @@ globalThis.fetch = async (input, init = {}) => {
       });
     }
     if (call === 'bookmarks/get_text') return new Response('<p>Folding is hard on hardware.</p>');
+    if (id === '12' && refusalOwed) {
+      refusalOwed = false;
+      calls.push('  → 503');
+      return new Response('down', { status: 503 });
+    }
+    inFolder.delete(Number(id));
     return json([{ type: 'bookmark', bookmark_id: Number(id) }]);
   }
   if (url.hostname === 'oauth2.googleapis.com') return json({ access_token: 'x', expires_in: 3600 });
@@ -126,13 +140,15 @@ globalThis.fetch = async (input, init = {}) => {
     const row = posts.find((post) => `eq.${post.id}` === q.get('id'));
     if (q.get('word_count') === 'eq.0' && row.word_count !== 0) return json([]);
     Object.assign(row, body);
-    calls.push(`UPDATE ${row.id} (${'text' in body ? 'the article' : 'the summary'})`);
+    calls.push(`UPDATE ${row.id} (${'text' in body ? 'the article' : 'archived_at' in body ? 'RESTORED to the list' : 'the summary'})`);
     return json([{ id: row.id }]);
   }
   if (q.has('instapaper_bookmark_id')) return json(posts);
   if (q.get('summary_state') === 'eq.pending') {
     const excludes = q.get('and')?.includes('or(source.neq.instapaper,word_count.gt.0)') === true;
-    const rows = posts.filter((post) => !excludes || post.word_count > 0);
+    const rows = posts.filter(
+      (post) => post.summary_state === 'pending' && (!excludes || post.word_count > 0),
+    );
     calls.push(`retry read → ${String(rows.length)} rows`);
     return json(rows);
   }
@@ -149,7 +165,10 @@ const show = (when) => {
   }
 };
 show('before the tick');
-const summary = await runReaderTick(ENV, NOW, () => 0);
-console.log(`the tick (failures: ${String(summary.failures.length)})`);
-for (const call of calls) console.log(`  ${call}`);
-show('after the tick');
+for (const tick of archiveFails ? ['first tick', 'second tick'] : ['the tick']) {
+  calls.length = 0;
+  await runReaderTick(ENV, NOW, () => 0);
+  console.log(tick);
+  for (const call of calls) console.log(`  ${call}`);
+  show(`after ${tick === 'the tick' ? tick : `the ${tick}`}`);
+}
