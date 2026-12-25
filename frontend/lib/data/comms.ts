@@ -63,11 +63,11 @@ export const COMMS_MAX_PAGES = 50;
 export const COMMS_VERDICT_CHUNK_SIZE = 200;
 
 /**
- * How many thread keys one `in.()` request may carry. Fewer than the verdict ids above, since a
- * thread key can be a whole Message-ID rather than a 36-character UUID, and the same ~8KB
- * request line has to hold them.
+ * How many thread keys one `in.()` request may carry. Far fewer than the verdict ids above, since
+ * a thread key can be a whole Message-ID: URL-encoded, those run past 90 characters each, and the
+ * same ~8KB request line has to hold them.
  */
-export const COMMS_THREAD_CHUNK_SIZE = 100;
+export const COMMS_THREAD_CHUNK_SIZE = 50;
 
 function pagingError(): PostgrestError {
   const error = {
@@ -315,9 +315,10 @@ async function readWatched(
 
 /**
  * The Comms queue's snapshot: every account, everything above FYI, the newest `shelfLimit` shelf
- * rows (and whatever finishes their conversations), the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
- * classifier's own health. The shell seeds from it; `GET /api/comms/snapshot` re-reads it whenever
- * a tab may have missed something, and to load more of the shelf.
+ * rows (and whatever finishes their conversations), the shelf's and the Reader's counts, the
+ * verdicts behind the rows returned, and the classifier's own health. The shell seeds from it;
+ * `GET /api/comms/snapshot` re-reads it whenever a tab may have missed something, and to load more
+ * of the shelf.
  *
  * Verdicts are read by `id` from the messages' `verdict_id` — the CURRENT verdict for each
  * message, not the whole audit trail.
