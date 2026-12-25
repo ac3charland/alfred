@@ -14,7 +14,7 @@ The no-poll rule used to be written out in CLAUDE.md, six workflow skills and ev
 | --- | --- |
 | Every launch prompt points at the shepherd skill, with a short fallback that sets no timers | [All seven launch prompts](#all-seven-launch-prompts) |
 | The no-poll copies are gone from the instructions | [The old copies](#the-old-copies) |
-| The skill covers CI failures, comments and conflicts, and forbids timers | [The skill](#the-skill) |
+| The skill covers CI failures, comments and conflicts, checks for a conflict after each push, and forbids timers | [The skill](#the-skill) |
 
 ## All seven launch prompts
 
@@ -52,7 +52,7 @@ no copies left
 sed -n '/^## When the PR opens/,/^## Fixing/p' .claude/skills/shepherd/SKILL.md | sed '$d'
 ```
 
-```output
+````output
 ## When the PR opens
 
 **Subscribe** to its activity (`subscribe_pr_activity`), without asking first, then end your turn. No
@@ -79,7 +79,18 @@ isn't a check-in, and none of this limits it.
 
 After any wake that made you push, update the PR description.
 
-GitHub itself sends no event for a new conflict. The `merge-conflict` check comes from a workflow
-(`.github/workflows/merge-conflicts.yml`); in a repo without it, check that your branch still merges
-whenever something else wakes you, and leave it at that.
+## After every push
+
+Check that the branch still merges, because `main` may have moved while you worked and nothing will
+tell you:
+
+```bash
+git fetch origin main && git merge-tree --write-tree --name-only origin/main HEAD
 ```
+
+Exit 1 means a conflict, with the files listed after the tree id: [fix it](#fixing-a-conflict).
+
+The `merge-conflict` check only covers *later* merges to `main`. It comes from a workflow
+(`.github/workflows/merge-conflicts.yml`), since GitHub sends no event for a new conflict. In a repo
+without it, run the command above whenever something else wakes you, and leave it at that.
+````

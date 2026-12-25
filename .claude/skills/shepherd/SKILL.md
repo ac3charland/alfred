@@ -45,9 +45,20 @@ isn't a check-in, and none of this limits it.
 
 After any wake that made you push, update the PR description.
 
-GitHub itself sends no event for a new conflict. The `merge-conflict` check comes from a workflow
-(`.github/workflows/merge-conflicts.yml`); in a repo without it, check that your branch still merges
-whenever something else wakes you, and leave it at that.
+## After every push
+
+Check that the branch still merges, because `main` may have moved while you worked and nothing will
+tell you:
+
+```bash
+git fetch origin main && git merge-tree --write-tree --name-only origin/main HEAD
+```
+
+Exit 1 means a conflict, with the files listed after the tree id: [fix it](#fixing-a-conflict).
+
+The `merge-conflict` check only covers *later* merges to `main`. It comes from a workflow
+(`.github/workflows/merge-conflicts.yml`), since GitHub sends no event for a new conflict. In a repo
+without it, run the command above whenever something else wakes you, and leave it at that.
 
 ## Fixing a conflict
 
