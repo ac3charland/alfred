@@ -510,6 +510,51 @@ describe('CommsQueueView — the shelf by conversation', () => {
     expect(screen.queryByTestId('comms-conversation-header')).not.toBeInTheDocument();
     expectRows('Final headcount.', 'Re: potluck.');
   });
+
+  it('keeps the selection on a real row when a promotion splits the chat it came from', async () => {
+    const user = userEvent.setup();
+    const chat = makeCommAccount('iMessage', {
+      id: '00000000-0000-4000-8000-0000000000d1',
+      kind: 'imessage',
+    });
+    // Hours back from now: the 7 h message is all that holds the 12 h one to the other two.
+    const texts = [1, 2, 7, 12].map((hours) =>
+      row({
+        account_id: chat.id,
+        tier: 'fyi',
+        thread_key: 'mom',
+        ask: `Sent ${String(hours)} hours ago.`,
+        received_at: new Date(NOW.getTime() - hours * 60 * 60 * 1000).toISOString(),
+      }),
+    );
+    renderWithProviders(<CommsQueueView now={NOW} />, {
+      comms: {
+        accounts: [chat],
+        messages: texts.map((text) => ({ ...text, account_id: chat.id })),
+      },
+    });
+    await openShelf(user);
+    await user.click(header());
+
+    await promote(user, 'Sent 7 hours ago.');
+
+    // The conversation it was in is gone, so the selection stays with the message in the queue.
+    expect(selectedRow()).toHaveTextContent('Sent 7 hours ago.');
+  });
+
+  it('counts a chip that more than one of the messages carries', async () => {
+    const user = userEvent.setup();
+    const photo: Partial<CommMessage> = {
+      tier: 'fyi',
+      thread_key: 'photos',
+      has_attachments: true,
+      body: '',
+    };
+    renderView([row(photo), row(photo)]);
+    await openShelf(user);
+
+    expect(header()).toHaveTextContent('Attachment · not read · 2');
+  });
 });
 
 describe('CommsQueueView — adding the sender of a mistiered row', () => {

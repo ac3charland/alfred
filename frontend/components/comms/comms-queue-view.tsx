@@ -179,15 +179,16 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
   };
 
   // Promoting a message out of an open conversation takes the selection to the queue with it,
-  // which would shut the conversation under the owner — so the selection stays behind on the
-  // header. Not when the conversation goes too: down to one message it is a plain row, and losing
-  // its oldest renames it.
-  const holdOpen = (conversation: Conversation, messageId: string) => {
-    const { id, messages: held } = conversation;
-    if (held.length <= 2 || held.at(-1)?.id === messageId) return;
-    return () => {
-      setSelectedId((current) => (current === messageId ? id : current));
-    };
+  // which would shut the conversation under the owner — so the selection moves back to the header.
+  // Only when the rest is still a conversation of that name: it isn't once it is down to one
+  // message, has lost its oldest, or an iMessage chat has split where the promoted message was.
+  const holdOpen = (conversation: Conversation, messageId: string) => () => {
+    const rest = conversation.messages.filter((message) => message.id !== messageId);
+    const survives = groupConversations(rest, accounts).some(
+      ({ id, messages: kept }) => id === conversation.id && kept.length > 1,
+    );
+    if (!survives) return;
+    setSelectedId((current) => (current === messageId ? conversation.id : current));
   };
 
   const renderConversation = (conversation: Conversation) => {
