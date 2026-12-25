@@ -41,12 +41,12 @@ compatibility_flags = ["nodejs_compat"]
 #     which would kill both Gmail accounts a week after they start polling — and those are the two
 #     sources that do not depend on a Mac being awake.
 #   INSTAPAPER_CONSUMER_KEY, INSTAPAPER_CONSUMER_SECRET, INSTAPAPER_ACCESS_TOKEN,
-#   INSTAPAPER_ACCESS_TOKEN_SECRET — the OAuth 1.0a values the Reader's To Reader leg signs its
+#   INSTAPAPER_ACCESS_TOKEN_SECRET — the OAuth 1.0a values the To Reader and To Inbox legs sign their
 #     Instapaper calls with: the same names and values as the Vercel env vars the app's Send route
 #     uses. A re-minted token (`npm run instapaper:token -w frontend`) is updated in Vercel, here
-#     and in the knowledge repo's secrets together. All four, or the leg is off — `GET /` says
-#     "instapaper configured" or "unconfigured". The leg also needs an Instapaper folder named
-#     exactly "To Reader"; alfred never creates it.
+#     and in the knowledge repo's secrets together. All four, or both legs are off — `GET /`
+#     says "instapaper configured" or "unconfigured". The legs also need Instapaper folders named
+#     exactly "To Reader", "To Inbox" and "Reference"; alfred never creates them.
 #   TELEGRAM_BOT_TOKEN        — the BotFather token of the private bot the notify tick pings through.
 #   TELEGRAM_CHAT_ID          — the owner's chat with that bot (read once from getUpdates).
 #     Both, plus ALFRED_APP_URL below, or the tick claims nothing — `GET /` says "telegram
@@ -78,6 +78,10 @@ compatibility_flags = ["nodejs_compat"]
 #                and the summariser, up to six posts a tick. Its own trigger for the same budget
 #                reason (a full tick spends up to 48 of the 50 subrequests). The Free plan allows
 #                five cron triggers per account; this is the fourth.
+#   * * * * *    the notify tick: Telegram pings, the morning digest and the evening round-up. At
+#                minutes 2, 7, 12 … 57 the To Inbox leg runs after it (TODO highlights in Instapaper
+#                become Inbox items), when the tick left it at least 14 of the 50 subrequests. The
+#                fifth and last trigger.
 #   17 9 * * *   the daily Comms retention sweep, which deletes every mirrored message older than
 #                60 days. Cron triggers are UTC-only, so this lands at 03:17 in Chicago in winter
 #                and 04:17 in summer; it is housekeeping in the middle of the night either way and

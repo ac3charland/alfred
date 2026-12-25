@@ -1,8 +1,10 @@
 import { makeCommAccount } from '@/lib/comms/fixtures';
 import {
   READER_HEALTH_FIXTURE_NOW,
+  makeInstapaperHealth,
   makeReaderHealth,
   makeReaderPost,
+  makeToInboxHealth,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
 import type { ReaderHealthSnapshot, ReaderPostListItem } from '@/lib/types';
@@ -14,6 +16,7 @@ import {
   instapaperHealth,
   readerBanner,
   summariserStalled,
+  toInboxHealth,
   waitingPosts,
 } from './health';
 
@@ -728,5 +731,51 @@ describe('instapaperHealth', () => {
         }),
       ),
     ).toMatchObject({ state: 'erroring', error: "Instapaper didn't answer" });
+  });
+});
+
+describe('toInboxHealth', () => {
+  it('is hidden until its own columns are stamped, whatever To Reader’s say', () => {
+    expect(toInboxHealth()).toEqual({ state: 'hidden' });
+    expect(toInboxHealth(makeReaderHealth('live', makeInstapaperHealth('erroring')))).toEqual({
+      state: 'hidden',
+    });
+  });
+
+  it('is live after a clean pass', () => {
+    expect(toInboxHealth(makeReaderHealth('live', makeToInboxHealth('live')))).toEqual({
+      state: 'live',
+      checkedAt: ago(1),
+    });
+  });
+
+  it('keeps its error through To Reader’s next success, and leaves To Reader’s reading alone', () => {
+    const health = makeReaderHealth('live', {
+      ...makeToInboxHealth('erroring'),
+      ...makeInstapaperHealth('live'),
+      instapaper_last_success_at: ago(0),
+    });
+    expect(toInboxHealth(health)).toEqual({
+      state: 'erroring',
+      error: 'there is no “Reference” folder in Instapaper',
+      errorAt: ago(2),
+      since: ago(35),
+    });
+    expect(instapaperHealth(health)).toEqual({ state: 'live', checkedAt: ago(0) });
+  });
+
+  it('clears on its own next clean pass', () => {
+    const health = makeReaderHealth('live', {
+      ...makeToInboxHealth('erroring'),
+      to_inbox_last_success_at: ago(1),
+    });
+    expect(toInboxHealth(health)).toEqual({ state: 'live', checkedAt: ago(1) });
+  });
+
+  it('has no success to count from when it has never worked', () => {
+    expect(toInboxHealth(makeReaderHealth('live', makeToInboxHealth('refused')))).toMatchObject({
+      state: 'erroring',
+      since: null,
+    });
   });
 });

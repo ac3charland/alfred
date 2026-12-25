@@ -906,6 +906,10 @@ function newReaderHealth(input) {
     instapaper_last_success_at: input.instapaper_last_success_at ?? null,
     instapaper_last_error: input.instapaper_last_error ?? null,
     instapaper_last_error_at: input.instapaper_last_error_at ?? null,
+    // The To Inbox leg's (migration 0060).
+    to_inbox_last_success_at: input.to_inbox_last_success_at ?? null,
+    to_inbox_last_error: input.to_inbox_last_error ?? null,
+    to_inbox_last_error_at: input.to_inbox_last_error_at ?? null,
   };
 }
 

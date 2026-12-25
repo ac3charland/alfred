@@ -3,11 +3,13 @@ import * as React from 'react';
 
 import { makeCommAccount } from '@/lib/comms/fixtures';
 import {
+  INSTAPAPER_CREDENTIALS_ERROR,
   NO_READER_HEALTH,
   READER_HEALTH_FIXTURE_NOW,
   makeInstapaperHealth,
   makeReaderHealth,
   makeReaderPost,
+  makeToInboxHealth,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
 import type {
@@ -341,5 +343,94 @@ describe('ReaderHeader — the Instapaper dot', () => {
           "Instapaper. Articles wait there until it's fixed.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+/** The header over a healthy Reader whose Instapaper legs' columns read as given. */
+function renderLegs(overrides: Partial<ReaderHealth>) {
+  renderHeader({ health: liveHealth(overrides), account: LIVE_ACCOUNT });
+}
+
+describe('ReaderHeader — the Instapaper dot, shared with To Inbox', () => {
+  const TO_INBOX_STOPPED =
+    'To Inbox hit a problem 35m ago — there is no “Reference” folder in Instapaper. ' +
+    'Your highlights are safe in Instapaper meanwhile.';
+  const TO_READER_REFUSED =
+    "Instapaper stopped taking articles from To Reader 35m ago — Instapaper rejected alfred's " +
+    "credentials. Articles wait there until it's fixed.";
+
+  it('is one live dot naming when each leg last checked', () => {
+    renderLegs({ ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('live', NOW) });
+
+    expect(screen.getAllByRole('img', { name: /^Instapaper/ })).toHaveLength(1);
+    expect(screen.getByRole('img', { name: 'Instapaper · live' })).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Instapaper — To Reader last checked 3m ago, To Inbox 1m ago'),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('reader-health-notes')).not.toBeInTheDocument();
+  });
+
+  it('names To Inbox alone when it is the only leg that has run', () => {
+    renderLegs(makeToInboxHealth('live', NOW));
+    expect(screen.getByTitle('Instapaper — To Inbox last checked 1m ago')).toBeInTheDocument();
+  });
+
+  it('goes red for To Inbox while To Reader works, counting from To Inbox’s last success', () => {
+    renderLegs({ ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('erroring', NOW) });
+
+    expect(screen.getByRole('img', { name: 'Instapaper · erroring' })).toBeInTheDocument();
+    expect(screen.getByText('· 35m ago')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Instapaper — there is no “Reference” folder in Instapaper (2m ago)'),
+    ).toBeInTheDocument();
+    const notes = screen.getByTestId('reader-health-notes');
+    expect(notes.children).toHaveLength(1);
+    expect(screen.getByText(TO_INBOX_STOPPED)).toHaveClass('text-accent-red');
+  });
+
+  it('says To Inbox isn’t working yet, with no time, before its first success', () => {
+    renderLegs({ ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('refused', NOW) });
+
+    expect(screen.queryByText(/^· \d+[mhd] ago$/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "To Inbox isn't working yet — there is no “To Inbox” folder in Instapaper. " +
+          'Your highlights are safe in Instapaper meanwhile.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('stays red for To Reader while To Inbox works, with To Reader’s line alone', () => {
+    renderLegs({ ...makeInstapaperHealth('erroring', NOW), ...makeToInboxHealth('live', NOW) });
+
+    expect(screen.getByRole('img', { name: 'Instapaper · erroring' })).toBeInTheDocument();
+    expect(screen.getByTestId('reader-health-notes').children).toHaveLength(1);
+    expect(screen.getByText(TO_READER_REFUSED)).toBeInTheDocument();
+  });
+
+  it('shows both lines when the legs fail differently, the dot counting from To Reader’s', () => {
+    renderLegs({
+      ...makeInstapaperHealth('erroring', NOW),
+      ...makeToInboxHealth('erroring', NOW),
+      to_inbox_last_success_at: ago(50),
+    });
+
+    expect(screen.getByText('· 35m ago')).toBeInTheDocument();
+    expect(
+      screen.getByTitle("Instapaper — Instapaper rejected alfred's credentials (2m ago)"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(TO_READER_REFUSED)).toBeInTheDocument();
+    expect(screen.getByText(TO_INBOX_STOPPED.replace('35m', '50m'))).toBeInTheDocument();
+  });
+
+  it('shows only To Reader’s line when both fail with the same words', () => {
+    renderLegs({
+      ...makeInstapaperHealth('erroring', NOW),
+      ...makeToInboxHealth('erroring', NOW),
+      to_inbox_last_error: INSTAPAPER_CREDENTIALS_ERROR,
+    });
+
+    expect(screen.getByTestId('reader-health-notes').children).toHaveLength(1);
+    expect(screen.getByText(TO_READER_REFUSED)).toBeInTheDocument();
   });
 });

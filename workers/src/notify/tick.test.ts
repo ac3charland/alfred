@@ -163,6 +163,7 @@ describe('runNotifyTick — the happy path', () => {
       abandoned: 0,
       aborted: false,
       failures: [],
+      subrequests: 5,
     });
     expect(calls[0]?.url).toBe('https://proj.supabase.co/rest/v1/rpc/claim_notifications');
     expect(calls[0]?.body).toEqual({
@@ -430,6 +431,56 @@ describe('the subrequest budget', () => {
   });
 });
 
+const down = () => new Response('down', { status: 503 });
+
+describe('the subrequests a tick reports', () => {
+  const noFields = { ...asap('n1'), ask: WIRE_NULL };
+
+  it.each<[string, NotificationClaim[], (() => Response)[], number]>([
+    ['nothing due', [], [ok], 1],
+    ['two sends', [asap('n1'), due('n2')], [ok], 5],
+    ['a plain-text resend', [asap('n1')], [status(400), ok], 4],
+    ['a counted rejection', [asap('n1')], [status(400)], 4],
+    ['a claim missing its fields', [noFields], [ok], 2],
+    ['an uncertain send, the rest released', [asap('n1'), asap('n2')], [status(502)], 4],
+    ['a rate limit, all released', [asap('n1'), asap('n2')], [status(429)], 3],
+    ['a systemic stop, all released', [asap('n1')], [status(401)], 3],
+  ])('are the fetches it made: %s', async (_label, claims, telegram, expected) => {
+    const { spy } = mockWorld(claims, telegram);
+    jest.spyOn(console, 'error').mockImplementation(silence);
+
+    const result = await runNotifyTick(env, NOW);
+
+    expect(result.subrequests).toBe(expected);
+    expect(spy).toHaveBeenCalledTimes(expected);
+  });
+
+  it('count a claim RPC that failed, and a recording and a release that failed', async () => {
+    spyOnFetch().mockImplementation(() => Promise.resolve(down()));
+    await expect(runNotifyTick(env, NOW)).resolves.toMatchObject({ subrequests: 1 });
+
+    const spy = spyOnFetch().mockImplementation((input: FetchInput) => {
+      const url = input as string;
+      if (url.includes('/rpc/')) return Promise.resolve(Response.json([asap('n1'), asap('n2')]));
+      return Promise.resolve(url.includes('telegram') ? ok() : down());
+    });
+    spy.mockClear();
+    const result = await runNotifyTick(env, NOW);
+    // The claim, one send, its failed recording, the failed release of the other.
+    expect(result.subrequests).toBe(4);
+    expect(spy).toHaveBeenCalledTimes(4);
+  });
+
+  it('are none at all while the tick is off or misconfigured', async () => {
+    jest.spyOn(console, 'log').mockImplementation(silence);
+    jest.spyOn(console, 'error').mockImplementation(silence);
+    const { TELEGRAM_BOT_TOKEN: _token, ...off } = env;
+    const { CLASSIFIER_TIMEZONE: _zone, ...noZone } = env;
+    await expect(runNotifyTick(off, NOW)).resolves.toMatchObject({ subrequests: 0 });
+    await expect(runNotifyTick(noZone, NOW)).resolves.toMatchObject({ subrequests: 0 });
+  });
+});
+
 /** A model reply carrying `text` as the opener — only the fields the opener reads. */
 function opener(text: string): Anthropic.Message {
   return {
@@ -548,7 +599,8 @@ describe('runNotifyTick — the morning digest', () => {
 
     const result = await runNotifyTick(digestEnv, NOW);
 
-    expect(result).toMatchObject({ claimed: 1, sent: 1, failed: 0 });
+    // The claim, the digest's build at its worst case (3), the send and its recording.
+    expect(result).toMatchObject({ claimed: 1, sent: 1, failed: 0, subrequests: 6 });
     const facts = calls.find((call) => call.url.includes('/rpc/digest_facts'));
     expect(facts?.body).toEqual({ p_now: NOW.toISOString(), p_zone: 'America/Chicago' });
     const [send] = sends(calls);
@@ -600,7 +652,8 @@ describe('runNotifyTick — the morning digest', () => {
     const result = await runNotifyTick(digestEnv, NOW);
 
     expect(model).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ failed: 1, sent: 1 });
+    // The claim, the facts and the count for the digest, a send and its recording for the ping.
+    expect(result).toMatchObject({ failed: 1, sent: 1, subrequests: 5 });
     expect(result.failures[0]).toMatch(/^morning_digest d1: digest facts failed: Supabase/);
     const [counted] = patches(calls);
     expect(counted?.body).toMatchObject({ attempts: 2 });
@@ -750,6 +803,7 @@ describe('runNotifyTick — unanswered messages', () => {
     const result = await runNotifyTick(alertEnv, NOW);
 
     expect(result).toMatchObject({ claimed: 1, sent: 1, failed: 0 });
+    expect(result.subrequests).toBe(calls.length);
     const html = sends(calls)[0]?.body['text'];
     expect(html).toBe(
       '<b>Due today, unanswered · 1</b>\n' +
@@ -765,6 +819,7 @@ describe('runNotifyTick — unanswered messages', () => {
     const result = await runNotifyTick(alertEnv, NOW);
 
     expect(result).toMatchObject({ claimed: 2, sent: 1, failed: 0, failures: [] });
+    expect(result.subrequests).toBe(calls.length);
     expect(sends(calls)).toHaveLength(1);
     expect(patches(calls)[0]?.url).toContain('id=eq.r1');
     expect(patches(calls)[0]?.body).toEqual({ abandoned_at: NOW.toISOString() });
@@ -779,6 +834,7 @@ describe('runNotifyTick — unanswered messages', () => {
     const result = await runNotifyTick(alertEnv, NOW);
 
     expect(result).toMatchObject({ failed: 1, sent: 1 });
+    expect(result.subrequests).toBe(calls.length);
     expect(result.failures[0]).toMatch(/^comms_today_overdue r1: round-up read failed: Supabase/);
     expect(patches(calls)[0]?.body).toMatchObject({ attempts: 2, leased_at: WIRE_NULL });
   });
