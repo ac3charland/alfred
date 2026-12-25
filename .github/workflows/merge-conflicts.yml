@@ -1,0 +1,54 @@
+name: Merge conflicts
+
+# GitHub sends no event when a merge to `main` puts another pull request in conflict, so whoever is
+# watching that PR never hears about it. This job tells them: it puts a failed `merge-conflict` check
+# on a PR that no longer merges, which wakes a subscribed Claude session the way any CI failure does.
+# The check belongs to one commit, so pushing the fix clears it. The logic is in tools/conflict-check.
+#
+# - A push to `main` checks every open PR.
+# - A push to a PR checks that PR, which catches a fix that was already out of date when it landed.
+#   It has to be `pull_request_target`: GitHub doesn't run `pull_request` workflows on a PR that
+#   conflicts. That event carries a write token even for a fork, so never check out or run the PR's
+#   code here. The tool only fetches its commits and asks git whether they would merge.
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+# Only the newest state of `main` matters, so a newer push replaces a running check of every PR.
+concurrency:
+  group: merge-conflicts-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  flag-conflicts:
+    runs-on: ubuntu-latest
+    steps:
+      # `main` as it is now, with full history: a merge can't be computed without the commit the two
+      # branches forked from.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      # No `npm ci`: the tool is dependency-free Node, so the job takes seconds.
+      - name: Flag pull requests that conflict with main
+        # On a PR's own run this job shows up on that PR, where a GitHub hiccup would wake its session
+        # with nothing to fix. The next push to `main` checks the PR again.
+        continue-on-error: ${{ github.event_name == 'pull_request_target' }}
+        env:
+          BASE_BRANCH: main
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: npm run conflicts -w tools/conflict-check
