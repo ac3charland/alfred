@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { CommAccount, CommMessage } from '@/lib/types';
 
 /**
@@ -31,9 +30,25 @@ export interface ShelfConversation {
   newest: CommMessage;
 }
 
-/** Newest first, then by id — the order the server pages the shelf in. */
-function byArrival(a: CommMessage, b: CommMessage): number {
-  return Date.parse(b.received_at) - Date.parse(a.received_at) || a.id.localeCompare(b.id);
+/**
+ * Newest first, then by id — the order the server pages the shelf in. Each row is inserted from the
+ * tail rather than through `stableSorted`, which scans from the head: shelf rows arrive all but in
+ * order, so this is one pass where that is seconds of work on a shelf of thousands.
+ */
+function inArrivalOrder(shelf: readonly CommMessage[]): CommMessage[] {
+  const sorted: { message: CommMessage; at: number }[] = [];
+  for (const message of shelf) {
+    const at = Date.parse(message.received_at);
+    let index = sorted.length;
+    while (index > 0) {
+      const ahead = sorted[index - 1];
+      if (ahead === undefined || ahead.at > at) break;
+      if (ahead.at === at && ahead.message.id.localeCompare(message.id) <= 0) break;
+      index -= 1;
+    }
+    sorted.splice(index, 0, { message, at });
+  }
+  return sorted.map(({ message }) => message);
 }
 
 function isChat(message: CommMessage, accounts: Accounts): boolean {
@@ -55,7 +70,7 @@ export function groupConversations(
 ): ShelfConversation[] {
   const groups: CommMessage[][] = [];
   const latestByThread = new Map<string, CommMessage[]>();
-  for (const message of stableSorted(shelf, byArrival)) {
+  for (const message of inArrivalOrder(shelf)) {
     // Thread keys are per account: two mailboxes may well use the same one.
     const thread = JSON.stringify([message.account_id, message.thread_key]);
     const group = latestByThread.get(thread);
