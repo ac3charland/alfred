@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
+import { deploymentGate } from '@/lib/deployment';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeSessionLink, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -4107,6 +4108,50 @@ describe('code-store', () => {
       );
 
       expect(findStoryState(result.current)).toBe('ready_for_dev');
+    });
+
+    it('holds every pushed change while the deployment gate does (ALF-297)', () => {
+      const waiting: (() => void)[] = [];
+      jest.spyOn(deploymentGate, 'land').mockImplementation((apply) => {
+        waiting.push(apply);
+      });
+      const story = makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', factory_state: 'in_refinement' });
+      const { result } = renderHook(
+        () => ({
+          board: useProjectBoard('p1'),
+          epics: useEpics(),
+          sessions: useStorySessions(story),
+        }),
+        { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }) },
+      );
+
+      emitUpdate(
+        makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'ready_for_dev' }),
+      );
+      emitEpicUpdate({ ...epic, spec_path: 'docs/specs/epics/ALF-1.html' });
+      act(() => {
+        mockSessionRealtimeHandler?.({
+          eventType: 'INSERT',
+          new: {
+            session_id: 'session_a',
+            ref: 'ALF-42',
+            repo: 'ac3charland/alfred',
+            lane: 'implementation',
+            session_created_at: '2026-11-20T15:14:00Z',
+          },
+          old: {},
+        });
+      });
+      expect(findStoryState(result.current.board)).toBe('in_refinement');
+      expect(result.current.epics[0]?.spec_path).toBeNull();
+      expect(result.current.sessions).toEqual([]);
+
+      act(() => {
+        for (const apply of waiting) apply();
+      });
+      expect(findStoryState(result.current.board)).toBe('ready_for_dev');
+      expect(result.current.epics[0]?.spec_path).toBe('docs/specs/epics/ALF-1.html');
+      expect(result.current.sessions).toHaveLength(1);
     });
 
     it('ignores an UPDATE for an item_id not in the store (no-op, no resurrection)', () => {

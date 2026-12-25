@@ -4387,6 +4387,13 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     });
   });
 
+  it('opens notes stored with trailing whitespace as saved, not as an edit', async () => {
+    const user = userEvent.setup();
+    renderTasks([{ ...BASE_ITEM, notes: 'Existing\n' }]);
+    await openDetails(user);
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
+  });
+
   it('disables the notes Save button until the draft differs from the stored notes', async () => {
     mockUpdateItem.mockResolvedValue({ ...BASE_ITEM, notes: 'Existing!' });
     const user = userEvent.setup();
@@ -4397,12 +4404,15 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     expect(save).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Notes' }), '!');
     expect(save).toBeEnabled();
+    // What a reload for a new deployment waits on (ALF-297).
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'true');
 
     // Once the edit is committed the draft matches the stored notes again, so Save greys back out.
     await user.click(save);
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
   });
 
   it.each([

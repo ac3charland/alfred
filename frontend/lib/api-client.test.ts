@@ -14,6 +14,8 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  getLocVelocity,
+  getPrRatio,
   moveCode,
   moveCodeInProject,
   putDigestPause,
@@ -24,6 +26,7 @@ import {
   sendReaderPostToInstapaper,
   updateReaderPublication,
 } from './api-client';
+import { deploymentGate } from './deployment';
 import {
   makeReaderCandidate,
   makeReaderHealth,
@@ -352,5 +355,37 @@ describe('the morning digest pause', () => {
     globalThis.fetch = jest.fn().mockResolvedValue(Response.json({ error: 'no' }, { status: 500 }));
 
     await expect(deleteDigestPause()).rejects.toThrow(/500/);
+  });
+});
+
+describe('the deployment gate (ALF-297)', () => {
+  it.each([
+    ['an ordinary read', () => fetchWikiPages()],
+    ['the PR ratio', () => getPrRatio()],
+    ['the lines-changed velocity', () => getLocVelocity()],
+  ])('hands over %s only once the gate opens', async (_name, read) => {
+    stubFetch({});
+    const opens: (() => void)[] = [];
+    jest.spyOn(deploymentGate, 'ready').mockReturnValue(
+      new Promise<void>((resolve) => {
+        opens.push(resolve);
+      }),
+    );
+    const landed = jest.fn();
+    const pending = read().then(landed);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(landed).not.toHaveBeenCalled();
+    for (const open of opens) open();
+    await pending;
+    expect(landed).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a write without waiting, but has a reload wait for it', async () => {
+    stubFetch([]);
+    const ready = jest.spyOn(deploymentGate, 'ready');
+    const track = jest.spyOn(deploymentGate, 'trackWrite');
+    await reorderCode('ALF-1', 'ALF-2');
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(ready).not.toHaveBeenCalled();
   });
 });

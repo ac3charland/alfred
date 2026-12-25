@@ -38,6 +38,7 @@ import type {
   UpdateReaderPublicationInput,
   UpsertHabitEntryInput,
 } from '@/lib/api/schemas';
+import { deploymentGate } from '@/lib/deployment';
 import type {
   CodeFactoryState,
   CodeItem,
@@ -118,16 +119,29 @@ function readErrorDetail(body: string): string | undefined {
   return undefined;
 }
 
+/**
+ * GET, handing the response over only once it may be rendered: after a tab return that waits for
+ * the deployment check, and never comes if the page is reloading instead (lib/deployment).
+ */
+async function read(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, init);
+  await deploymentGate.ready();
+  return response;
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   // Build headers without spreading HeadersInit (which can be string[][] or Headers,
   // both of which cause @typescript-eslint/no-misused-spread if spread in an object).
   const mergedHeaders = new Headers(init?.headers);
   mergedHeaders.set('Content-Type', 'application/json');
 
-  const response = await fetch(path, {
-    ...init,
-    headers: mergedHeaders,
-  });
+  const request = { ...init, headers: mergedHeaders };
+  // A write's reply is not held: it answers something the owner just did here, and the page may be
+  // waiting on it to finish a draft. A due reload waits for it instead.
+  const response =
+    init?.method === undefined || init.method === 'GET'
+      ? await read(path, request)
+      : await deploymentGate.trackWrite(fetch(path, request));
 
   if (!response.ok) {
     const text = await response.text().catch(() => 'Unknown error');
@@ -537,7 +551,7 @@ export async function moveCodeInProject(ref: string, toTop: boolean): Promise<Co
 export async function getPrRatio(tz?: string): Promise<PrRatioResponse | undefined> {
   const qs = tz === undefined ? '' : `?tz=${encodeURIComponent(tz)}`;
   const path = `/api/code/pr-ratio${qs}`;
-  const response = await fetch(path);
+  const response = await read(path);
 
   if (response.status === 501) return undefined;
   if (!response.ok) {
@@ -570,7 +584,7 @@ export type LocVelocityResult =
  */
 export async function getLocVelocity(): Promise<LocVelocityResult> {
   const path = '/api/code/loc-velocity';
-  const response = await fetch(path);
+  const response = await read(path);
 
   if (response.status === 501) return { status: 'unconfigured' };
   if (response.status === 202) return { status: 'computing' };
