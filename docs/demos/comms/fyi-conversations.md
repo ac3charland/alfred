@@ -49,3 +49,5 @@ A conversation that drops to **one message** renders as a plain row (Mom, 'gutte
 **Snapshots:** no existing Storybook baseline moved. Three are new: the conversation collapsed, the same opened, and the whole queue with the shelf open. The last one also shows the uncounted Priority person chip.
 
 ![](fyi-conversations-image-11.png)
+
+**To reproduce:** the flows above are driven on the same mock backend by the two shelf tests in `frontend/e2e/comms-queue.spec.ts` (`npm run test:e2e -w frontend -- comms-queue`). The screenshots came from a throwaway Playwright spec, not committed, over a larger seed of the same shape.
