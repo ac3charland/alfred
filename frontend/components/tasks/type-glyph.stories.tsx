@@ -41,3 +41,8 @@ export const KnowledgeIcon: Story = {
 export const ResearchIcon: Story = {
   args: { itemType: 'research' },
 };
+
+// An article row — a link bound for the Reader — reads as an open book.
+export const ArticleIcon: Story = {
+  args: { itemType: 'article' },
+};

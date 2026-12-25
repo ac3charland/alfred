@@ -2041,9 +2041,11 @@ export type Database = {
       }
       claim_notifications: {
         Args: {
+          p_asap_overdue?: boolean
           p_digest_time?: string
           p_limit: number
           p_now: string
+          p_today_alert_time?: string
           p_zone: string
         }
         Returns: {
@@ -2154,6 +2156,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      consume_article_items: { Args: { p_ids: string[] }; Returns: number }
       convert_to_code_epic: {
         Args: { p_item: string; p_project: string }
         Returns: Json
@@ -2487,6 +2490,21 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      today_alert_queue: {
+        Args: { p_alert_time: string; p_now: string; p_zone: string }
+        Returns: {
+          account: string
+          account_id: string
+          account_kind: Database["public"]["Enums"]["comm_account_kind"]
+          ask: string
+          evening: string
+          id: string
+          received_at: string
+          sender: string
+          thread_key: string
+          tier: Database["public"]["Enums"]["comm_tier"]
+        }[]
+      }
       top_of_project_priority: { Args: { p_project: string }; Returns: number }
       upsert_code_sessions: {
         Args: { p_rows: Json }
@@ -2502,6 +2520,7 @@ export type Database = {
         | "in_refinement"
         | "ready_for_dev"
         | "in_development"
+        | "in_agent_review"
         | "ready_for_review"
         | "done"
         | "blocked"
@@ -2511,7 +2530,13 @@ export type Database = {
       comm_tier: "asap" | "today" | "whenever" | "fyi"
       habit_day_status: "met" | "partial" | "missed" | "skipped"
       item_status: "active" | "completed"
-      item_type: "unclassified" | "task" | "code" | "knowledge" | "research"
+      item_type:
+        | "unclassified"
+        | "task"
+        | "code"
+        | "knowledge"
+        | "research"
+        | "article"
       task_priority: "high" | "medium" | "low"
     }
     CompositeTypes: {
@@ -2645,6 +2670,7 @@ export const Constants = {
         "in_refinement",
         "ready_for_dev",
         "in_development",
+        "in_agent_review",
         "ready_for_review",
         "done",
         "blocked",
@@ -2655,7 +2681,14 @@ export const Constants = {
       comm_tier: ["asap", "today", "whenever", "fyi"],
       habit_day_status: ["met", "partial", "missed", "skipped"],
       item_status: ["active", "completed"],
-      item_type: ["unclassified", "task", "code", "knowledge", "research"],
+      item_type: [
+        "unclassified",
+        "task",
+        "code",
+        "knowledge",
+        "research",
+        "article",
+      ],
       task_priority: ["high", "medium", "low"],
     },
   },

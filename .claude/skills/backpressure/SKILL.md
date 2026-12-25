@@ -173,4 +173,4 @@ runs the hooks (`git commit`, `git push`) — a `bash -lc` shell alone does not 
 - **`commitlint`** — the husky `pre-commit` / `pre-push` hooks that invoke the root tiers.
 - **`demo-lint`** / **`skill-lint`** / **`migration-lint`** — the repo-wide linters used as the examples here.
 - **`supabase`** — the `database` integration suite (a workspace `check:slow`) that exercises real-Postgres semantics.
-- **`showboat`** — produces the demo docs `demo-lint` gates on.
+- **`create-demo`** — the workflow for the demo docs `demo-lint` gates on.

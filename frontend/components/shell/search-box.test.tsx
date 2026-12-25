@@ -8,6 +8,7 @@ import { TaskList } from '@/components/tasks/task-list';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
 import { SearchProvider } from '@/lib/stores/search-store';
 import { TasksProvider } from '@/lib/stores/tasks-store';
@@ -98,29 +99,31 @@ function renderSearchBox(
 ) {
   return render(
     <ToastProvider>
-      <ResearchConfigProvider configured={false}>
-        <WikiProvider
-          initialPages={seed.pages ?? []}
-          initialSync={null}
-          config={{ repo: null, writable: false }}
-        >
-          <FoldersProvider initialFolders={[]}>
-            <ExpansionProvider>
-              <TasksProvider initialTasks={seed.tasks ?? []}>
-                <CodeProvider
-                  initialProjects={[]}
-                  initialEpics={[]}
-                  initialStories={seed.stories ?? []}
-                >
-                  <SearchProvider>
-                    <SearchBox />
-                  </SearchProvider>
-                </CodeProvider>
-              </TasksProvider>
-            </ExpansionProvider>
-          </FoldersProvider>
-        </WikiProvider>
-      </ResearchConfigProvider>
+      <InstapaperConfigProvider configured={false}>
+        <ResearchConfigProvider configured={false}>
+          <WikiProvider
+            initialPages={seed.pages ?? []}
+            initialSync={null}
+            config={{ repo: null, writable: false }}
+          >
+            <FoldersProvider initialFolders={[]}>
+              <ExpansionProvider>
+                <TasksProvider initialTasks={seed.tasks ?? []}>
+                  <CodeProvider
+                    initialProjects={[]}
+                    initialEpics={[]}
+                    initialStories={seed.stories ?? []}
+                  >
+                    <SearchProvider>
+                      <SearchBox />
+                    </SearchProvider>
+                  </CodeProvider>
+                </TasksProvider>
+              </ExpansionProvider>
+            </FoldersProvider>
+          </WikiProvider>
+        </ResearchConfigProvider>
+      </InstapaperConfigProvider>
     </ToastProvider>,
   );
 }

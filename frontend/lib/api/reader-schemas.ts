@@ -138,6 +138,22 @@ export const sendItemsToResearchSchema = z
 export type SendItemsToResearchInput = z.infer<typeof sendItemsToResearchSchema>;
 
 /**
+ * The most articles one dispatch request takes. The route saves each distinct link to Instapaper
+ * in sequence, starting none after 20 s, so ten ordinary saves fit well inside its 60 s; the Inbox
+ * store sends a bigger dispatch as several requests.
+ */
+export const ARTICLE_SEND_MAX = 10;
+
+/** Body for POST /api/reader/articles — the article rows to save and consume. */
+export const sendArticlesSchema = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(ARTICLE_SEND_MAX),
+  })
+  .strict();
+
+export type SendArticlesInput = z.infer<typeof sendArticlesSchema>;
+
+/**
  * The longest report delivery accepts, in characters. The research skill asks for 1 200–3 000
  * words, so this is several times any honest report — a ceiling on a runaway session, not a
  * length the owner will ever meet.

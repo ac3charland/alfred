@@ -35,4 +35,11 @@ describe('TypeGlyph', () => {
     expect(screen.getByRole('img', { name: 'Research' })).toBeInTheDocument();
     expect(container.querySelector('svg')).toHaveClass('lucide-binoculars');
   });
+
+  it('renders an accessible "Article" open book for an article', () => {
+    const { container } = render(<TypeGlyph itemType="article" />);
+
+    expect(screen.getByRole('img', { name: 'Article' })).toBeInTheDocument();
+    expect(container.querySelector('svg')).toHaveClass('lucide-book-open');
+  });
 });

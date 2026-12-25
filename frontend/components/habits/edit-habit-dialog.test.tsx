@@ -53,6 +53,19 @@ describe('EditHabitDialog — reading the habit back', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
+  it('stays unsaved after a criterion’s own editor closes on its text (ALF-297)', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    expect(document.querySelector('[data-unsaved="true"]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Edit criterion: get outside for light' }));
+    await user.type(screen.getByLabelText('Label'), ' early');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(screen.queryByLabelText('Label')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-unsaved="true"]')).not.toBeNull();
+  });
+
   it('renames a habit through one PATCH', async () => {
     const user = userEvent.setup();
     const { onSave } = renderDialog();

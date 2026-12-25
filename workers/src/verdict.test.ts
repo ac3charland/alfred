@@ -120,6 +120,10 @@ describe('parseVerdict', () => {
     expect(result?.priority).toBe('high');
   });
 
+  it("accepts item_type 'article' — it is a legal enum value, not dropped", () => {
+    expect(parseVerdict({ item_type: 'article' })?.item_type).toBe('article');
+  });
+
   it('drops priority to undefined when it is outside the enum, without rejecting the rest', () => {
     const result = parseVerdict({ item_type: 'task', priority: 'urgent' });
     expect(result?.item_type).toBe('task');
@@ -247,7 +251,7 @@ describe('validateVerdict', () => {
     expect(result.due_time).toBeUndefined();
   });
 
-  it.each(['code', 'knowledge', 'research'] as const)(
+  it.each(['code', 'knowledge', 'research', 'article'] as const)(
     'drops a due_time on a %s verdict',
     (item_type) => {
       const verdict = buildVerdict({ item_type, due_date: '2026-08-14', due_time: '15:00' });
@@ -504,6 +508,35 @@ describe('mergeIntoItem', () => {
     );
     const result = mergeIntoItem(verdict, buildItem({ item_type: 'unclassified' }), buildWorld());
     expect(JSON.stringify(result)).toBe('{"item_type":"research"}');
+  });
+
+  it('writes only the type of an article verdict, whatever else the model supplied', () => {
+    const verdict = validateVerdict(
+      buildVerdict({
+        item_type: 'article',
+        priority: 'high',
+        due_date: '2026-08-14',
+        folder_id: 'folder-work',
+        intended_project_id: 'project-alf',
+        intended_epic_id: 'epic-alf',
+      }),
+      buildWorld(),
+    );
+    expect(verdict).toEqual(buildVerdict({ item_type: 'article' }));
+    const result = mergeIntoItem(verdict, buildItem({ item_type: 'unclassified' }), buildWorld());
+    expect(JSON.stringify(result)).toBe('{"item_type":"article"}');
+  });
+
+  it('never retypes a held article, and writes nothing onto it', () => {
+    const verdict = buildVerdict({
+      item_type: 'task',
+      priority: 'high',
+      due_date: '2026-08-14',
+      folder_id: 'folder-work',
+      intended_project_id: 'project-alf',
+    });
+    const result = mergeIntoItem(verdict, buildItem({ item_type: 'article' }), buildWorld());
+    expect(JSON.stringify(result)).toBe('{}');
   });
 
   it('carries no field the item already had, so JSON.stringify produces only the keys that will actually be written', () => {

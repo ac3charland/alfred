@@ -4,6 +4,7 @@ import * as React from 'react';
 import { ToastViewport } from '@/components/shell/toast-viewport';
 import { NO_READER_HEALTH } from '@/lib/reader/fixtures';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider } from '@/lib/stores/reader-store';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
@@ -60,25 +61,29 @@ export function renderReader(
     return (
       <ToastProvider>
         <ResearchConfigProvider configured={researchConfigured}>
-          <WikiProvider
-            initialPages={[]}
-            initialSync={null}
-            config={{ repo: wikiWritable ? 'ac3charland/knowledge' : null, writable: wikiWritable }}
-          >
-            <ExpansionProvider>
-              <TasksProvider initialTasks={tasks}>
-                <ReaderProvider
-                  initialPosts={initialPosts}
-                  initialHealth={initialHealth}
-                  instapaperConfigured={instapaperConfigured}
-                >
-                  <ReaderSettingsProvider initialPublications={publications} initialCandidates={[]}>
-                    {children}
-                  </ReaderSettingsProvider>
-                </ReaderProvider>
-              </TasksProvider>
-            </ExpansionProvider>
-          </WikiProvider>
+          <InstapaperConfigProvider configured={instapaperConfigured}>
+            <WikiProvider
+              initialPages={[]}
+              initialSync={null}
+              config={{
+                repo: wikiWritable ? 'ac3charland/knowledge' : null,
+                writable: wikiWritable,
+              }}
+            >
+              <ExpansionProvider>
+                <TasksProvider initialTasks={tasks}>
+                  <ReaderProvider initialPosts={initialPosts} initialHealth={initialHealth}>
+                    <ReaderSettingsProvider
+                      initialPublications={publications}
+                      initialCandidates={[]}
+                    >
+                      {children}
+                    </ReaderSettingsProvider>
+                  </ReaderProvider>
+                </TasksProvider>
+              </ExpansionProvider>
+            </WikiProvider>
+          </InstapaperConfigProvider>
         </ResearchConfigProvider>
         <ToastViewport />
       </ToastProvider>

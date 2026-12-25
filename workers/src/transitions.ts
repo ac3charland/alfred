@@ -1,7 +1,7 @@
 /**
  * The PR → ticket state machine.
  *
- * Pure logic, no I/O: given the `(phase, action, merged)` of a `pull_request` webhook, decide
+ * Pure logic, no I/O: given the `(phase, action, merged, draft)` of a `pull_request` webhook, decide
  * which table's columns to patch (`code_items` for a story, `epics` for an epic spec) and whether
  * to snapshot the spec. Because both story lifecycle phases end in a PR, this table is the whole
  * system's clock — every transition row lives here so it can be unit-tested exhaustively.
@@ -13,6 +13,7 @@ export type FactoryState =
   | 'in_refinement'
   | 'ready_for_dev'
   | 'in_development'
+  | 'in_agent_review'
   | 'ready_for_review'
   | 'done'
   | 'blocked'
@@ -25,6 +26,8 @@ export interface PrEvent {
   action: string;
   /** `pull_request.merged` — only meaningful when `action === 'closed'`. */
   merged: boolean;
+  /** `pull_request.draft` — only an implementation PR's `opened` reads it. */
+  draft: boolean;
   prUrl: string;
   /** `spec-path` from the frontmatter (refinement + spike PRs); `undefined` otherwise. */
   specPath: string | undefined;
@@ -54,11 +57,20 @@ export interface TransitionPlan {
   target: TransitionTarget;
   updates: TicketUpdate;
   snapshotSpec: boolean;
+  /**
+   * Apply the updates only to a story currently in one of these states; absent, from any state.
+   * GitHub doesn't guarantee delivery order, so a draft flip that arrives after the merge would
+   * otherwise drag a `done` story back into review.
+   */
+  fromStates?: FactoryState[];
 }
 
 /**
  * Map a PR event to its transition plan, or `undefined` when the event is a no-op for us
- * (any action other than `opened` / `closed` — e.g. `edited`, `synchronize`, `reopened`).
+ * (`edited`, `synchronize`, `reopened`, … — and, outside the implementation phase, the draft flips).
+ *
+ * Only the implementation phase reads `draft`: its PRs open as drafts and leave draft once their
+ * agent's review round is over. No other phase runs one.
  *
  * The transition table, verbatim:
  *   epic-refinement+ opened          → (epics) record refinement_pr_url
@@ -68,7 +80,10 @@ export interface TransitionPlan {
  *   refinement     + opened          → no state change; record refinement_pr_url
  *   refinement     + closed & merged → ready_for_dev; record spec_path; snapshot spec
  *   refinement     + closed & !merged→ needs_refinement (revert; abandon is manual)
- *   implementation + opened          → ready_for_review; record implementation_pr_url
+ *   implementation + opened (draft)  → in_agent_review; record implementation_pr_url
+ *   implementation + opened (ready)  → ready_for_review; record implementation_pr_url
+ *   implementation + ready_for_review   → ready_for_review, from in_development / in_agent_review
+ *   implementation + converted_to_draft → in_agent_review, from in_development / ready_for_review
  *   implementation + closed & merged → done
  *   implementation + closed & !merged→ ready_for_dev (revert)
  *   spike          + opened          → ready_for_review; record implementation_pr_url
@@ -76,7 +91,7 @@ export interface TransitionPlan {
  *   spike          + closed & !merged→ ready_for_dev (revert; the button is offered again)
  */
 export function planTransition(event: PrEvent): TransitionPlan | undefined {
-  const { phase, action, merged, prUrl, specPath } = event;
+  const { phase, action, merged, draft, prUrl, specPath } = event;
 
   if (phase === 'epic-refinement') {
     // Epics carry NO lifecycle state, so an epic plan only ever records the PR url or the
@@ -149,10 +164,31 @@ export function planTransition(event: PrEvent): TransitionPlan | undefined {
 
   // phase === 'implementation'
   if (action === 'opened') {
+    // A PR that opens ready has no gate to wait behind: GitHub already lets it merge, so holding
+    // its story in agent review would claim a protection that isn't there.
     return {
       target: 'story',
-      updates: { factory_state: 'ready_for_review', implementation_pr_url: prUrl },
+      updates: {
+        factory_state: draft ? 'in_agent_review' : 'ready_for_review',
+        implementation_pr_url: prUrl,
+      },
       snapshotSpec: false,
+    };
+  }
+  if (action === 'ready_for_review') {
+    return {
+      target: 'story',
+      updates: { factory_state: 'ready_for_review' },
+      snapshotSpec: false,
+      fromStates: ['in_development', 'in_agent_review'],
+    };
+  }
+  if (action === 'converted_to_draft') {
+    return {
+      target: 'story',
+      updates: { factory_state: 'in_agent_review' },
+      snapshotSpec: false,
+      fromStates: ['in_development', 'ready_for_review'],
     };
   }
   if (action === 'closed') {

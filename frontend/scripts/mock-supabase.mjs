@@ -40,6 +40,7 @@
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
+ *     POST /rest/v1/rpc/consume_article_items                 → delete articles saved to Instapaper
  *     POST /rest/v1/rpc/{upsert_code_sessions,record_code_session}
  *                                                             → the session ledger's two writes
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
@@ -1965,6 +1966,44 @@ function handleRpc(req, res, fn, body) {
       sendJson(res, 400, {
         code: '23514',
         message: `send_items_to_wiki: ${String(parent.parent_id)} has subtasks`,
+      });
+      return;
+    }
+    const doomed = items.filter((row) => ids.includes(String(row.id)));
+    const now = new Date().toISOString();
+    for (const row of doomed) row.dispatched_at = now;
+    deleteRows('items', doomed);
+    sendJson(res, 200, doomed.length);
+    return;
+  }
+
+  // The same stamp-then-delete for article rows, with the same guards — called once their links
+  // are saved to Instapaper.
+  if (fn === 'consume_article_items' && req.method === 'POST') {
+    const ids = Array.isArray(body?.p_ids) ? body.p_ids.map(String) : [];
+    const bad = ids.find((id) => {
+      const item = items.find((row) => String(row.id) === id);
+      return (
+        item === undefined ||
+        item.item_type !== 'article' ||
+        item.parent_id != null ||
+        item.dispatched_at != null
+      );
+    });
+    if (bad !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${bad} is not an undispatched root article item`,
+      });
+      return;
+    }
+    const parent = items.find(
+      (row) => row.parent_id != null && ids.includes(String(row.parent_id)),
+    );
+    if (parent !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${String(parent.parent_id)} has subtasks`,
       });
       return;
     }

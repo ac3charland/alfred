@@ -613,6 +613,43 @@ describe('PATCH /api/items/[id]', () => {
       });
     });
 
+    // And for articles, whose only way out is POST /api/reader/articles.
+    describe('refuses to leave an article dispatched', () => {
+      const ARTICLE_REFUSAL = 'An article leaves the Inbox only by being dispatched to the Reader';
+
+      it.each([
+        [
+          'stamping an Inbox article',
+          { item_type: 'article', dispatched_at: null },
+          { dispatched: true },
+        ],
+        [
+          'retyping and stamping in one PATCH',
+          { item_type: 'task', dispatched_at: null },
+          { item_type: 'article', dispatched: true },
+        ],
+        [
+          'retyping a dispatched task',
+          { item_type: 'task', dispatched_at: DISPATCHED_AT },
+          { item_type: 'article' },
+        ],
+      ])('409s %s, and writes nothing', async (_label, stored, body) => {
+        const { response, update } = await patchStoredRow(stored, body);
+        expect(response.status).toBe(409);
+        expect(((await response.json()) as { error: string }).error).toBe(ARTICLE_REFUSAL);
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('still lets an Inbox row be retyped to an article', async () => {
+        const { response, update } = await patchStoredRow(
+          { item_type: 'task', dispatched_at: null },
+          { item_type: 'article' },
+        );
+        expect(response.status).toBe(200);
+        expect(update).toHaveBeenCalled();
+      });
+    });
+
     // Each guarded type answers in its own words, and it is the type the row ENDS as that names
     // the refusal — so a retype between the two names the destination it lands on.
     describe('names the refusal for the type the row ends as', () => {

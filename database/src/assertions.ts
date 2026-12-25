@@ -5609,6 +5609,22 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const factoryStateOrderResult = await attempt(
+    'code_factory_state sorts in board lane order, in_agent_review sitting just before ' +
+      'ready_for_review (ALF-300)',
+    async () => {
+      const { rows } = await client.query<{ states: string }>(
+        `select array_to_string(enum_range(null::code_factory_state), ',') as states`,
+      );
+      const states = rows[0]?.states;
+      const expected =
+        'needs_refinement,in_refinement,ready_for_dev,in_development,in_agent_review,' +
+        'ready_for_review,done,blocked,abandoned';
+      if (states !== expected) throw new Error(`enum order is ${String(states)}`);
+      return expected;
+    },
+  );
+
   const researchSendItemsResult = await attempt(
     'send_items_to_research refuses a non-research row, a research parent with subtasks, an ' +
       'already-dispatched row and a mixed batch, and consumes a valid batch into queued posts ' +
@@ -5946,6 +5962,193 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
           `select has_function_privilege('service_role', $1, 'EXECUTE') as sr_exec,
                   has_function_privilege('authenticated', $1, 'EXECUTE') as auth_exec,
                   has_function_privilege('research_grant_control', $1, 'EXECUTE') as control_exec`,
+          [fn],
+        );
+        const row = rows[0];
+        if (row?.sr_exec !== true || !row.auth_exec) {
+          throw new Error(`missing grant: ${JSON.stringify(row)}`);
+        }
+        if (row.control_exec) throw new Error('the control role could execute — check is vacuous');
+      } finally {
+        await client.query('rollback');
+      }
+      return 'service_role and authenticated granted; an ungranted role refused';
+    },
+  );
+
+  // ── Articles: links dispatched to Instapaper's "To Reader" folder (ALF-346) ──
+
+  const articleEnumResult = await attempt(
+    "item_type has an 'article' value, and an article row dispatches with no folder while a " +
+      'task still cannot (ALF-346)',
+    async () => {
+      const { rows: enumRows } = await client.query<{ has: boolean }>(
+        `select 'article' = any(enum_range(null::item_type)::text[]) as has`,
+      );
+      if (enumRows[0]?.has !== true) throw new Error("item_type has no 'article' value");
+      const { rows } = await client.query<{ id: string; item_type: string }>(
+        `insert into items (title, item_type)
+           values ('https://example.org/a', 'article'), ('A chore', 'task')
+           returning id, item_type`,
+      );
+      const article = rows.find((row) => row.item_type === 'article')?.id;
+      const task = rows.find((row) => row.item_type === 'task')?.id;
+      try {
+        await client.query(`update items set dispatched_at = now() where id = $1`, [article]);
+        let refused = false;
+        try {
+          await client.query(`update items set dispatched_at = now() where id = $1`, [task]);
+        } catch {
+          refused = true;
+        }
+        if (!refused) throw new Error('a folderless task was dispatched');
+      } finally {
+        await client.query(`delete from items where id = any($1::uuid[])`, [[article, task]]);
+      }
+      return 'article dispatched without a folder; the task was refused';
+    },
+  );
+
+  const articleConsumeResult = await attempt(
+    'consume_article_items refuses a non-article row, an article parent with subtasks, an ' +
+      'already-dispatched row and a mixed batch, and deletes a valid batch, returning its count ' +
+      '(ALF-346)',
+    async () => {
+      const insert = async (title: string, type: string, parentId?: string): Promise<string> => {
+        const { rows } = await client.query<{ id: string }>(
+          `insert into items (title, item_type, parent_id) values ($1, $2, $3) returning id`,
+          [title, type, parentId],
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('insert returned no id');
+        return id;
+      };
+      const consume = (ids: string[]): Promise<number | undefined> =>
+        asRole(client, 'authenticated', async () => {
+          const { rows } = await client.query<{ n: number }>(
+            `select consume_article_items($1::uuid[]) as n`,
+            [ids],
+          );
+          return rows[0]?.n;
+        });
+      const expectRefusal = async (label: string, ids: string[]): Promise<void> => {
+        let refused = false;
+        try {
+          await consume(ids);
+        } catch {
+          refused = true;
+        }
+        if (!refused) throw new Error(`${label} was accepted`);
+      };
+
+      const task = await insert('A chore', 'task');
+      const parent = await insert('https://example.org/parent', 'article');
+      const child = await insert('A child chore', 'task', parent);
+      const first = await insert('https://example.org/1', 'article');
+      const second = await insert('https://example.org/2', 'article');
+      const dispatched = await insert('https://example.org/sent', 'article');
+      await client.query(`update items set dispatched_at = now() where id = $1`, [dispatched]);
+      const seeded = [task, parent, child, first, second, dispatched];
+
+      try {
+        await expectRefusal('a task', [task]);
+        await expectRefusal('an article parent with subtasks', [parent]);
+        await expectRefusal('an already-dispatched article', [dispatched]);
+        await expectRefusal('a batch with one bad id', [first, task]);
+        const { rows: stillThere } = await client.query<{ n: string }>(
+          `select count(*)::text as n from items where id = any($1::uuid[]) and
+             (dispatched_at is null or id = $2)`,
+          [seeded, dispatched],
+        );
+        if (stillThere[0]?.n !== String(seeded.length)) {
+          throw new Error('a refused batch changed rows');
+        }
+
+        const count = await consume([first, second]);
+        if (count !== 2) throw new Error(`expected a count of 2, got ${String(count)}`);
+        const { rows: gone } = await client.query<{ n: string }>(
+          `select count(*)::text as n from items where id in ($1, $2)`,
+          [first, second],
+        );
+        if (gone[0]?.n !== '0') throw new Error('consumed rows were not deleted');
+        await expectRefusal('an already-consumed id', [first]);
+        return 'four refusals changed nothing; one batch of two was deleted';
+      } finally {
+        await client.query(`delete from items where id = any($1::uuid[])`, [seeded]);
+      }
+    },
+  );
+
+  const articleConsumeLogsCorrectionResult = await attempt(
+    'consume_article_items stamps dispatched_at first, so an article override of the ' +
+      "classifier logs one item_type correction that outlives the row's delete (ALF-346)",
+    async () => {
+      const captured = 'Sam says read this https://example.org/zoning';
+      const { rows } = await client.query<{ id: string }>(
+        `insert into items (title, item_type) values ($1, 'unclassified') returning id`,
+        [captured],
+      );
+      const id = rows[0]?.id;
+      if (id === undefined) throw new Error('insert returned no id');
+      try {
+        await client.query(
+          `update items set item_type = 'task', classified_at = now(),
+                            classified_provider = 'anthropic', classified_model = 'claude-haiku-4-5',
+                            classified_prompt_version = 6, classified_guess = '{"item_type":"task"}'
+             where id = $1`,
+          [id],
+        );
+        await client.query(`update items set item_type = 'article' where id = $1`, [id]);
+        await asRole(client, 'authenticated', () =>
+          client.query(`select consume_article_items($1::uuid[])`, [[id]]),
+        );
+        const { rows: corrections } = await client.query<{
+          item_id: string | null;
+          field: string;
+          guessed_value: string | null;
+          chosen_value: string | null;
+        }>(
+          `select item_id, field, guessed_value, chosen_value
+             from classification_corrections where captured_text = $1`,
+          [captured],
+        );
+        const correction = corrections[0];
+        if (
+          corrections.length !== 1 ||
+          correction?.item_id !== null ||
+          correction.field !== 'item_type' ||
+          correction.guessed_value !== 'task' ||
+          correction.chosen_value !== 'article'
+        ) {
+          throw new Error(`unexpected corrections ${JSON.stringify(corrections)}`);
+        }
+        return 'task → article logged once, with item_id null after the delete';
+      } finally {
+        await client.query(`delete from classification_corrections where captured_text = $1`, [
+          captured,
+        ]);
+        await client.query(`delete from items where id = $1`, [id]);
+      }
+    },
+  );
+
+  const articleGrantsResult = await attempt(
+    'consume_article_items is executable by service_role and authenticated through its own ' +
+      'grant, not only PUBLIC (ALF-346)',
+    async () => {
+      const fn = 'consume_article_items(uuid[])';
+      await client.query('begin');
+      try {
+        await client.query(`revoke execute on function ${fn} from public`);
+        await client.query('create role article_grant_control nologin');
+        const { rows } = await client.query<{
+          sr_exec: boolean;
+          auth_exec: boolean;
+          control_exec: boolean;
+        }>(
+          `select has_function_privilege('service_role', $1, 'EXECUTE') as sr_exec,
+                  has_function_privilege('authenticated', $1, 'EXECUTE') as auth_exec,
+                  has_function_privilege('article_grant_control', $1, 'EXECUTE') as control_exec`,
           [fn],
         );
         const row = rows[0];
@@ -6378,11 +6581,16 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     furtherReadingSentResult,
     wikiSearchResult,
     researchEnumResult,
+    factoryStateOrderResult,
     researchSendItemsResult,
     researchSendLogsCorrectionResult,
     researchShapeResult,
     researchSweepResult,
     researchGrantsResult,
+    articleEnumResult,
+    articleConsumeResult,
+    articleConsumeLogsCorrectionResult,
+    articleGrantsResult,
     codeSessionsGrantsResult,
     codeSessionsRecordedWinsResult,
     dueTimeResult,

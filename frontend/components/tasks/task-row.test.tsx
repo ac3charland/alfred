@@ -56,6 +56,7 @@ const mockConvertToCodeEpic = jest.mocked(apiClient.convertToCodeEpic);
 const mockSendItemsToWiki = jest.mocked(apiClient.sendItemsToWiki);
 // A research dispatch sends its ids to the Reader's research route in one request per five.
 const mockSendItemsToResearch = jest.mocked(apiClient.sendItemsToResearch);
+const mockSendArticles = jest.mocked(apiClient.sendArticles);
 
 /** Fixed residency stamp for a seeded FILED item — fixtures pin the clock, never read it. */
 const DISPATCHED_AT = '2025-01-01T11:00:00Z';
@@ -169,6 +170,7 @@ function renderTasks(
     epics?: Epic[];
     wiki?: { writable: boolean };
     researchConfigured?: boolean;
+    instapaperConfigured?: boolean;
   } = {},
 ) {
   return renderWithProviders(<TaskList scope={options.scope ?? { type: 'inbox' }} />, {
@@ -178,6 +180,7 @@ function renderTasks(
     epics: options.epics ?? [],
     wiki: options.wiki ?? { writable: false },
     researchConfigured: options.researchConfigured ?? false,
+    instapaperConfigured: options.instapaperConfigured ?? false,
   });
 }
 
@@ -3546,6 +3549,172 @@ describe('TaskRow — research rows', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Article rows — a link bound for the Reader by way of Instapaper: its own glyph, no labels, and
+// no provenance mark on one that was captured as an article
+// ---------------------------------------------------------------------------
+
+const ARTICLE_ITEM: Item = {
+  ...BASE_ITEM,
+  item_type: 'article',
+  title: 'https://example.com/ferries',
+};
+const ARTICLE_TITLE = ARTICLE_ITEM.title;
+const INSTAPAPER_ON = { instapaperConfigured: true };
+
+describe('TaskRow — article rows', () => {
+  it('fills the checkbox slot with the Article book — no checkbox, no spacer, no subtasks', () => {
+    renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+    const row = rowFor(ARTICLE_TITLE);
+    const slot = row.querySelector('[data-testid="type-glyph-slot"]');
+    expect(slot).not.toBeNull();
+    expect(within(slot as HTMLElement).getByRole('img', { name: 'Article' })).toBeVisible();
+    expect(row.querySelector('[data-testid="checkbox-spacer"]')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /mark .* complete/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add subtask' })).not.toBeInTheDocument();
+  });
+
+  it('shows the book beside the tick box in select mode', async () => {
+    const user = userEvent.setup();
+    renderSelectableInbox([ARTICLE_ITEM]);
+
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+
+    expect(screen.getByRole('img', { name: 'Article' }).closest('button')).toHaveAttribute(
+      'aria-pressed',
+    );
+  });
+
+  it('makes no promise that an unjudged article will be classified', () => {
+    renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+    expect(screen.queryByRole('img', { name: 'Not yet classified' })).toBeNull();
+  });
+
+  it('still marks an article the classifier judged', () => {
+    renderTasks(
+      [
+        {
+          ...ARTICLE_ITEM,
+          classified_at: '2026-08-01T09:00:00Z',
+          classified_provider: 'anthropic',
+        },
+      ],
+      INSTAPAPER_ON,
+    );
+
+    expect(screen.getByRole('img', { name: 'Labelled by the classifier' })).toBeInTheDocument();
+  });
+
+  it('carries no label submenus', async () => {
+    const user = userEvent.setup();
+    renderTasks([ARTICLE_ITEM], { folders: [FOLDER], ...INSTAPAPER_ON });
+
+    await openMenuFor(user, ARTICLE_TITLE);
+
+    for (const label of ['Due date…', 'Priority…', 'Folder…', 'Project…', 'Epic…']) {
+      expect(screen.queryByRole('menuitem', { name: label })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole('menuitem', { name: 'Classify as…' })).toBeInTheDocument();
+  });
+
+  describe('Classify as… Article', () => {
+    it('comes last when every destination is connected', async () => {
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], { ...WRITABLE, ...RESEARCH_ON, ...INSTAPAPER_ON });
+
+      await openClassifySubmenu(user, 'Write tests');
+
+      expect(classifyEntryNames()).toEqual(['Task', 'Code', 'Knowledge', 'Research', 'Article']);
+    });
+
+    it('is not offered when Instapaper is not connected', async () => {
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], { ...WRITABLE, ...RESEARCH_ON });
+
+      await openClassifySubmenu(user, 'Write tests');
+
+      expect(classifyEntryNames()).toEqual(['Task', 'Code', 'Knowledge', 'Research']);
+    });
+
+    it('sets the type', async () => {
+      mockUpdateItem.mockResolvedValue({ ...UNCLASSIFIED_ITEM, item_type: 'article' });
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], INSTAPAPER_ON);
+
+      await openClassifySubmenu(user, 'Write tests');
+      await activateMenuItem(user, /^article$/i);
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith(
+          UNCLASSIFIED_ITEM.id,
+          expect.objectContaining({ item_type: 'article' }),
+        );
+      });
+    });
+  });
+
+  describe('Dispatch', () => {
+    it('sends the link, toasts a link to the Reader, and the row leaves', async () => {
+      mockSendArticles.mockResolvedValue({ sent: ['item-1'], unsent: [] });
+      const user = userEvent.setup();
+      renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+      expect(screen.getByRole('img', { name: 'Ready to dispatch' })).toBeInTheDocument();
+      await openMenuFor(user, ARTICLE_TITLE);
+      await activateMenuItem(user, /^dispatch$/i);
+
+      expect(
+        await screen.findByRole('link', {
+          name: 'Sent 1 article to Reader — it lands within a few minutes',
+        }),
+      ).toHaveAttribute('href', '/reader');
+      expect(mockSendArticles).toHaveBeenCalledWith({ ids: ['item-1'] });
+      await waitFor(() => {
+        expect(screen.queryByText(ARTICLE_TITLE)).not.toBeInTheDocument();
+      });
+    });
+
+    it('keeps the row and gives the reason when the link was refused', async () => {
+      mockSendArticles.mockResolvedValue({
+        sent: [],
+        unsent: [{ id: 'item-1', reason: 'Instapaper refused the link' }],
+      });
+      const user = userEvent.setup();
+      renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+      await openMenuFor(user, ARTICLE_TITLE);
+      await activateMenuItem(user, /^dispatch$/i);
+
+      expect(
+        await screen.findByText("1 of 1 couldn't be dispatched — Instapaper refused the link"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/to Reader/)).toBeNull();
+      expect(screen.getByText(ARTICLE_TITLE)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['Instapaper not connected', ARTICLE_ITEM, {}],
+      ['needs a link', { ...ARTICLE_ITEM, title: 'that ferry piece' }, INSTAPAPER_ON],
+      [
+        'has more than one link',
+        { ...ARTICLE_ITEM, title: 'https://example.com/1 https://example.com/2' },
+        INSTAPAPER_ON,
+      ],
+    ])('is disabled with "%s", and no pip', async (blocker, row, options) => {
+      const user = userEvent.setup();
+      renderTasks([row], options);
+
+      expect(screen.queryByRole('img', { name: 'Ready to dispatch' })).not.toBeInTheDocument();
+      await openMenuFor(user, row.title);
+      const dispatchItem = screen.getByRole('menuitem', { name: /^dispatch$/i });
+      expect(dispatchItem).toHaveAttribute('aria-disabled', 'true');
+      expect(dispatchItem).toHaveAttribute('title', `Not ready — ${blocker}`);
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // ALF-129 — epics constructed in the inbox (code parents + the epic conversion)
 // ---------------------------------------------------------------------------
 
@@ -4218,6 +4387,13 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     });
   });
 
+  it('opens notes stored with trailing whitespace as saved, not as an edit', async () => {
+    const user = userEvent.setup();
+    renderTasks([{ ...BASE_ITEM, notes: 'Existing\n' }]);
+    await openDetails(user);
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
+  });
+
   it('disables the notes Save button until the draft differs from the stored notes', async () => {
     mockUpdateItem.mockResolvedValue({ ...BASE_ITEM, notes: 'Existing!' });
     const user = userEvent.setup();
@@ -4228,12 +4404,15 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     expect(save).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Notes' }), '!');
     expect(save).toBeEnabled();
+    // What a reload for a new deployment waits on (ALF-297).
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'true');
 
     // Once the edit is committed the draft matches the stored notes again, so Save greys back out.
     await user.click(save);
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
   });
 
   it.each([

@@ -25,7 +25,7 @@ Rules:
                      invoker, so a column default's nextval('<seq>') runs as the
                      calling role, which needs USAGE on the sequence or the insert
                      500s with "permission denied for sequence".
-  ✗ unique-number  — no two migrations may share a NNNN number (the two legacy pairs
+  ✗ unique-number  — no two migrations may share a NNNN number (the legacy clashes
                      already applied in production are tolerated), and every .sql name
                      must start with one. Renumber what your branch added; never rename
                      a migration that is applied.

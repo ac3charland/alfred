@@ -385,7 +385,7 @@ Turn that failure into a reviewable, self-approving event:
 2. **Embed the diff in the demo doc** so the reviewer sees exactly what moved:
    `npm run demo -- image docs/demos/<doc>.md frontend/__image_snapshots__/__diff_output__/<story-id>-diff.png`
    (Add a `note` first describing the intended change. The diff *is* the demo evidence for
-   a visual change — see the showboat skill.)
+   a moved baseline — see the create-demo skill.)
 3. **Approve the new render** — this regenerates the baselines, rewriting **only** the
    mismatched PNGs: `npm run test:storybook:update -w frontend`. A change that lands under the
    1% threshold (easy on a big crop like a whole dialog) leaves its baseline passing-but-stale,
@@ -495,6 +495,11 @@ See the `withVisualFrame` decorator + `VISUAL_TARGET` in
 `frontend/components/atoms/visual-test.tsx`. When the target *must* be large (a whole modal or
 screen), the threshold can't see a lone control **resize** either — a close button growing
 24px → 44px moved ~0.7% and passed green; pin that with a Playwright `boundingBox()` assertion.
+
+**A story that needs a different frame needs its own target.** Story decorators nest *inside* the
+meta's, and the capture takes the `.first()` match, so a wider frame reusing the meta's test id is
+silently clipped to the outer one. Give it its own test id and `visualTest.target`
+(`AgentReview` in `components/code/board.stories.tsx`).
 
 **Skip the autodocs Docs entry.** `tags: ['autodocs']` generates a separate `*--docs`
 entry that renders every story at once. Guard `postVisit` with

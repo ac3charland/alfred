@@ -9,18 +9,18 @@ import { type SupabaseEnv, fetchJson, restQueryUrl } from '../supabase';
 const JSON_NULL: unknown = JSON.parse('null');
 
 /**
- * One claim as the RPC returns it — JSON nulls for the other kinds' fields. A `morning_digest`
- * claim carries none: the tick reads the digest's facts separately.
+ * One claim as the RPC returns it — JSON nulls for the other kinds' fields. A `morning_digest` or
+ * `comms_today_overdue` claim carries none: the tick reads its facts separately.
  */
 export interface NotificationClaim {
   id: string;
-  kind: 'comms_asap' | 'task_due' | 'morning_digest';
+  kind: 'comms_asap' | 'task_due' | 'morning_digest' | 'comms_asap_overdue' | 'comms_today_overdue';
   attempts: number;
-  /** comms_asap: the roster name, else the sender's name, else their handle. */
+  /** comms_asap, comms_asap_overdue: the roster name, else the sender's name, else their handle. */
   sender: string | null;
-  /** comms_asap: the account's label. */
+  /** comms_asap, comms_asap_overdue: the account's label. */
   account: string | null;
-  /** comms_asap: the current verdict's one-line ask. */
+  /** comms_asap, comms_asap_overdue: the current verdict's one-line ask. */
   ask: string | null;
   /** task_due: the task's title. */
   title: string | null;
@@ -31,14 +31,15 @@ export interface NotificationClaim {
 /**
  * Claim this tick's pings: the retries first, then whatever just became true, at most `limit`.
  * `zone` is the IANA zone a task's floating due time and the digest time are read in.
- * `digestTime` (`HH:MM`) turns the morning digest on; omitted, the RPC claims no new digest.
+ * `digest` and `todayAlert` (`HH:MM`) turn the morning digest and the evening round-up on; without
+ * one, the RPC claims no new one.
  */
 export function claimNotifications(
   env: SupabaseEnv,
   now: Date,
   zone: string,
   limit: number,
-  digestTime?: string,
+  times: { digest?: string | undefined; todayAlert?: string | undefined } = {},
 ): Promise<NotificationClaim[]> {
   return fetchJson<NotificationClaim[]>(
     env,
@@ -49,8 +50,10 @@ export function claimNotifications(
         p_now: now.toISOString(),
         p_zone: zone,
         p_limit: limit,
-        // Omitted rather than null when off: the parameter defaults to NULL.
-        ...(digestTime === undefined ? {} : { p_digest_time: digestTime }),
+        p_asap_overdue: true,
+        // Left out of the JSON when undefined: both parameters default to NULL, which is off.
+        p_digest_time: times.digest,
+        p_today_alert_time: times.todayAlert,
       }),
     },
     'POST rpc/claim_notifications',
@@ -114,6 +117,16 @@ export async function recordUncertainAttempt(
     env,
     restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
     { method: 'PATCH', body: JSON.stringify({ attempts: attempts + 1, last_error: error }) },
+    `PATCH notifications (${id})`,
+  );
+}
+
+/** Give up on a claim with nothing left to say: its subject was dealt with before it was built. */
+export async function abandonClaim(env: SupabaseEnv, id: string, at: Date): Promise<void> {
+  await fetchJson<unknown[]>(
+    env,
+    restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
+    { method: 'PATCH', body: JSON.stringify({ abandoned_at: at.toISOString() }) },
     `PATCH notifications (${id})`,
   );
 }

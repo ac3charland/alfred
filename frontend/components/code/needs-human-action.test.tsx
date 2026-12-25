@@ -212,6 +212,12 @@ describe('NeedsHumanAction', () => {
       makeStory('e', { priority: 20, factory_state: 'needs_refinement' }),
       makeStory('f', { priority: 60, factory_state: 'done' }),
       makeStory('g', { priority: 70, factory_state: 'blocked' }),
+      // Its agent is still changing the code, so listing it would invite an early merge.
+      makeStory('h', {
+        priority: 5,
+        factory_state: 'in_agent_review',
+        implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/2',
+      }),
     ]);
     // Only in_refinement / ready_for_dev / ready_for_review survive, ranked by priority.
     expect(rowOrder()).toEqual(['ALF-c', 'ALF-d', 'ALF-b']);

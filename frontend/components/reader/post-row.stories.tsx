@@ -16,6 +16,7 @@ import {
   makeResearchPost,
   makeRoundupOverview,
 } from '@/lib/reader/fixtures';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider, useReaderPosts } from '@/lib/stores/reader-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
@@ -94,15 +95,13 @@ const withProviders: Decorator = (Story, context) => {
   const configured = context.parameters['instapaperConfigured'] as boolean | undefined;
   return (
     <ToastProvider>
-      <ReaderProvider
-        initialPosts={[row]}
-        initialHealth={NO_READER_HEALTH}
-        instapaperConfigured={configured ?? true}
-      >
-        <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
-          <Story />
-        </ReaderSettingsProvider>
-      </ReaderProvider>
+      <InstapaperConfigProvider configured={configured ?? true}>
+        <ReaderProvider initialPosts={[row]} initialHealth={NO_READER_HEALTH}>
+          <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
+            <Story />
+          </ReaderSettingsProvider>
+        </ReaderProvider>
+      </InstapaperConfigProvider>
     </ToastProvider>
   );
 };

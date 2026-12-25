@@ -170,6 +170,11 @@ export function HabitSentenceForm({
   const [addKind, setAddKind] = React.useState<CriterionKind | undefined>();
   const nameRef = React.useRef<HTMLInputElement>(null);
 
+  // A criterion's text leaves the page with its popover and lives on only in this form's state, so
+  // the form says itself when a reload for a new deployment would lose it (lib/deployment).
+  const values = JSON.stringify([name, criteria, activeDays, allowance]);
+  const [openedWith] = React.useState(values);
+
   // The cadence is frozen the moment there is one day to protect — and the count that froze it
   // is what the explanation quotes, so the two travel together rather than as a flag and a value.
   const lockedBy = logged !== undefined && logged.count > 0 ? logged : undefined;
@@ -224,7 +229,7 @@ export function HabitSentenceForm({
         {description}
       </DialogDescription>
 
-      <div className="mt-5 flex flex-col gap-3">
+      <div className="mt-5 flex flex-col gap-3" data-unsaved={values !== openedWith}>
         <TextField
           aria-label="Habit name"
           value={name}

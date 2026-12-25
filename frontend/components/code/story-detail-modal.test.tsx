@@ -1119,6 +1119,7 @@ describe('StoryDetailModal', () => {
         'In Refinement',
         'Ready for Dev',
         'In Development',
+        'Agent Review',
         'Ready for Review',
         'Done',
       ]);
@@ -1136,8 +1137,8 @@ describe('StoryDetailModal', () => {
       await user.click(dialog.getByRole('button', { name: statusTrigger }));
       await screen.findByRole('menu');
       // Radix portals set pointer-events:none on the body, so select via the keyboard —
-      // five steps down from the trigger lands on the fifth lane, Ready for Review.
-      await user.keyboard('[ArrowDown][ArrowDown][ArrowDown][ArrowDown][ArrowDown][Enter]');
+      // six steps down from the trigger lands on the sixth lane, Ready for Review.
+      await user.keyboard(`${'[ArrowDown]'.repeat(6)}[Enter]`);
 
       expect(mockUpdateCodeState).toHaveBeenCalledWith('ALF-42', 'ready_for_review', {});
     });

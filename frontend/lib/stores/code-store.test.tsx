@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
+import { deploymentGate } from '@/lib/deployment';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeSessionLink, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -11,10 +12,13 @@ import {
   CodeProvider,
   DEFAULT_BACKLOG_STATUSES,
   HAPPY_PATH_STATES,
+  HUMAN_REVIEW_STATUSES,
   PRIORITY_SYNC_DEBOUNCE_MS,
+  STATE_LABELS,
   codeItemToStoryPatch,
   codeReducer,
   isEscapeState,
+  laneStateFor,
   useBacklog,
   useCodeActions,
   useEpics,
@@ -355,17 +359,38 @@ async function syncPriorityWrites() {
 
 describe('code-store', () => {
   describe('HAPPY_PATH_STATES', () => {
-    it('lists the six happy-path states in board order and excludes the escape states', () => {
+    it('lists the happy-path states in board order and excludes the escape states', () => {
       expect([...HAPPY_PATH_STATES]).toEqual([
         'needs_refinement',
         'in_refinement',
         'ready_for_dev',
         'in_development',
+        'in_agent_review',
         'ready_for_review',
         'done',
       ]);
       expect(HAPPY_PATH_STATES).not.toContain('blocked');
       expect(HAPPY_PATH_STATES).not.toContain('abandoned');
+    });
+  });
+
+  describe('in_agent_review', () => {
+    it('is labelled Agent Review', () => {
+      expect(STATE_LABELS.in_agent_review).toBe('Agent Review');
+    });
+
+    it('asks nothing of the human, so it is no human-review status', () => {
+      expect(HUMAN_REVIEW_STATUSES).not.toContain('in_agent_review');
+    });
+
+    it('counts as outstanding, so the Backlog shows it by default', () => {
+      expect(DEFAULT_BACKLOG_STATUSES).toContain('in_agent_review');
+    });
+
+    it('keeps a story blocked from it in its lane', () => {
+      expect(laneStateFor({ factory_state: 'blocked', blocked_from: 'in_agent_review' })).toBe(
+        'in_agent_review',
+      );
     });
   });
 
@@ -424,7 +449,7 @@ describe('code-store', () => {
       expect(result.current.activeEpics.map((board) => board.epic.id)).toEqual(['e1', 'e2']);
     });
 
-    it('always produces the six happy-path lanes per epic, in order', () => {
+    it('always produces every happy-path lane per epic, in order', () => {
       const { result } = renderHook(() => useProjectBoard('p1'), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [makeEpic('e1', 'p1')] }),
       });
@@ -4083,6 +4108,50 @@ describe('code-store', () => {
       );
 
       expect(findStoryState(result.current)).toBe('ready_for_dev');
+    });
+
+    it('holds every pushed change while the deployment gate does (ALF-297)', () => {
+      const waiting: (() => void)[] = [];
+      jest.spyOn(deploymentGate, 'land').mockImplementation((apply) => {
+        waiting.push(apply);
+      });
+      const story = makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', factory_state: 'in_refinement' });
+      const { result } = renderHook(
+        () => ({
+          board: useProjectBoard('p1'),
+          epics: useEpics(),
+          sessions: useStorySessions(story),
+        }),
+        { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }) },
+      );
+
+      emitUpdate(
+        makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'ready_for_dev' }),
+      );
+      emitEpicUpdate({ ...epic, spec_path: 'docs/specs/epics/ALF-1.html' });
+      act(() => {
+        mockSessionRealtimeHandler?.({
+          eventType: 'INSERT',
+          new: {
+            session_id: 'session_a',
+            ref: 'ALF-42',
+            repo: 'ac3charland/alfred',
+            lane: 'implementation',
+            session_created_at: '2026-11-20T15:14:00Z',
+          },
+          old: {},
+        });
+      });
+      expect(findStoryState(result.current.board)).toBe('in_refinement');
+      expect(result.current.epics[0]?.spec_path).toBeNull();
+      expect(result.current.sessions).toEqual([]);
+
+      act(() => {
+        for (const apply of waiting) apply();
+      });
+      expect(findStoryState(result.current.board)).toBe('ready_for_dev');
+      expect(result.current.epics[0]?.spec_path).toBe('docs/specs/epics/ALF-1.html');
+      expect(result.current.sessions).toHaveLength(1);
     });
 
     it('ignores an UPDATE for an item_id not in the store (no-op, no resurrection)', () => {

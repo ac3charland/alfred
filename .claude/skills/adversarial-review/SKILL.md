@@ -54,8 +54,11 @@ anchors the reviewer and defeats the point. Give it:
   there is none and why (the repo exempts the change, or the human waived it). Judge its
   *evidence* — open every screenshot and captured output, and check it's current; the prose is the
   author's claim, not proof — against what was asked (the ticket and its spec or plan), in the form
-  the repo's demo conventions call for (a UI change shown, not test output). If it doesn't show each
-  required behavior actually happening — or there's no demo where the repo owes one — that is the
+  the repo's demo conventions call for (a UI change shown, not test output). Where those
+  conventions call for a coverage table, a doc without one is a finding. Check the table against that
+  source, not against itself: every criterion has a row, each link shows what its row claims, and each
+  *Not shown* row really has nothing to observe and names a test that pins it. If the doc doesn't show
+  each required behavior actually happening — or there's no demo where the repo owes one — that is the
   report's **first finding**, ahead of the code findings: a diff that reads right can still do the
   wrong thing. It then finishes the code review; the round isn't spent on the demo alone.
 - **Its job and report:** the block below, as written.
@@ -131,3 +134,9 @@ verdict, then one line per finding with its disposition — *fixed* (the commit)
 *answered*, or *raised with the human*. No findings is still a line. The human audits your declines
 here, so a decline without a reason is a bug. Leave the `alfred` block exactly as it was; the CI
 check re-reads it on every edit.
+
+**Last, mark the PR ready for review** — `gh pr ready`, or the ready-for-review endpoint your
+environment offers. It opened as a draft so nobody could merge code you were still changing; the
+flip is what hands it to the human. Do it however the round ended — findings or none, no reviewer
+available — and straight after opening if the ticket asked for no review. Never finish with the PR
+still a draft.

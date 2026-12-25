@@ -96,6 +96,7 @@ function prPayload(overrides: {
   action?: string;
   body?: string;
   merged?: boolean;
+  draft?: boolean;
   mergeSha?: string;
   fullName?: string;
 }): unknown {
@@ -105,6 +106,8 @@ function prPayload(overrides: {
       body: overrides.body ?? '',
       html_url: 'https://github.com/ac3charland/alfred/pull/5',
       merged: overrides.merged ?? false,
+      // Left off entirely unless a test sets it, like a payload that has no such field.
+      ...(overrides.draft === undefined ? {} : { draft: overrides.draft }),
       merge_commit_sha: overrides.mergeSha ?? undefined,
     },
     repository: { full_name: overrides.fullName ?? 'ac3charland/alfred' },
@@ -181,7 +184,7 @@ describe('worker.fetch', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -191,7 +194,7 @@ describe('worker.fetch', () => {
     const { response } = await invoke(new Request('https://worker.dev/'));
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -206,7 +209,7 @@ describe('worker.fetch', () => {
       CLASSIFIER_TIMEZONE: 'Europe/London',
     });
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -242,6 +245,14 @@ describe('worker.fetch', () => {
     );
     expect(await healthLine({ DIGEST_TIME: '7am', DIGEST_MODEL: 'claude-sonnet-5' })).toContain(
       '; digest off (DIGEST_TIME invalid); ',
+    );
+  });
+
+  it('GET / reports the evening round-up’s time, or that it is off and why', async () => {
+    expect(await healthLine({ TODAY_ALERT_TIME: '20:10' })).toContain('; today alert 20:10; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '' })).toContain('; today alert off; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '8pm' })).toContain(
+      '; today alert off (TODAY_ALERT_TIME invalid); ',
     );
   });
 
@@ -528,6 +539,76 @@ describe('worker.fetch', () => {
     expect(url).toBe('https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42');
     expect(init.body).toContain('"factory_state":"ready_for_review"');
     expect(init.body).toContain('"implementation_pr_url"');
+  });
+
+  describe('an implementation PR in draft (the agent review gate)', () => {
+    const body = alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']);
+
+    /** Deliver one event and report the PATCH it made and the Worker's answer. */
+    async function deliver(
+      overrides: Parameters<typeof prPayload>[0],
+      matchedRefs?: string[],
+    ): Promise<{ urls: string[]; patch: unknown; answer: unknown }> {
+      const spy = mockRoutedFetch(matchedRefs === undefined ? {} : { matchedRefs });
+      const { response } = await invoke(await webhookRequest(prPayload({ body, ...overrides })));
+      const calls = spy.mock.calls as [string, RequestInit][];
+      expect(response.status).toBe(200);
+      return {
+        urls: calls.map(([url]) => url),
+        patch: JSON.parse(calls[0]?.[1].body as string),
+        answer: await response.json(),
+      };
+    }
+
+    it('opened as a draft holds the story in agent review and records the PR', async () => {
+      const { urls, patch, answer } = await deliver({ action: 'opened', draft: true });
+      expect(answer).toEqual({ ok: true, tickets: ['ALF-42'], state: 'in_agent_review' });
+      expect(patch).toEqual({
+        factory_state: 'in_agent_review',
+        implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/5',
+      });
+      // Opening is unconditional — no state guard on the URL.
+      expect(urls).toEqual(['https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42']);
+    });
+
+    it('opened with draft: false goes straight to ready for review', async () => {
+      const { answer } = await deliver({ action: 'opened', draft: false });
+      expect(answer).toMatchObject({ state: 'ready_for_review' });
+    });
+
+    it('marked ready → ready for review, guarded by the current state', async () => {
+      const { urls, patch, answer } = await deliver({ action: 'ready_for_review', draft: false });
+      expect(answer).toEqual({ ok: true, tickets: ['ALF-42'], state: 'ready_for_review' });
+      expect(patch).toEqual({ factory_state: 'ready_for_review' });
+      expect(urls).toEqual([
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42&factory_state=in.(in_development,in_agent_review)',
+      ]);
+    });
+
+    it('converted back to draft → agent review, guarded by the current state', async () => {
+      const { urls, patch } = await deliver({ action: 'converted_to_draft', draft: true });
+      expect(patch).toEqual({ factory_state: 'in_agent_review' });
+      expect(urls).toEqual([
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42&factory_state=in.(in_development,ready_for_review)',
+      ]);
+    });
+
+    it('answers ok with no tickets when the guard matches no row (a late event)', async () => {
+      const { answer } = await deliver({ action: 'ready_for_review' }, []);
+      expect(answer).toMatchObject({ ok: true, tickets: [] });
+    });
+
+    it('guards every ref of a PR that names several', async () => {
+      const { urls, answer } = await deliver({
+        action: 'ready_for_review',
+        body: alfredBlock(['alfred-ticket: ALF-1, ALF-2', 'phase: implementation']),
+      });
+      expect(answer).toMatchObject({ tickets: ['ALF-1', 'ALF-2'] });
+      expect(urls).toHaveLength(2);
+      for (const url of urls) {
+        expect(url).toContain('&factory_state=in.(in_development,in_agent_review)');
+      }
+    });
   });
 
   it('snapshots the spec when a refinement PR merges', async () => {
@@ -1104,6 +1185,11 @@ describe('worker.scheduled', () => {
     expect(shipped('CLASSIFIER_MODEL')).toBe('claude-haiku-5-5');
     expect(shipped('READER_MODEL')).toBe('claude-sonnet-5-5');
     expect(shipped('DIGEST_MODEL')).toBe('claude-sonnet-5-5');
+  });
+
+  it('ships the evening round-up at 20:10', () => {
+    const toml = readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+    expect(/^TODAY_ALERT_TIME = "([^"]+)"$/m.exec(toml)?.[1]).toBe('20:10');
   });
 
   it('names an unrecognised cron in the log rather than taking the tick path in silence', async () => {

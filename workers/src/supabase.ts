@@ -8,7 +8,7 @@
  * SERVICE_ROLE key, which bypasses RLS — that is the trusted webhook ingress the schema's RLS
  * comment calls out. Keep that key a Worker secret; it must never reach the browser.
  */
-import type { TicketUpdate } from './transitions';
+import type { FactoryState, TicketUpdate } from './transitions';
 import type { ClosedWorld, SweepItem, WorldEpic, WorldFolder, WorldProject } from './verdict';
 
 export interface SupabaseEnv {
@@ -42,15 +42,19 @@ export function headers(env: SupabaseEnv): Record<string, string> {
  * no-op. Throws on a non-2xx response so the handler can log a real failure.
  *
  * `code_items` and `epics` both key on `ref` (from one shared per-project counter) and name their
- * spec/PR columns identically, so the two exported wrappers below differ only in the table.
+ * spec/PR columns identically, so the two exported wrappers below differ only in the table — bar
+ * `fromStates`, which only a story can use: it narrows the PATCH to a row currently in one of
+ * those states, so a row that has moved on counts as 0 updated, exactly like an unknown ref.
  */
 async function patchByRef(
   env: SupabaseEnv,
   table: string,
   ref: string,
   updates: TicketUpdate | SpecSnapshot,
+  fromStates?: FactoryState[],
 ): Promise<number> {
-  const response = await fetch(restUrl(env, table, ref), {
+  const guard = fromStates === undefined ? '' : `&factory_state=in.(${fromStates.join(',')})`;
+  const response = await fetch(`${restUrl(env, table, ref)}${guard}`, {
     method: 'PATCH',
     headers: headers(env),
     body: JSON.stringify(updates),
@@ -67,13 +71,14 @@ async function patchByRef(
   return rows.length;
 }
 
-/** PATCH a `code_items` (story) row by its `ref`. */
+/** PATCH a `code_items` (story) row by its `ref`, optionally only from one of `fromStates`. */
 export function patchCodeItem(
   env: SupabaseEnv,
   ref: string,
   updates: TicketUpdate | SpecSnapshot,
+  fromStates?: FactoryState[],
 ): Promise<number> {
-  return patchByRef(env, 'code_items', ref, updates);
+  return patchByRef(env, 'code_items', ref, updates, fromStates);
 }
 
 /** PATCH an `epics` row by its `ref` — the epic-refinement phase's target. */
@@ -177,6 +182,8 @@ export async function fetchEligibleItems(
     dispatched_at: 'is.null',
     classified_at: 'is.null',
     classify_attempts: `lt.${String(options.attemptCeiling)}`,
+    // Nothing is ever written onto an article, so judging one would waste a call.
+    item_type: 'neq.article',
     select:
       'id,title,notes,raw_capture,source_url,item_type,priority,due_date,due_time,folder_id,intended_project_id,intended_epic_id,classify_attempts',
     order: 'created_at.asc',
