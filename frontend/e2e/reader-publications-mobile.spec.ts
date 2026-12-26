@@ -16,7 +16,7 @@ import { expect, test } from './support/fixtures';
 test.use({ viewport: { width: 390, height: 844 } });
 
 const LONG_NAME = 'Some Substack I stopped reading';
-const SHORT_NAME = 'Stratechery';
+const SHORT_NAME = 'Import AI';
 
 async function box(locator: Locator) {
   const measured = await locator.boundingBox();
@@ -32,7 +32,7 @@ test('a long publication name moves the controls to a second row instead of over
     commAccounts: [makeCommAccount('Gmail personal', { key: 'gmail-personal' })],
     readerPublications: [
       makeReaderPublication(LONG_NAME, { handle: 'quietletter@substack.com', source: 'auto' }),
-      makeReaderPublication(SHORT_NAME, { handle: 'email@stratechery.com', source: 'owner' }),
+      makeReaderPublication(SHORT_NAME, { handle: 'importai@substack.com', source: 'owner' }),
     ],
   });
   await page.goto('/reader/publications');

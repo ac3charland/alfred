@@ -146,6 +146,20 @@ export const KnowledgeClassified: Story = {
   parameters: { store: { wiki: { writable: true } } },
 };
 
+// An article row — a captured link bound for the Reader: the open book fills the checkbox slot, and
+// with Instapaper connected the green pip says Dispatch will send it. It wears no provenance mark,
+// because the classifier never judges one.
+export const ArticleClassified: Story = {
+  args: {
+    node: {
+      ...BASE_NODE,
+      item_type: 'article',
+      title: 'https://worksinprogress.example/issue/why-ferries-are-late',
+    },
+  },
+  parameters: { store: { instapaperConfigured: true } },
+};
+
 // A subtask row: title + affordances and no row badge (ALF-67/ALF-224 removed it everywhere).
 // ── ALF-129 — an epic under construction: a code parent with ordered code children. ──
 

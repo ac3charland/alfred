@@ -100,17 +100,6 @@ function isDueInSubtree(node: Node, today: string): boolean {
   return node.children.some((child) => child.status === 'active' && isDueInSubtree(child, today));
 }
 
-/** Stable insertion sort — `Array#sort` is banned and `toSorted` is past the ES2022 target. */
-function stableSorted<T>(items: readonly T[], compare: (a: T, b: T) => number): T[] {
-  const sorted: T[] = [];
-  for (const item of items) {
-    const at = sorted.findIndex((existing) => compare(existing, item) > 0);
-    if (at === -1) sorted.push(item);
-    else sorted.splice(at, 0, item);
-  }
-  return sorted;
-}
-
 /**
  * The forest's roots, newest first (the order `buildTree` leaves them in, which a full tie
  * preserves). A row whose parent is not in the list is a root, as it is there.
@@ -123,7 +112,7 @@ function buildRoots(rows: readonly DigestTaskRow[]): Node[] {
     if (parent === undefined) roots.push(node);
     else parent.children.push(node);
   }
-  return stableSorted(roots, (a, b) =>
+  return roots.toSorted((a, b) =>
     a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
   );
 }
@@ -159,12 +148,13 @@ export function rankDue(rows: readonly DigestTaskRow[], today: string): DueRow[]
   const keyed = buildRoots(rows)
     .filter((node) => node.status === 'active' && isDueInSubtree(node, today))
     .map((node) => ({ node, key: effectiveKey(node) }));
-  return stableSorted(
-    keyed,
-    (a, b) =>
-      compareKey(a.key, b.key) || Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
-  ).map(({ node, key }) => {
-    const label = labelFor(node, key, today);
-    return label === undefined ? { title: node.title } : { title: node.title, label };
-  });
+  return keyed
+    .toSorted(
+      (a, b) =>
+        compareKey(a.key, b.key) || Date.parse(a.node.created_at) - Date.parse(b.node.created_at),
+    )
+    .map(({ node, key }) => {
+      const label = labelFor(node, key, today);
+      return label === undefined ? { title: node.title } : { title: node.title, label };
+    });
 }

@@ -3,7 +3,6 @@
 import * as React from 'react';
 
 import { computeInsertOrder } from '@/lib/dnd/reorder-subtask';
-import { stableSorted } from '@/lib/sort';
 import { useTaskActions, useTasks } from '@/lib/stores/tasks-store';
 import type { ItemNode } from '@/lib/tree';
 
@@ -40,12 +39,9 @@ export function useSubtaskReorder(
   const orderedActiveSiblings = React.useMemo(
     () =>
       isActiveSubtask && node.parent_id !== null
-        ? stableSorted(
-            allTasks.filter(
-              (task) => task.parent_id === node.parent_id && task.status === 'active',
-            ),
-            (a, b) => a.sort_order - b.sort_order,
-          )
+        ? allTasks
+            .filter((task) => task.parent_id === node.parent_id && task.status === 'active')
+            .toSorted((a, b) => a.sort_order - b.sort_order)
         : [],
     [isActiveSubtask, node.parent_id, allTasks],
   );

@@ -85,15 +85,23 @@ const viewGrant: Rule = {
 };
 
 /**
- * The numbers two already-applied migrations share, each with the exact filenames that share it.
- * The applier's ledger is keyed by filename, so renaming either file of a pair would make production
- * treat it as unapplied and run it again — these pairs stay as committed. Listing filenames (not just
- * numbers) means a third file arriving at one of these numbers still fails {@link uniqueNumber}.
+ * The numbers that several already-applied migrations share, each with the exact filenames that share it.
+ * The applier's ledger is keyed by filename, so renaming any of them would make production
+ * treat it as unapplied and run it again — they stay as committed. Listing filenames (not just
+ * numbers) means another file arriving at one of these numbers still fails {@link uniqueNumber}.
  */
 export const LEGACY_SHARED_NUMBERS: ReadonlyMap<number, ReadonlySet<string>> = new Map([
   [31, new Set(['0031_realtime_items.sql', '0031_respace_code_priority.sql'])],
   [41, new Set(['0041_project_color.sql', '0041_reader_instapaper_source.sql'])],
   [42, new Set(['0042_comm_reclassify_failed.sql', '0042_project_pr_ratio_exclusion.sql'])],
+  [
+    60,
+    new Set([
+      '0060_agent_review_state.sql',
+      '0060_article_item_type.sql',
+      '0060_unanswered_alerts.sql',
+    ]),
+  ],
 ]);
 
 /** The number a migration filename starts with (`0042_x.sql` → 42), or `undefined` when it has none. */
@@ -114,13 +122,13 @@ function formatNumber(number: number): string {
  * whichever merged first. It happens when two branches cut from the same `main` each take the next
  * number and both merge. Numbers are compared as integers, so `42_x.sql` and `0042_y.sql` clash. A
  * `.sql` file with no numeric prefix is still applied (the applier takes every `*.sql`) but can never
- * be checked for a clash, so it fails too. The legacy pairs in {@link LEGACY_SHARED_NUMBERS} are
+ * be checked for a clash, so it fails too. The legacy clashes in {@link LEGACY_SHARED_NUMBERS} are
  * tolerated exactly as committed.
  */
 const uniqueNumber: Rule = {
   name: 'unique-number',
   description:
-    'No two migrations may share a NNNN number (two applied legacy pairs excepted), and every .sql name must start with one.',
+    'No two migrations may share a NNNN number (applied legacy clashes excepted), and every .sql name must start with one.',
   check(migrations) {
     const byNumber = new Map<number, string[]>();
     const unnumbered: string[] = [];

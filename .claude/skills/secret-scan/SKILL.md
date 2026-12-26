@@ -8,7 +8,7 @@ description: >
   Trigger on:
   "secret-scan", "secretlint", "lint:secrets", "leaked secret", "credential in a commit",
   "found PostgreSQL connection string", ".secretlintrc", "refused to record", "SecretError",
-  or editing tools/secret-scan. For live-database demo evidence, see the showboat skill.
+  or editing tools/secret-scan. For live-database demo evidence, see the create-demo skill.
 ---
 
 # secret-scan — keep secrets out of the public repo

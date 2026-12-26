@@ -233,8 +233,7 @@ export function createWorkmailSource(
       found = forward.filter((uid) => uid > resume.uid);
     }
 
-    const ascending = [...found];
-    ascending.sort((a, b) => a - b);
+    const ascending = found.toSorted((a, b) => a - b);
     const requested = ascending.slice(0, MAX_MESSAGES_PER_MAILBOX);
     const fetched = await session.fetchUids(requested);
 

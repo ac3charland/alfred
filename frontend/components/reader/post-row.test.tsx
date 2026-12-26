@@ -14,7 +14,6 @@ import {
   makeRoundupOverview,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import { stableSorted } from '@/lib/sort';
 import { useArchivedPosts, useReaderPosts } from '@/lib/stores/reader-store';
 import type { Item, ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
@@ -277,11 +276,11 @@ describe('PostRow — floor-state placeholders and badges', () => {
 /** Every button and link inside `container`, by label, in the order they are drawn. */
 function verbsIn(container: HTMLElement): (string | null)[] {
   const scope = within(container);
-  return stableSorted(
-    [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')],
-    (left, right) =>
+  return [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')]
+    .toSorted((left, right) =>
       left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  ).map((element) => element.textContent);
+    )
+    .map((element) => element.textContent);
 }
 
 /** The verbs directly under the card, in the order drawn — the panel's footer is not among them. */
@@ -1087,6 +1086,34 @@ describe('PostRow — the summary stamp and Re-summarise', () => {
 
     expect(screen.getByText('claude-sonnet-5 · prompt v2 · Sep 16')).toBeInTheDocument();
   });
+
+  it.each([
+    ['a picked essay', 'essay', 'picked', 2, 'essay prompt v2 · auto-picked'],
+    ['a picked roundup', 'roundup', 'picked', 1, 'roundup prompt v1 · auto-picked'],
+    ['a failed pick', 'essay', 'failed', 2, 'essay prompt v2 · auto-pick failed'],
+    ['no pick', 'essay', null, 2, 'prompt v2'],
+  ])(
+    'says on the stamp how the kind was decided — %s',
+    async (_name, kind, pick, version, says) => {
+      const user = userEvent.setup();
+      renderReader(
+        <PostRow
+          post={post({
+            ...DONE,
+            prompt_version: version,
+            summary_kind: kind,
+            summary_kind_pick: pick,
+            overview: kind === 'roundup' ? makeRoundupOverview() : makeReaderOverview(),
+          })}
+          now={NOW}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+      expect(screen.getByText(`claude-sonnet-5 · ${says} · Sep 16`)).toBeInTheDocument();
+    },
+  );
 
   it('offers the ghost re-run beneath the overview, and queues the post', async () => {
     const user = userEvent.setup();

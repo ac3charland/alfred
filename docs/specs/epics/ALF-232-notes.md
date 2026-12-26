@@ -265,13 +265,9 @@ what a reader who wasn't here needs.
   specs. The one exception that writes to comms is a test: `renderWithProviders` mounts every
   module's provider, so the Reader store's new health refetch had to be stubbed in
   `comms-queue-view.test.tsx`.
-- **`settle()` is duplicated, and that is a debt rather than a design.** The Reader needs comms'
-  promise-swallowing helper, and the honest fix is one shared `lib/` helper both callers import —
-  a behaviour helper's place under the frontend-architecture skill, which names "defined
-  identically in two files" as an anti-pattern. That fix edits comms' own files, which this story
-  deliberately does not, so `components/reader/publications-settle.ts` is a copy until the
-  consolidation happens. Same for `publications.styles.ts`'s three card strings, and next to
-  folding comms' `AccountDot` onto the new `StatusDot`.
+- **`publications.styles.ts` restates comms' three card strings.** Sharing them edits comms' own
+  files, which this story deliberately does not; it sits next to folding comms' `AccountDot` onto
+  the new `StatusDot`.
 - **The paywalled-teaser marker from Story 1's handoff was not built** — nothing detects the cut,
   and `headline` is still stored and unrendered.
 
@@ -282,3 +278,24 @@ what a reader who wasn't here needs.
   built it can't reach instapaper.com. Check on the first real send to the Reader: if the article
   arrives with eyebrow `substack.com`, Instapaper kept the wrapper (`siteOf` reads the bookmark's
   URL) — record the answer here. — `frontend/lib/instapaper/bookmark.ts` (`buildLinkBookmarkParams`)
+
+## ALF-347 build notes (To Inbox)
+
+The To Inbox leg turns the owner's own TODO highlight notes into Inbox items. It never reads or
+writes `reader_posts`, so the epic's D1 (a post is never an item) still holds; it lives here because
+it shares To Reader's client, secrets and header dot. — `workers/src/to-inbox/`
+
+- **It shares the notify cron, not the Reader's.** The account has no trigger left and the Reader
+  tick spends up to 48 of its 50 subrequests. The leg runs after the notify tick at scheduled
+  minutes 2, 7, 12 … 57, needs up to 14 subrequests (`TO_INBOX_SUBREQUESTS`), and is skipped when
+  `NotifyTickSummary.subrequests` leaves fewer. Anything added to the notify tick must count its
+  fetches there, or the leg can run the invocation past 50. — `workers/src/index.ts`
+- **A highlight's `position` is not its place in the article.** Instapaper's v1 docs call it that; v2
+  defines it as which occurrence of the same text is marked. The leg orders by `time`, then
+  `highlight_id`. To Wiki (the `knowledge` repo, ALF-263) sorts excerpts by `position`, so check
+  whether they come out in article order.
+- **Unconfirmed against live Instapaper:** `bookmarks/move` on `/api/1/`, and `highlights` in the
+  1.1 listing, are from the docs and the knowledge repo's use; the cloud session made no live call.
+  The first real article is the check, and a wrong guess turns the header's Instapaper dot red.
+- **xAuth is switched off on 2027-09-30.** Existing tokens keep working, but
+  `npm run instapaper:token -w frontend` can't mint a new one after that.

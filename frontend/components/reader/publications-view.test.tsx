@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -24,12 +24,18 @@ jest.mock('@/lib/api-client', () => ({
 const NOW = new Date('2026-09-18T12:00:00.000Z');
 
 /** A promise the test settles by hand, so a request can be held in flight. */
-function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
+function deferred<T>(): {
+  promise: Promise<T>;
+  settle: (value: T) => void;
+  fail: (error: Error) => void;
+} {
   let settle!: (value: T) => void;
-  const promise = new Promise<T>((resolve) => {
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => {
     settle = resolve;
+    fail = reject;
   });
-  return { promise, settle };
+  return { promise, settle, fail };
 }
 
 describe('PublicationsView', () => {
@@ -229,13 +235,14 @@ describe('PublicationsView', () => {
 
     const items = screen.getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual([
+      'Auto-pickEssay or Roundup, chosen for each post',
       'EssayWhat’s new, the evidence, the argument',
       'RoundupHighlights, and the links worth reading',
       'AlertsOnly sales, security, actions, changes — else archived',
     ]);
   });
 
-  it('shows each card’s kind on its chip, Essay by default', () => {
+  it('shows each card’s kind on its chip, Auto-pick by default', () => {
     renderWithProviders(<PublicationsView now={NOW} />, {
       readerSettings: {
         publications: [
@@ -249,8 +256,71 @@ describe('PublicationsView', () => {
       screen.getByRole('button', { name: 'Summary type for Import AI: Roundup' }),
     ).toHaveTextContent('Roundup');
     expect(
-      screen.getByRole('button', { name: 'Summary type for Second Thoughts: Essay' }),
-    ).toHaveTextContent('Essay');
+      screen.getByRole('button', { name: 'Summary type for Second Thoughts: Auto-pick' }),
+    ).toHaveTextContent('Auto-pick');
+  });
+
+  it('reads a stored kind it doesn’t know as Auto-pick', () => {
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: {
+        publications: [makeReaderPublicationListItem('Import AI', { summary_kind: 'interview' })],
+      },
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers the same four on a card, in the same order', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: [makeReaderPublicationListItem('Import AI')] },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
+
+    const picker = await screen.findByRole('dialog');
+    expect(
+      within(picker)
+        .getAllByRole('button')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Auto-pickEssay or Roundup, chosen for each post',
+      'EssayWhat’s new, the evidence, the argument',
+      'RoundupHighlights, and the links worth reading',
+      'AlertsOnly sales, security, actions, changes — else archived',
+    ]);
+  });
+
+  it('clears a pin when Auto-pick is chosen, and puts it back when the write fails', async () => {
+    const publication = makeReaderPublicationListItem('Import AI', {
+      id: 'pub-1',
+      summary_kind: 'alerts',
+    });
+    const mockUpdate = jest.mocked(apiClient.updateReaderPublication);
+    const updated = deferred<ReaderPublication>();
+    mockUpdate.mockReturnValue(updated.promise);
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: [publication] },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Alerts' }));
+    await user.click(screen.getByRole('button', { name: /^Auto-pick/ }));
+
+    expect(mockUpdate).toHaveBeenCalledWith('pub-1', { summary_kind: null });
+    expect(
+      screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      updated.fail(new Error('boom'));
+      await updated.promise.catch(() => {});
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Summary type for Import AI: Alerts' }),
+    ).toBeInTheDocument();
   });
 
   it('changes a card’s kind in one pick, before the write settles', async () => {
@@ -263,7 +333,7 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [publication] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
     await user.click(screen.getByRole('button', { name: /^Roundup/ }));
 
     expect(mockUpdate).toHaveBeenCalledWith('pub-1', { summary_kind: 'roundup' });
@@ -284,11 +354,11 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [publication] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
     await user.click(screen.getByRole('button', { name: /^Alerts/ }));
 
     expect(
-      await screen.findByRole('button', { name: 'Summary type for Import AI: Essay' }),
+      await screen.findByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
     ).toBeInTheDocument();
   });
 
@@ -300,8 +370,8 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [makeReaderPublicationListItem('Import AI')] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
-    await user.click(screen.getByRole('button', { name: /^Essay/ }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
+    await user.click(screen.getByRole('button', { name: /^Auto-pick/ }));
 
     expect(mockUpdate).not.toHaveBeenCalled();
   });
@@ -318,7 +388,7 @@ describe('PublicationsView', () => {
 
     const button = screen.getByRole('button', { name: /add ben's bites as/i });
     await user.click(button);
-    await user.click(screen.getByRole('menuitem', { name: /essay/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^Essay/ }));
 
     expect(button).toBeDisabled();
 
@@ -561,7 +631,7 @@ describe('PublicationsView — feeds', () => {
       screen.getByText(`${FEED_URL} · last post Sep 16 · checked 12m ago`),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /summary type for mlarson\.org: essay/i }),
+      screen.getByRole('button', { name: /summary type for mlarson\.org: auto-pick/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enabled' })).toHaveAttribute(
       'title',

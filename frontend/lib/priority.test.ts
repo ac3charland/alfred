@@ -9,7 +9,6 @@ import {
   priorityRank,
   rankByPriority,
 } from '@/lib/priority';
-import { stableSorted } from '@/lib/sort';
 import type { ItemNode } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
@@ -162,7 +161,7 @@ describe('compareKey', () => {
       item('high', null),
       item('medium', null),
     ].map((i) => ownKey(i));
-    const order = stableSorted(keys, compareKey);
+    const order = keys.toSorted(compareKey);
     expect(order.map((k) => k.rank)).toStrictEqual([0, 1, 2, 3]);
   });
 
@@ -170,11 +169,7 @@ describe('compareKey', () => {
     const dated = ownKey(item('high', '2026-06-10'));
     const earlier = ownKey(item('high', '2026-06-01'));
     const noDue = ownKey(item('high', null));
-    expect(stableSorted([dated, noDue, earlier], compareKey)).toStrictEqual([
-      earlier,
-      dated,
-      noDue,
-    ]);
+    expect([dated, noDue, earlier].toSorted(compareKey)).toStrictEqual([earlier, dated, noDue]);
   });
 });
 

@@ -54,6 +54,12 @@
  * into `summary.failures`, which is what holds back `last_success_at`. Its outcome rides whichever
  * closing health write the tick makes; the two Gmail stops that make none send it on its own.
  *
+ * A POST WITH NO PINNED KIND IS PICKED FIRST (`pick.ts`), right before its summary and after the
+ * ceiling check, so a post nobody is about to summarise is never picked. Nothing is saved between
+ * the two: a post whose summary fails is picked again on its next try. A pick is not counted
+ * against the ceiling, and a failed one goes to `summary.pickFailures`, never `summary.failures` —
+ * the post is summarised as an essay, so the summariser is still landing.
+ *
  * THE LOOP IS SEQUENTIAL and bounded twice — by `READER_TICK_LIMIT` (the subrequest budget) and by
  * `READER_TICK_BUDGET_MS` (the wall clock). Rows the budget stops are simply still pending next
  * tick, which is what a cron whose backlog drains over several ticks is for.
@@ -90,6 +96,7 @@ import {
   recordRunSuccess,
 } from './health';
 import { type IntakeResult, NO_READABLE_BODY, intakePost } from './intake';
+import { type KindPick, pickSummaryKind } from './pick';
 import { READER_PROMPT_VERSIONS, RESEARCH_AUTHOR, RESEARCH_PUBLICATION } from './prompt';
 import { ReaderSweepError, runReaderRetention as sweepReaderText } from './retention';
 import {
@@ -115,9 +122,9 @@ import {
 import type {
   ReaderCeiling,
   ReaderEnv,
+  ReaderPostInput,
   ReaderSummaryKind,
   StoredReaderSummary,
-  SummaryInput,
   SummaryOutcome,
   WorklistRow,
 } from './types';
@@ -132,17 +139,20 @@ import { type RetryRow, fetchFresh, fetchRetries } from './worklist';
  * | Per tick | ceiling count · health start · discovery read · discovery upsert · roster read · pending-retry read · worklist read · token mint · health end | 9 |
  * | Per tick, To Reader leg | Instapaper `folders/list` · `bookmarks/list` · the "already a post?" read | 3 |
  * | Per tick, feed leg | the feed GET · the "already a post?" read · the feed stamp PATCH | 3 |
- * | Per fresh post | Gmail `messages.get` · insert post · stamp comms row · Anthropic ×2 (one SDK retry) · terminal patch | 6 |
- * | Per new bookmark | Instapaper `get_text` · insert post · Instapaper `archive` · Anthropic ×2 · terminal patch | 6 |
- * | Per new feed entry | (the entry page GET, for an excerpt only) · insert post · Anthropic ×2 · terminal patch | ≤ 5 |
+ * | Per fresh post | Gmail `messages.get` · insert post · stamp comms row · pick ×2 (one SDK retry) · summary ×2 (one SDK retry) · terminal patch | 8 |
+ * | Per new bookmark | Instapaper `get_text` · insert post · Instapaper `archive` · pick ×2 · summary ×2 · terminal patch | 8 |
+ * | Per new feed entry | (the entry page GET, for an excerpt only) · insert post · pick ×2 · summary ×2 · terminal patch | ≤ 7 |
  * | Per bookmark already a post | (restore PATCH) · Instapaper `archive` | ≤ 2 |
- * | Per retried pending post | lease CAS · Anthropic ×2 · terminal patch | 4 |
- * | Worst tick without a feed (six new bookmarks) | 9 + 3 + 6 × 6 | **48** |
- * | Worst tick with a feed (five posts) | 9 + 3 + 3 + 5 × 6 | **45** |
+ * | Per retried pending post | lease CAS · pick ×2 · summary ×2 · terminal patch | 6 |
+ * | Worst tick without a feed (four new bookmarks) | 9 + 3 + 4 × 8 | **44** |
+ * | Worst tick with a feed (three posts) | 9 + 3 + 3 + 3 × 8 | **39** |
+ *
+ * The pick is made only for a post with no pinned kind, so a post from a pinned publication costs
+ * two fewer.
  *
  * The feed leg pays for its three fetches by lowering the tick's post limit by one whenever it
  * fetches — a 304, a failure or a poll with nothing new included: the posts left for it and To
- * Reader are five, not six. Six fresh newsletters cost 9 + 6 × 6 = 45
+ * Reader are three, not four. Four fresh newsletters cost 9 + 4 × 8 = 41
  * and leave both legs no slot, so neither fetches anything.
  * Numbering a post's links for its Further reading list costs none of these: the HTML is already
  * in memory at intake, and a retry reads it in the select it already makes. The
@@ -154,14 +164,16 @@ import { type RetryRow, fetchFresh, fetchRetries } from './worklist';
  *
  * The roster read also carries every feed's columns, so choosing the due feed costs nothing.
  *
- * Adding one more fetch per post means dropping this limit to five; adding two means four.
+ * Five posts would need 52. Adding one more fetch per post still fits at four (48); adding two
+ * means dropping this limit to three.
  */
-export const READER_TICK_LIMIT = 6;
+export const READER_TICK_LIMIT = 4;
 
 /**
  * How long the tick will keep STARTING posts. A scheduled invocation has a fifteen-minute
- * wall clock, and six posts at the worst case (60 s × 2 attempts plus a Gmail read) is ~12.5
- * minutes of it — too close. Stopping at eight makes the worst case ~10.
+ * wall clock, and four posts at the worst case (a 10 s × 2 pick, then a 60 s × 2 summary, plus a
+ * Gmail read) is ~9.5 minutes of it. Stopping at eight keeps that bound whatever the limit is: the
+ * last post to start adds at most ~2.5.
  */
 export const READER_TICK_BUDGET_MS = 8 * 60_000;
 
@@ -222,6 +234,12 @@ export interface ReaderTickSummary {
   countedFailures: number;
   /** 429s, 5xxs, timeouts. The post stays pending with its attempt count untouched. */
   uncountedFailures: number;
+  /**
+   * One line per failed pick: the post's id and the reason. The post was summarised as an essay in
+   * the same tick, so these are not `failures` — they would hold back `last_success_at` while
+   * summaries are landing — and cost the post none of its attempts.
+   */
+  pickFailures: string[];
   /** Posts stored but not summarised because the daily ceiling was already spent. */
   skippedForCap: number;
   /** Posts left for the next tick because the eight-minute budget ran out. */
@@ -261,7 +279,8 @@ interface CeilingHolder {
 interface RosterRow {
   id: string;
   name: string;
-  summary_kind: ReaderSummaryKind;
+  /** JSON null for a publication on Auto-pick. */
+  summary_kind: ReaderSummaryKind | null;
   enabled: boolean;
   feed_url: string | null;
   feed_etag: string | null;
@@ -269,10 +288,13 @@ interface RosterRow {
   feed_checked_at: string | null;
 }
 
-/** One publication as the tick needs it: the name the model is told, and the kind it is asked. */
+/**
+ * One publication as the tick needs it: the name the model is told, and the kind the owner pinned —
+ * undefined on Auto-pick.
+ */
 interface RosterEntry {
   name: string;
-  kind: ReaderSummaryKind;
+  kind: ReaderSummaryKind | undefined;
 }
 
 /** The roster, keyed by publication id. */
@@ -316,11 +338,15 @@ interface Leg {
   unreached: number;
 }
 
-/** A post ready for the model: which row to patch, what to send, and the count to compare against. */
+/**
+ * A post ready for the model: which row to patch, what to send, the kind it is pinned to — undefined
+ * when the tick is to pick one — and the count to compare against.
+ */
 interface Prepared {
   kind: 'summarize';
   id: string;
-  input: SummaryInput;
+  input: ReaderPostInput;
+  pinned: ReaderSummaryKind | undefined;
   attempts: number;
 }
 
@@ -339,6 +365,7 @@ function emptySummary(failures: string[] = []): ReaderTickSummary {
     refused: 0,
     countedFailures: 0,
     uncountedFailures: 0,
+    pickFailures: [],
     skippedForCap: 0,
     skippedForBudget: 0,
     failures,
@@ -360,7 +387,7 @@ function utcMidnight(now: Date): Date {
 /**
  * The roster, read once and keyed by id: the worklist view carries the id but not the name or the
  * kind. The kind is read here, at summarise time, rather than stamped at intake — so a Retry
- * summary asks the publication's CURRENT kind.
+ * summary follows the publication's CURRENT setting, Auto-pick included.
  */
 async function readRoster(env: ReaderEnv): Promise<{ roster: Roster; feeds: FeedRow[] }> {
   const rows = await fetchJson<RosterRow[]>(
@@ -372,7 +399,9 @@ async function readRoster(env: ReaderEnv): Promise<{ roster: Roster; feeds: Feed
     'GET reader_publications',
   );
   return {
-    roster: new Map(rows.map((row) => [row.id, { name: row.name, kind: row.summary_kind }])),
+    roster: new Map(
+      rows.map((row) => [row.id, { name: row.name, kind: row.summary_kind ?? undefined }]),
+    ),
     feeds: rows.flatMap((row): FeedRow[] => {
       const feedUrl = row.feed_url ?? undefined;
       return feedUrl === undefined
@@ -393,12 +422,14 @@ async function readRoster(env: ReaderEnv): Promise<{ roster: Roster; feeds: Feed
 }
 
 /**
- * The kind a post is summarised as: its linked publication's, else an essay — a research report,
- * an article nothing links to a publication, and a newsletter whose roster row has gone all read
- * as the essay they were before kinds existed.
+ * The kind a post's linked publication is pinned to, or undefined for the tick to pick one: the
+ * publication is on Auto-pick, nothing links the post to one, or its roster row has gone.
  */
-function kindOf(publicationId: string | undefined, roster: Roster): ReaderSummaryKind {
-  return (publicationId === undefined ? undefined : roster.get(publicationId))?.kind ?? 'essay';
+function pinnedKind(
+  publicationId: string | undefined,
+  roster: Roster,
+): ReaderSummaryKind | undefined {
+  return publicationId === undefined ? undefined : roster.get(publicationId)?.kind;
 }
 
 /**
@@ -418,10 +449,8 @@ function toSummaryInput(
     canonical_url?: string | undefined;
   },
   publication: string,
-  kind: ReaderSummaryKind,
-): SummaryInput {
+): ReaderPostInput {
   return {
-    kind,
     publication,
     // `SummaryInput.author` is optional WITHOUT `| undefined`, so under
     // `exactOptionalPropertyTypes` the key has to be omitted rather than set to nothing.
@@ -472,7 +501,8 @@ async function prepareFresh(
       return {
         kind: 'summarize',
         id: result.id,
-        input: toSummaryInput(result.post, publication, kindOf(row.publication_id, context.roster)),
+        input: toSummaryInput(result.post, publication),
+        pinned: pinnedKind(row.publication_id, context.roster),
         attempts: 0,
       };
     }
@@ -508,8 +538,10 @@ async function prepareRetry(
     input: toSummaryInput(
       { ...row, author: retryAuthor(row), text },
       retryPublication(row, roster),
-      row.source === 'research' ? 'essay' : kindOf(row.publication_id, roster),
     ),
+    // A research report is a document alfred's own routine wrote, always in essay form, so there is
+    // nothing to pick.
+    pinned: row.source === 'research' ? 'essay' : pinnedKind(row.publication_id, roster),
     attempts: row.summarize_attempts,
   };
 }
@@ -623,8 +655,6 @@ async function prepareBookmark(
         kind: 'summarize',
         id: taken.id,
         input: {
-          // A freshly taken article is linked to no publication, so it reads as an essay.
-          kind: 'essay',
           publication: articlePublication(undefined, taken.site, context.roster),
           title: taken.title,
           receivedAt: context.now.toISOString(),
@@ -633,6 +663,8 @@ async function prepareBookmark(
           html: taken.html,
           canonicalUrl: taken.canonicalUrl,
         },
+        // A freshly taken article is linked to no publication, so nothing pins its kind.
+        pinned: undefined,
         attempts: 0,
       };
     }
@@ -775,7 +807,6 @@ async function prepareFeedEntry(
     kind: 'summarize',
     id: taken.id,
     input: {
-      kind: publication?.kind ?? 'essay',
       publication: publication?.name ?? leg.feed.name,
       ...(entry.author === undefined ? {} : { author: entry.author }),
       title: entryTitle(entry),
@@ -785,6 +816,7 @@ async function prepareFeedEntry(
       html: taken.body.html,
       canonicalUrl: entry.link,
     },
+    pinned: publication?.kind,
     attempts: 0,
   };
 }
@@ -796,6 +828,23 @@ async function prepareFeedEntry(
 async function closeFeedLeg(env: ReaderEnv, leg: FeedLeg | undefined, now: Date): Promise<void> {
   if (leg === undefined || !leg.drained || leg.unreached > 0) return;
   await stampFeed(env, leg.feed.id, drainedStamp(now, leg.validators));
+}
+
+/**
+ * The kind to summarise a prepared post as, and how it was decided: its pin, with no call made, or
+ * the small model's pick. A failed pick is an essay, recorded for the log.
+ */
+async function decideKind(
+  prepared: Prepared,
+  config: { apiKey: string; model: string },
+  summary: ReaderTickSummary,
+): Promise<{ kind: ReaderSummaryKind; pick: KindPick['pick'] | undefined }> {
+  if (prepared.pinned !== undefined) return { kind: prepared.pinned, pick: undefined };
+  const decided = await pickSummaryKind(prepared.input, config);
+  if (decided.pick === 'failed') {
+    summary.pickFailures.push(`post ${prepared.id}: ${decided.error}`);
+  }
+  return decided;
 }
 
 /** An Alerts summary that found nothing — the one summary the tick files on its own. */
@@ -815,9 +864,14 @@ async function applyOutcome(
   env: ReaderEnv,
   prepared: Prepared,
   outcome: SummaryOutcome,
-  context: { model: string; nowIso: string; summary: ReaderTickSummary },
+  context: {
+    model: string;
+    pick: KindPick['pick'] | undefined;
+    nowIso: string;
+    summary: ReaderTickSummary;
+  },
 ): Promise<string | undefined> {
-  const { model, nowIso, summary } = context;
+  const { model, pick, nowIso, summary } = context;
 
   switch (outcome.kind) {
     case 'done': {
@@ -830,6 +884,9 @@ async function applyOutcome(
         // The kind and its version together name the prompt; the row renders by the kind it was
         // summarised under, never by its publication's current one.
         summary_kind: kind,
+        // An explicit null when nothing was picked, so re-summarising a post whose publication has
+        // since been pinned clears the mark its last summary left.
+        summary_kind_pick: pick ?? JSON_NULL,
         prompt_version: READER_PROMPT_VERSIONS[kind],
         // An Alerts post with nothing notable is filed in the same write, so it never reaches the
         // reading list. Nothing else touches `archived_at`: an Alerts post WITH findings, or any
@@ -895,7 +952,7 @@ async function applyOutcome(
 
     default: {
       // Systemic: the deploy is wrong for every post, so the tick releases this row's lease and
-      // stops rather than discovering the same 401 five more times at the ceiling's expense.
+      // stops rather than discovering the same 401 on every other post at the ceiling's expense.
       await patchPost(env, prepared.id, { summarizing_since: JSON_NULL });
       return `${outcome.reason}: ${outcome.error}`;
     }
@@ -1127,11 +1184,16 @@ async function tick(
       continue;
     }
 
-    const outcome = await summarizePost(prepared.input, { apiKey, model: config.model });
+    const { kind, pick } = await decideKind(prepared, { apiKey, model: config.pickModel }, summary);
+    const outcome = await summarizePost(
+      { ...prepared.input, kind },
+      { apiKey, model: config.model },
+    );
     calls += 1;
 
     const systemic = await applyOutcome(env, prepared, outcome, {
       model: config.model,
+      pick,
       nowIso,
       summary,
     });

@@ -331,7 +331,7 @@ Chromium), not unit tests:
   Use `clickAfterDrop` (`e2e/support/drag.ts`), which retries the click until what it should open
   is visible, clicking only while that's still absent so an open dialog is never clicked shut. A
   sleep would also "work"; the retry is what keeps it honest.
-- Capture the working interaction as a **demo doc** (showboat skill) once green — for this visual
+- Capture the working interaction as a **demo doc** (create-demo skill) once green — for this visual
   change the evidence is screenshots (inbox handle → mid-drag overlay+highlight → filed), driven
   through the Playwright mock backend; never test-suite output.
 

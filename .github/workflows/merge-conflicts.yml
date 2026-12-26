@@ -1,0 +1,45 @@
+name: Merge conflicts
+
+# GitHub sends no event when a merge to `main` puts another pull request in conflict, so whoever is
+# watching that PR never hears about it. This job tells them: it puts a failed `merge-conflict` check
+# on a PR that no longer merges, which wakes a subscribed Claude session the way any CI failure does.
+# The check belongs to one commit, so pushing the fix clears it. The logic is in tools/conflict-check.
+#
+# It runs on pushes to `main` only. A PR pushed while already in conflict is for its own session to
+# catch (see the shepherd skill): `pull_request` workflows don't run on a conflicting PR, and GitHub
+# blocks `pull_request_target` in public repos by default, ending each run in `startup_failure`.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+# Only the newest state of `main` matters, so a newer push replaces a running check.
+concurrency:
+  group: merge-conflicts
+  cancel-in-progress: true
+
+jobs:
+  flag-conflicts:
+    runs-on: ubuntu-latest
+    steps:
+      # `main` as it is now, with full history: a merge can't be computed without the commit the two
+      # branches forked from.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      # No `npm ci`: the tool is dependency-free Node, so the job takes seconds.
+      - name: Flag pull requests that conflict with main
+        env:
+          BASE_BRANCH: main
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run conflicts -w tools/conflict-check

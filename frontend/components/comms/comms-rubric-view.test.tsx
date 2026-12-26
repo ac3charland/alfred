@@ -124,6 +124,17 @@ describe('CommsRubricView', () => {
     expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
   });
 
+  it('marks the field unsaved for the deployment reload, a restored version included', async () => {
+    const user = userEvent.setup();
+    renderView([V2, V1]);
+    const field = screen.getByLabelText('Rubric');
+    expect(field).toHaveAttribute('data-unsaved', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Previous versions (1)' }));
+    await user.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect(field).toHaveAttribute('data-unsaved', 'true');
+  });
+
   it('warns before a hard close/reload while the draft has not been saved', async () => {
     const user = userEvent.setup();
     renderView([V2, V1]);

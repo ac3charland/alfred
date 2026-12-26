@@ -384,7 +384,7 @@ test('keeps the Backlog status filter active across SPA navigation (ALF-79)', as
 
   // The filter is still on Done: both stories remain listed, and the trigger keeps its count.
   await expect(page.getByRole('listitem')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /filter by status/i })).toContainText('(7)');
+  await expect(page.getByRole('button', { name: /filter by status/i })).toContainText('(8)');
 });
 
 test('opens a story modal on its project board from a Backlog row', async ({ page, seed }) => {

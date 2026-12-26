@@ -21,8 +21,8 @@ Body:
   browser session. On mismatch (or no key) the endpoint requires a logged-in session and
   returns `401`.
 - `text` maps to both `title` and `raw_capture`, and the item lands in the Inbox as
-  `item_type: "unclassified"` (classification happens later, manually or via the future
-  LLM layer). Returns `201` with the created item.
+  `item_type: "unclassified"` (the classifier or the owner types it later) — or as an
+  `article` when the text is one web link and nothing else. Returns `201` with the created item.
 - You can also send `{ "title": "..." }` plus optional `notes`, `due_date`, `folder_id`, etc.
 
 > **Keep the key secret.** Anyone with the URL + key can create items. It's a single-user

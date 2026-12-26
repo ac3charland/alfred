@@ -527,6 +527,7 @@ describe('updateCodeSchema factory_state enum', () => {
     'in_refinement',
     'ready_for_dev',
     'in_development',
+    'in_agent_review',
     'ready_for_review',
     'done',
     'blocked',

@@ -8,7 +8,7 @@ const LOCAL_TRUNK_REFS: readonly string[] = ['main', 'master'];
 /**
  * Run git with the repo's own config neutralized where it would corrupt our reading of the
  * output. `core.quotePath` (on by default) C-escapes non-ASCII paths, which would make a
- * perfectly ordinary `docs/café.md` fail the docs-only test.
+ * perfectly ordinary `docs/café.md` fail the prose-only test.
  */
 function git(args: readonly string[]): { status: number | null; stdout: string } {
   const result = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { encoding: 'utf8' });
@@ -36,7 +36,7 @@ export interface TrunkRefFacts {
  *
  * It never falls back to a local trunk while an `origin` remote exists, and that is a safety
  * rule, not a preference: a local `main` carrying commits the remote has not seen pushes the
- * merge-base *forward*, hiding those commits from the changed set. A docs-only branch stacked
+ * merge-base *forward*, hiding those commits from the changed set. A prose-only branch stacked
  * on an unpushed code commit would then skip the slow tier while the push carries that code to
  * the remote. With an origin present but its trunk ref missing we return `undefined` ("trunk
  * unknown"), which runs the full tier. A local trunk is used only when there is no origin at
@@ -90,7 +90,7 @@ function gatherTrunkRefFacts(): TrunkRefFacts {
  *
  * `--no-renames` is load-bearing. With git's default rename detection a move prints **only
  * the destination**, so `git mv frontend/e2e/tasks.spec.ts docs/archive/` — a deleted E2E
- * spec — would read as a docs-only change and skip the very suite it removed. Disabling
+ * spec — would read as a prose-only change and skip the very suite it removed. Disabling
  * detection makes a rename what it physically is: a delete plus an add, both sides visible.
  *
  * The diff is taken against **HEAD**, not the working tree: check:slow runs at pre-push, where

@@ -286,7 +286,7 @@ describe('the deploy-fault carve-outs', () => {
       // CLI `--var` that shadows the file's `[vars]` leaves these undefined at runtime.
       const { [name]: _missing, ...withoutVar } = env;
 
-      const summary = await runSweep(withoutVar as SweepEnv, NOW);
+      const summary = await runSweep(withoutVar, NOW);
 
       expect(calls).toHaveLength(0);
       expect(classify).not.toHaveBeenCalled();
@@ -321,7 +321,7 @@ describe('the write', () => {
       classified_at: NOW.toISOString(),
       classified_provider: 'anthropic',
       classified_model: 'claude-haiku-4-5',
-      classified_prompt_version: 5,
+      classified_prompt_version: 6,
       classified_guess: { item_type: 'task', priority: 'high', due_date: '2026-08-07' },
     });
   });
@@ -417,7 +417,7 @@ describe('the write', () => {
       classified_at: NOW.toISOString(),
       classified_provider: 'anthropic',
       classified_model: 'claude-haiku-4-5',
-      classified_prompt_version: 5,
+      classified_prompt_version: 6,
       classified_guess: {},
     });
     expect(summary.classified).toBe(1);
@@ -529,7 +529,7 @@ describe('the write', () => {
       classified_at: NOW.toISOString(),
       classified_provider: 'anthropic',
       classified_model: 'claude-haiku-4-5',
-      classified_prompt_version: 5,
+      classified_prompt_version: 6,
       classified_guess: { item_type: 'code' },
     });
   });

@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-347 — Create Instapaper-to-inbox pipeline where article is dropped in a “To Inbox” folder and highlights with TODO are turned into inbox items</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+/* The switcher: one per plate, in the document's chrome above the mount, never inside the canvas. */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=a]:checked) [data-opt=b],#p1:has([value=b]:checked) [data-opt=a]{display:none}
+#p2:has([value=a]:checked) [data-opt=b],#p2:has([value=b]:checked) [data-opt=a]{display:none}
+/* alfred's tokens: frontend/app/globals.css (font-serif falls back to Georgia: layout.tsx loads only the
+   Geist faces). Row: components/tasks/task-row.styles.ts, lib/hooks useIndentation; detail panel:
+   task-row/task-detail-panel.tsx; chips: atoms/chip.tsx, atoms/badge.tsx; mark: classification-mark.tsx;
+   header: components/reader/reader-header.tsx, atoms/view-heading.tsx, atoms/status-dot.tsx.
+   A dashed outline marks what this spec adds. */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+.app{--background:#0a0e17;--foreground:#e8edf5;--surface:#0f1626;--border:#1e2a3f;--muted-foreground:#8a96a8;
+  --teal-a:#4fd1e0;--green:#34d399;--red:#f87171;
+  background:var(--background);color:var(--foreground);padding:16px;overflow:hidden;
+  font:14px/1.45 Geist,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.app p{margin:0}
+.app svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app .plbl{margin-bottom:6px;font-size:12px;color:var(--muted-foreground)}
+.app .panel+.panel{margin-top:16px;padding-top:16px;border-top:1px dashed var(--border)}
+.app .nw{outline:1px dashed rgb(79 209 224/.55);outline-offset:2px;border-radius:3px}
+.app .src{font-size:13px;line-height:1.6;color:#c4cedd}
+.app .src+.src{margin-top:6px}
+.app .src b{font-weight:500;color:var(--foreground)}
+.app .ibh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.app .ibe{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:rgb(138 150 168/.7)}
+.app .ibt{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500}
+.app .ibt span{padding:0 12px}
+.app .ibt svg{color:var(--muted-foreground);opacity:.5}
+.app .tl{border:1px solid var(--border);border-radius:16px;background:var(--surface);overflow:hidden}
+.app .tl>div+div{border-top:1px solid rgb(30 42 63/.5)}
+.app .tr{display:flex;align-items:flex-start;gap:8px;padding:8px 8px 8px 12px}
+.app .sp{flex:0 0 20px;height:16px} .app .sp2{flex:0 0 16px;height:16px}
+.app .cb{flex:0 0 16px;height:16px;border:1px solid rgb(138 150 168/.5);border-radius:4px}
+.app .tc{flex:1;min-width:0;display:flex;flex-direction:column}
+.app .tt{font-size:14px;line-height:20px;color:var(--foreground);overflow-wrap:break-word}
+.app .cm{display:inline-flex;vertical-align:-1px;color:rgb(138 150 168/.95)}
+.app .cm.un{color:rgb(138 150 168/.4)}
+.app .np{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;line-height:1.375;color:#6b7689}
+.app .bdg{display:inline-flex;align-items:center;gap:4px;flex:none;border:1px solid rgb(30 42 63/.7);border-radius:9999px;padding:2px 8px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
+.app .bdg.due{border-color:rgb(96 165 250/.5);color:#60a5fa}
+.app .pip{align-self:center;flex:none;width:6px;height:6px;border-radius:9999px;background:rgb(52 211 153/.8)}
+.app .dp{margin:2px 8px 12px 40px;border:1px solid var(--border);border-radius:13px;background:var(--surface);padding:16px 18px 18px;box-shadow:0 0 28px -10px rgb(79 209 224/.18)}
+.app .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.app .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #25324a;border-radius:9px;padding:6px 12px;font-size:13px;font-weight:500;color:#8a96a8}
+.app .chip.due{border-color:rgb(96 165 250/.3);background:rgb(96 165 250/.08);color:#60a5fa}
+.app .chip.set{border-color:rgb(79 209 224/.3);background:rgb(79 209 224/.08);color:var(--teal-a)}
+.app .nl{margin-bottom:8px;font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;color:#5a677c}
+.app .nb{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.65;color:#c4cedd}
+.app .sv{margin-top:8px;text-align:right;font-size:12px;font-weight:500;color:var(--teal-a);opacity:.5;padding-right:12px}
+.app .serif{font-family:Georgia,"Times New Roman",serif}
+.app .rhead{display:flex;flex-direction:column;gap:12px}
+.app .hrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.app .vh{display:flex;align-items:center;gap:12px}
+.app .vh-i{display:flex;width:40px;height:40px;flex:0 0 40px;align-items:center;justify-content:center;border-radius:9999px;border:1px solid var(--border);background:var(--surface);color:var(--green)}
+.app .vh-t{font-size:24px;line-height:32px} .app .vh-d{font-size:14px;color:var(--muted-foreground)}
+.app .dots{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.app .sd{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-foreground)}
+.app .dt{width:8px;height:8px;flex:none;border-radius:9999px;background:var(--green)} .app .dt.err{background:var(--red)}
+.app .el{color:rgb(138 150 168/.7)}
+.app .hnote{font-size:13px;line-height:1.625;color:var(--red)}
+@media (max-width:767px){.app .sp,.app .sp2{display:none}}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<!-- ════════════════════════════ ABOVE THE FOLD ════════════════════════════ -->
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>347</span><span class="sep"> — </span><span class="ttl">Create Instapaper-to-inbox pipeline where article is dropped in a “To Inbox” folder and highlights with TODO are turned into inbox items</span></h1>
+  <p class="change" id="change">Move an Instapaper article into a To Inbox folder and, within about five minutes, each highlight you noted “TODO …” is an Inbox item.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>What if an article has no TODO?</h3>
+      <p class="pick">It stays in To Inbox, untouched, until it has one or you move it.</p>
+      <p class="why">Filing it silently would hide a typo or a highlight that hasn’t synced.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>Can a TODO be captured twice?</h3>
+      <p class="pick">Never. Move an article back and only its new TODOs are added.</p>
+      <p class="why">So editing a captured note doesn’t change its item.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>What if the note is only “TODO”?</h3>
+      <p class="pick">The highlighted passage becomes the title.</p>
+      <p class="why">Better an awkward title than a lost TODO.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d4">D4</a>How do you learn it’s broken?</h3>
+      <p class="pick">The Reader’s Instapaper dot turns red, with its own line.</p>
+      <p class="why">A silent failure is a forgotten TODO again.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d5">D5</a>What is the item’s title?</h3>
+      <p class="pick">The note’s words after TODO; the passage and link go in the notes.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d6">D6</a>Where does the article go afterwards?</h3>
+      <p class="pick">Your Reference folder.</p></li>
+  </ol>
+  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="a" checked>Just landed</label>
+      <label><input type="radio" name="p1" value="b">Sorted by the classifier, details open</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="Two highlights in Instapaper, and the two Inbox items they become">
+        <div class="panel">
+          <p class="plbl">In Instapaper: two highlights in “Why Habits Stick”</p>
+          <p class="src">“A cue you already obey beats a reminder you have to set.”<br><b>Note:</b> TODO email Sam about the habit study by Friday</p>
+          <p class="src">“Audit every recurring reminder you ignore, and delete it.”<br><b>Note:</b> TODO</p>
+        </div>
+        <div class="panel">
+          <div class="ibh"><span class="ibe">Inbox (2)</span><span class="ibt"><span>Select</span><svg width="16" height="16" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg></span></div>
+          <div class="tl nw">
+            <div data-opt="a"><div class="tr"><i class="sp"></i><i class="sp2"></i><div class="tc">
+              <span class="tt">Email Sam about the habit study by Friday&nbsp;<span class="cm un"><svg width="11" height="11" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="4 3.8"/></svg></span></span>
+              <span class="np">“A cue you already obey beats a reminder you have to set.” From Instapaper: “Why Habits Stick” — example.com https://example.com/why-habits-stick</span></div></div></div>
+            <div data-opt="b"><div class="tr"><i class="sp"></i><i class="cb"></i><div class="tc">
+              <span class="tt">Email Sam about the habit study by Friday&nbsp;<span class="cm"><svg width="11" height="11" viewBox="0 0 24 24"><path d="M11.02 2.81a1 1 0 0 1 1.96 0l1.05 5.56a2 2 0 0 0 1.6 1.6l5.56 1.05a1 1 0 0 1 0 1.96l-5.56 1.05a2 2 0 0 0-1.6 1.6l-1.05 5.56a1 1 0 0 1-1.96 0l-1.05-5.56a2 2 0 0 0-1.6-1.6l-5.56-1.05a1 1 0 0 1 0-1.96l5.56-1.05a2 2 0 0 0 1.6-1.6z"/></svg></span></span>
+              <span class="np">“A cue you already obey beats a reminder you have to set.” From Instapaper: “Why Habits Stick” — example.com https://example.com/why-habits-stick</span></div>
+              <span class="bdg"><svg width="10" height="10" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>Personal</span><span class="bdg due">Fri</span><i class="pip"></i></div>
+              <div class="dp">
+                <div class="chips"><span class="chip due">Fri</span><span class="chip">Repeat</span><span class="chip">No priority</span><span class="chip set">Personal</span></div>
+                <p class="nl">Notes</p>
+                <p class="nb">“A cue you already obey beats a reminder you have to set.”
+
+From Instapaper: “Why Habits Stick” — example.com
+https://example.com/why-habits-stick</p>
+                <p class="sv">Save</p>
+              </div></div>
+            <div><div class="tr"><i class="sp"></i><i class="sp2"></i><div class="tc">
+              <span class="tt">Audit every recurring reminder you ignore, and delete it.&nbsp;<span class="cm un"><svg width="11" height="11" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-dasharray="4 3.8"/></svg></span></span>
+              <span class="np">“Audit every recurring reminder you ignore, and delete it.” From Instapaper: “Why Habits Stick” — example.com https://example.com/why-habits-stick</span></div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>Two TODOs and their items: ordinary captures, labelled by the existing classifier. Dashed: what arrives.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p2" value="a" checked>Stopped working</label>
+      <label><input type="radio" name="p2" value="b">Never worked yet</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The Reader header with a red Instapaper dot and a line about To Inbox">
+        <div class="rhead">
+          <div class="hrow">
+            <div class="vh">
+              <div class="vh-i"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div>
+              <div><p class="vh-t serif">Reader</p><p class="vh-d">2 to read</p></div>
+            </div>
+            <div class="dots">
+              <span class="sd"><i class="dt"></i><span>summariser · live</span></span>
+              <span class="sd"><i class="dt"></i><span>Gmail (personal)</span></span>
+              <span class="sd nw"><i class="dt err"></i><span>Instapaper</span><span class="el" data-opt="a">· 35m ago</span></span>
+            </div>
+          </div>
+          <p class="hnote nw" data-opt="a">To Inbox hit a problem 35m ago — there is no “Reference” folder in Instapaper. Your highlights are safe in Instapaper meanwhile.</p>
+          <p class="hnote nw" data-opt="b">To Inbox isn't working yet — there is no “To Inbox” folder in Instapaper. Your highlights are safe in Instapaper meanwhile.</p>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>The Reader header when To Inbox fails. To Reader’s own line is unchanged and can show beside it.</figcaption>
+  </figure>
+</section>
+
+<section id="diagram" aria-label="How it fits">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 520 140" role="img" aria-label="The To Inbox leg lists the To Inbox folder, writes Inbox items the classifier labels, and moves the article to Reference.">
+      <defs><marker id="aht" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8" style="fill:var(--teal);stroke:none"/></marker>
+        <marker id="ahm" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8" style="fill:var(--muted);stroke:none"/></marker></defs>
+      <g><rect x="4" y="4" width="140" height="40"/><text x="74" y="21" text-anchor="middle">To Inbox</text><text class="s" x="74" y="36" text-anchor="middle">Instapaper folder</text></g>
+      <g class="new"><rect x="190" y="4" width="140" height="40"/><text x="260" y="21" text-anchor="middle">To Inbox leg</text><text class="s" x="260" y="36" text-anchor="middle">Worker · every 5 min</text></g>
+      <g><rect x="376" y="4" width="140" height="40"/><text x="446" y="21" text-anchor="middle">Inbox</text><text class="s" x="446" y="36" text-anchor="middle">one item per TODO</text></g>
+      <g><rect x="190" y="96" width="140" height="40"/><text x="260" y="113" text-anchor="middle">Reference</text><text class="s" x="260" y="128" text-anchor="middle">Instapaper folder</text></g>
+      <g><rect x="376" y="96" width="140" height="40"/><text x="446" y="113" text-anchor="middle">Classifier</text><text class="s" x="446" y="128" text-anchor="middle">unchanged</text></g>
+      <path class="hot" d="M144 24H186" marker-end="url(#aht)"/>
+      <path class="hot" d="M330 24H372" marker-end="url(#aht)"/>
+      <path class="hot" d="M260 44V92" marker-end="url(#aht)"/>
+      <path d="M446 96V48" marker-end="url(#ahm)"/>
+      <text class="lb" x="268" y="74">move, next check</text>
+      <text class="lb" x="454" y="74">labels</text>
+    </svg>
+    <figcaption><b>Fig. 1.</b>Items are written first; the article moves on the next check, once nothing new has turned up.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>Finding TODOs without the folder move, or sending the article to To Wiki or the Reader as well.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul>
+    <li>Create a “To Inbox” folder in Instapaper before the build merges, or the dot goes red (<a href="#after-merge">steps</a>).</li>
+    <li>An article sits in one folder at a time, so To Inbox and To Wiki are separate trips.</li>
+  </ul>
+</section>
+
+</section>
+
+<!-- ════════════════════════════ THE FOLD ════════════════════════════ -->
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<!-- ════════════════════════════ BELOW THE FOLD ════════════════════════════ -->
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>The owner highlights passages in Instapaper and notes some of them “TODO …”. Nothing reads those notes, so they get forgotten. The ticket asks for the folder gesture the repo already has twice, with the Inbox as the destination.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>What exists</th><th>Where</th><th>Use here</th></tr></thead>
+    <tbody>
+      <tr><td>To Reader: folder → Reader post → archive</td><td><code>workers/src/reader/to-reader.ts</code> (ALF-272)</td><td>The closest pattern: exact folder title, oldest first, write before moving, owner-worded failures</td></tr>
+      <tr><td>To Wiki: folder → wiki → Reference</td><td><code>ac3charland/knowledge</code> (ALF-263)</td><td>Precedent for highlights, notes and the Reference folder. Not touched</td></tr>
+      <tr><td>Signed Instapaper client</td><td><code>workers/src/instapaper/client.ts</code></td><td>Gains <code>move</code> and a listing that keeps highlights</td></tr>
+      <tr><td>One-minute notify tick</td><td><code>workers/src/notify/tick.ts</code></td><td>The trigger this leg shares (D7)</td></tr>
+      <tr><td>Inbox classifier sweep</td><td><code>workers/src/sweep.ts</code></td><td>Labels the new items; no change</td></tr>
+      <tr><td>Instapaper dot and note</td><td><code>frontend/components/reader/reader-header.tsx</code></td><td>Gains a second cause (D4)</td></tr>
+    </tbody>
+  </table></div>
+  <p>Epic ALF-232 D1 says a Reader post is never an item and nothing converts one automatically. That still holds: this leg never reads or writes <code>reader_posts</code>. It turns the owner’s own notes into items.</p>
+  <h3>What Instapaper’s docs say</h3>
+  <p>Read for this spec on 2026-12-24 at <code>instapaper.com/developers</code> (page text is served as <code>/assets/&lt;page&gt;-&lt;hash&gt;.md</code>). No live call was made.</p>
+  <ul>
+    <li><code>bookmarks/list</code> answers <code>{ user, bookmarks, highlights, delete_ids }</code>, so one call returns the folder and its highlights.</li>
+    <li>A highlight is <code>highlight_id</code>, <code>bookmark_id</code>, <code>text</code>, <code>note</code> (nullable), <code>position</code>, <code>time</code>. Its <code>text</code> comes unescaped.</li>
+    <li><code>POST /api/1/bookmarks/move</code> takes <code>bookmark_id</code> and <code>folder_id</code>.</li>
+    <li><code>position</code> is documented two ways: v1 calls it the text’s position in the article, v2 calls it which occurrence of the same text is marked. Don’t sort by it (D11).</li>
+    <li>API v1 is in long-term support. Existing tokens keep working. Rate limits are unpublished.</li>
+  </ul>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>What if an article has no TODO? · proposed</h3>
+    <p>Considered: move it to Reference anyway; raise an error. The owner put it there because they believe it holds a TODO, so finding none usually means a typo (“TO DO”) or a phone that synced the move before the highlight. Leaving it costs nothing, since the listing already carries every highlight, and a folder that won’t empty is the signal. It isn’t a failure: no health error is stamped.</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>Can a TODO be captured twice? · proposed</h3>
+    <p>Each captured highlight is recorded in <code>instapaper_todos</code>, keyed by <code>highlight_id</code>, in the same transaction as its item. The record outlives the item, so completing, deleting or dispatching the item never brings it back. Considered: matching on the item’s title or link, which breaks as soon as the owner edits one. Consequence: a note edited or a highlight deleted after capture changes nothing in alfred. A deleted and re-made highlight has a new id and is a new TODO.</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>What if the note is only “TODO”? · proposed</h3>
+    <p>The owner says their notes say what to do, so this is an edge case. Considered: skip it and leave the article in the folder, which holds up its other TODOs’ filing for no gain. The title is the passage with whitespace collapsed, cut at the last word boundary within 120 characters plus “…” when longer. The full passage is in the notes either way.</p>
+  </section>
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>How do you learn it’s broken? · proposed</h3>
+    <p>Considered: Worker log only (nobody reads it); a Telegram ping (a new notification kind for a rare event); a second dot (two dots for one service). The Instapaper dot already means “Instapaper and alfred are talking”. The leg gets its own three columns on <code>reader_health</code>, because To Reader’s next success must not clear To Inbox’s error. The article also stays in its folder on every failure.</p>
+  </section>
+  <section class="rec" id="d5">
+    <h3><span class="tag">D5</span>What is the item’s title? · settled</h3>
+    <p>The owner’s notes read like “TODO email Sam about this”. The passage goes in the notes because task rows don’t draw <code>source_url</code>; <code>readerCaptureNotes</code> does the same for Reader captures.</p>
+  </section>
+  <section class="rec" id="d6">
+    <h3><span class="tag">D6</span>Where does the article go afterwards? · settled</h3>
+    <p>The owner’s own choice over the Archive (To Reader’s shape), To Wiki, or Unread. It matches where To Wiki files finished articles. The folder is matched by the exact title <code>Reference</code> and never created.</p>
+  </section>
+
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d7">
+    <h4>D7 · The leg shares the one-minute notify cron, every fifth minute</h4>
+    <p>All five Free-plan cron triggers are taken, and <code>NOTIFY_CRON</code>’s doc comment names this tick as the home for the next scheduled feature. The Reader tick already spends up to 48 of 50 subrequests, the daily run all 50. The leg runs after <code>runNotifyTick</code> resolves, so pings are never delayed, and only when the scheduled minute satisfies <code>minute % 5 === 2</code>. That offset is a code check, not a cron expression, so it avoids the stepped-range trap, and it keeps clear of the Reader tick’s own Instapaper calls. Use <code>event.scheduledTime</code>, not the clock, because a late start would skip a run.</p>
+  </section>
+  <section class="rec" id="d8">
+    <h4>D8 · Capture on one run, move on a later one</h4>
+    <p>An article with uncaptured TODOs is captured and left in place. An article whose TODOs are all recorded is moved. This gives late-syncing highlights about five minutes to arrive before the article leaves, and makes a failed move retry through the same path with no extra state.</p>
+  </section>
+  <section class="rec" id="d9">
+    <h4>D9 · One RPC per article writes the ledger and the items together</h4>
+    <p>Separate REST calls could crash between the item and its record and duplicate it next run. Per article rather than per run, so one bad article can’t block the rest. The primary key settles overlapping runs: the second insert waits, then does nothing.</p>
+  </section>
+  <section class="rec" id="d10">
+    <h4>D10 · Items land unclassified, with the note as <code>raw_capture</code></h4>
+    <p>The same state as any capture, so the existing sweep labels them within about two minutes. The classifier reads title, notes, raw capture and source, so “by Friday” in the note can set a due date. No prompt change.</p>
+  </section>
+  <section class="rec" id="d11">
+    <h4>D11 · Highlights are ordered by <code>time</code>, then <code>highlight_id</code></h4>
+    <p>The order the owner made them. The Inbox sorts newest first, so the RPC steps <code>created_at</code> back a millisecond per item and the first TODO sits on top.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <h3>Reading a note</h3>
+  <p>A highlight is a TODO when its note matches <code>/^\s*todo(?![\p{L}\p{N}_])[\s:.\-–—]*/iu</code>. The match is stripped. The first non-empty line left is the title, and any later lines open the item’s notes. If the title’s first word is all lower-case letters followed by a space or the end, its first letter is capitalised, which leaves <code>iPhone</code> and URLs alone.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Note</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td><code>TODO email Sam</code></td><td>“Email Sam”</td></tr>
+      <tr><td><code>todo: Email Sam</code></td><td>“Email Sam”</td></tr>
+      <tr><td><code>TODO — buy it⏎the blue one</code></td><td>“Buy it”; notes open with “the blue one”</td></tr>
+      <tr><td><code>TODO</code></td><td>Title from the passage (D3)</td></tr>
+      <tr><td><code>Todos are a trap</code>, <code>see TODO above</code>, <code>TO DO email</code>, no note</td><td>Not a TODO</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The item</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Column</th><th>Value</th></tr></thead>
+    <tbody>
+      <tr><td><code>title</code></td><td>As above. If note and passage are both empty: <code>TODO from “&lt;article title&gt;”</code></td></tr>
+      <tr><td><code>notes</code></td><td>Blocks separated by a blank line, empty ones left out: the note’s later lines; the passage in “ ”, cut at 2,000 characters; then <code>From Instapaper: “&lt;article title&gt;” — &lt;site&gt;</code> with the URL on the next line. No site: drop “ — site”. No web URL: drop the URL line</td></tr>
+      <tr><td><code>source_url</code></td><td><code>articleUrl(bookmark.url)</code>; null for a private bookmark</td></tr>
+      <tr><td><code>raw_capture</code></td><td>The note as typed</td></tr>
+      <tr><td><code>item_type</code>, <code>status</code></td><td><code>unclassified</code>, <code>active</code></td></tr>
+    </tbody>
+  </table></div>
+  <p><code>siteOf</code>, <code>articleUrl</code> and <code>articleTitle</code> come from <code>to-reader.ts</code>. Strip NUL characters from every string, because Postgres refuses them in <code>jsonb</code>.</p>
+  <h3>One run</h3>
+  <pre>credentials = instapaperCredentials(env)      none → skip, stamp nothing
+folders  = folders/list                       1   no "To Inbox" → stamp, stop
+listing  = bookmarks/list(To Inbox, 500)      1   bookmarks + highlights
+articles = bookmarks with ≥ 1 TODO, oldest first; at most 200 TODOs' worth
+                                              none → stamp success, stop
+known    = instapaper_todos by highlight_id   1
+capture  = articles with an unrecorded TODO   → RPC, stay in To Inbox
+move     = articles with every TODO recorded  → move to Reference
+  captures first, then moves; at most 10 actions, one fetch each   ≤ 10
+stamp success, or the last failure            1</pre>
+  <p>Worst case 14 subrequests. <code>runNotifyTick</code> reports what it spent, and the leg is skipped when fewer than 14 of the 50 are left. A skipped leg stamps nothing and runs five minutes later.</p>
+  <h3>Failures</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>What fails</th><th>Stamped words</th><th>The run</th></tr></thead>
+    <tbody>
+      <tr><td>No To Inbox folder</td><td>there is no “To Inbox” folder in Instapaper</td><td>Stops</td></tr>
+      <tr><td>No Reference folder</td><td>there is no “Reference” folder in Instapaper</td><td>Still captures; moves nothing. Stamped only when an article is ready to move</td></tr>
+      <tr><td>Listing, or a listing with no highlights array</td><td><code>instapaperFailureWords</code></td><td>Stops</td></tr>
+      <tr><td>One move</td><td><code>instapaperFailureWords</code></td><td>Next article, unless <code>stopsTheLeg</code></td></tr>
+      <tr><td>One capture</td><td>alfred couldn’t save the TODOs in “&lt;title&gt;”</td><td>Next article; this one stays put</td></tr>
+      <tr><td>The ledger read</td><td>alfred couldn’t read its own records</td><td>Stops</td></tr>
+    </tbody>
+  </table></div>
+  <p>A move that answers 1241 (the owner deleted the bookmark meanwhile) counts as done, as it does for <code>archive</code>. A missing highlights array is a failure, never “no TODOs”: read as none, it would fail silently for good.</p>
+  <h3>The header (P2)</h3>
+  <ul>
+    <li>The line is “To Inbox hit a problem &lt;elapsed since its last success&gt; — &lt;stamped words&gt;. Your highlights are safe in Instapaper meanwhile.” Before any success it opens “To Inbox isn't working yet”. The ending holds for every failure, a missing folder included.</li>
+    <li>The dot is red when either leg is erroring, green when neither is and at least one has succeeded, hidden when neither has ever stamped. Its “35m ago” counts from the erroring leg’s last success, To Reader’s if both are failing.</li>
+    <li>When both legs fail with the same words, a rejected credential for instance, only To Reader’s line shows. Different words show both lines.</li>
+    <li>Live hover text: “Instapaper — To Reader last checked 2m ago, To Inbox 1m ago”, naming only the legs that have run. Erroring hover text quotes the failing leg’s error in the existing form.</li>
+  </ul>
+  <p>An open tab shows new items on the next navigation within Tasks or a reload, as for a Siri capture. The live channel carries updates, not inserts.</p>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <p>Migration <code>&lt;next&gt;_instapaper_todos.sql</code>, taking the next available number:</p>
+  <pre>create table instapaper_todos (
+  highlight_id bigint primary key,
+  bookmark_id  bigint not null,
+  item_id      uuid references items (id) on delete set null,
+  captured_at  timestamptz not null default now()
+);
+-- RLS on, "authenticated full access" policy, and explicit grants to anon,
+-- authenticated and service_role, exactly as 0058's digest_pause.
+
+-- p_todos: [{ highlight_id, title, notes, source_url, raw_capture }], in order.
+-- Returns how many items it created. plpgsql, security invoker, per element:
+--   insert the ledger row … on conflict (highlight_id) do nothing;
+--   if it was inserted: insert the item (unclassified, active,
+--   created_at = now() - (ordinality - 1) * interval '1 millisecond'),
+--   then set item_id on the ledger row.
+create function capture_instapaper_todos(p_bookmark_id bigint, p_todos jsonb)
+returns integer …;   -- grant execute to the three roles
+
+alter table reader_health
+  add column to_inbox_last_success_at timestamptz,
+  add column to_inbox_last_error      text,
+  add column to_inbox_last_error_at   timestamptz;
+
+notify pgrst, 'reload schema';</pre>
+  <p>Worker client (<code>InstapaperApi</code>):</p>
+  <pre>interface InstapaperHighlight {
+  highlightId: number; bookmarkId: number;
+  text: string; note: string | undefined; time: number;
+}
+/** Throws 'unavailable' (unexpected answer) when the answer has no highlights. */
+listWithHighlights(folderId): Promise&lt;{ bookmarks; highlights }&gt;
+/** /api/1/bookmarks/move. Error 1241 counts as done. */
+move(bookmarkId, folderId): Promise&lt;void&gt;</pre>
+  <p>Keep the listing on the <code>/api/1.1/</code> path the client already uses in production. In the older flat-array answer, highlights are the items with <code>type: "highlight"</code>, and an array with none of them is a valid “no highlights”.</p>
+  <p><code>NotifyTickSummary</code> gains <code>subrequests: number</code>, the fetches the tick made, counted on every return path including the release PATCH. The leg’s log line: <code>to inbox: 3 listed, 2 TODOs captured, 1 moved</code>, or <code>to inbox: skipped (unconfigured | budget)</code>, with each failure on an error line beneath.</p>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <ol>
+    <li><strong>Database.</strong> The migration above, its integration assertions, and regenerated <code>frontend/lib/database.types.ts</code>.</li>
+    <li><strong>Client.</strong> <code>listWithHighlights</code> and <code>move</code> in <code>workers/src/instapaper/</code>. <code>listBookmarks</code> stays as it is for To Reader.</li>
+    <li><strong>Pure rules.</strong> New <code>workers/src/to-inbox/todo.ts</code>: note parsing, the item’s fields, the per-article plan.</li>
+    <li><strong>The leg.</strong> New <code>workers/src/to-inbox/leg.ts</code> (<code>runToInboxLeg(env, now)</code>) and <code>store.ts</code> (ledger read, RPC, health stamp). It never throws.</li>
+    <li><strong>Wiring.</strong> <code>subrequests</code> in <code>notify/tick.ts</code>. In <code>index.ts</code>, the minute check, the budget check and the log line on the notify branch. Update the comments that describe this cron and the Instapaper secrets there and in <code>wrangler.toml</code>. No new cron, secret or var.</li>
+    <li><strong>Header.</strong> A <code>toInboxHealth</code> reading in <code>frontend/lib/reader/health.ts</code>, sharing its derivation with <code>instapaperHealth</code>. The combined dot and second line in <code>reader-header.tsx</code>. Add the columns to the health fixtures and <code>scripts/mock-supabase.mjs</code>.</li>
+    <li><strong>Notes.</strong> A short ALF-347 section in <code>docs/specs/epics/ALF-232-notes.md</code>: the shared cron and its budget, and what <code>position</code> means. Record the docs findings where the skills cover Instapaper or the Worker’s cron budget.</li>
+  </ol>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D5 P1">An article in To Inbox with two TODO highlights becomes two Inbox items on the next eligible run, titled, noted and linked as in Behaviour, first highlight on top.</li>
+    <li data-trace="D5">Highlights without a TODO note create nothing.</li>
+    <li data-trace="D3 P1">A bare “TODO” note creates an item titled from its passage.</li>
+    <li data-trace="D6">Once every TODO in an article is recorded, the next run moves it to Reference.</li>
+    <li data-trace="D1">An article with no TODO stays in To Inbox, and the run still counts as a success.</li>
+    <li data-trace="D2">An article moved back with one new TODO adds exactly one item, even if the earlier items were completed or deleted.</li>
+    <li data-trace="P1">New items are unclassified and the existing sweep picks them up.</li>
+    <li data-trace="D4 P2">A failing run turns the Instapaper dot red with the line in Plate II, and the next clean run clears it. To Reader’s success doesn’t.</li>
+    <li data-trace="impl">The leg runs only at scheduled minutes 2, 7, 12 … 57, after the notify tick, and never when fewer than 14 subrequests are left.</li>
+    <li data-trace="impl">A failure in the leg never changes what the notify tick sent or logged.</li>
+    <li data-trace="impl">Without the four Instapaper secrets the leg makes no call and stamps nothing.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D2">Two overlapping runs capture the same highlight → one item.</li>
+    <li data-trace="D4">Instapaper answers without a highlights array → an error is stamped, not “no TODOs”.</li>
+    <li data-trace="D4 D6">Reference is missing → TODOs are still captured, the article stays, and later runs add no duplicates.</li>
+    <li data-trace="D5">A passage or note with <code>&lt;script&gt;</code>, emoji, a NUL or 10,000 characters → one plain-text item with the passage cut.</li>
+    <li data-trace="D5">An emailed article with no web URL → an item with no link and no URL line.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Tier</th><th>Pins</th></tr></thead>
+    <tbody>
+      <tr><td>Jest · <code>to-inbox/todo.test.ts</code></td><td>Every row of the note table, capitalisation, clipping, the notes blocks, no-URL and hostile strings</td></tr>
+      <tr><td>Jest · <code>to-inbox/leg.test.ts</code></td><td>Capture then move, no TODO, moved back, both missing folders, each failure row, the 10-action cap, ≤ 14 fetches, unconfigured</td></tr>
+      <tr><td>Jest · <code>instapaper/client.test.ts</code></td><td>Both listing shapes, null note, missing highlights array, move, 1241 on move</td></tr>
+      <tr><td>Jest · <code>notify/tick.test.ts</code>, <code>index.test.ts</code></td><td><code>subrequests</code> on each return path; the minute and budget checks; order and isolation; log lines. The controller stub needs a <code>scheduledTime</code></td></tr>
+      <tr><td>Database integration</td><td>The RPC: creates, skips recorded ids, two concurrent sessions, order, ledger surviving item deletion, a role without grants refused</td></tr>
+      <tr><td>Jest and RTL · <code>health.test.ts</code>, <code>reader-header.test.tsx</code></td><td>Dot precedence, both lines, same-words collapse, hover text</td></tr>
+      <tr><td>Storybook · <code>reader-header.stories.tsx</code></td><td>To Inbox stopped; To Inbox never worked; both legs failing differently</td></tr>
+    </tbody>
+  </table></div>
+  <p>No new e2e: the items are ordinary Inbox rows, and the Playwright suite doesn’t run the Worker.</p>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>showboat</code> skill’s evidence-matching. Two surfaces: the Worker leg, which has no UI of its own, and the Reader header in both states of Plate II. Say in the doc that Instapaper is stubbed.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><strong>Automatic capture.</strong> Offered during refinement: alfred could read the Archive’s highlights and need no folder move. The owner chose the folder. If moves get forgotten, that is the follow-up, and the ledger already makes it safe.</li>
+    <li><strong>Chaining folders.</strong> To Reader archives and To Wiki files, each on its own folder. An article that needs both makes two trips.</li>
+    <li><strong>A last-second highlight.</strong> One made between the listing and the move, a few seconds, is missed until the article is moved back.</li>
+    <li><strong>Unverified live.</strong> The docs were read, but no call was made. The first real article is the check (below).</li>
+    <li><strong>Rate limits.</strong> The leg adds two calls every five minutes to To Reader’s two. If rate-limiting appears, run it every tenth minute.</li>
+    <li><strong>For later: sign-in changes.</strong> Instapaper turns off xAuth on 2027-09-30. Existing tokens keep working, but <code>npm run instapaper:token</code> can’t mint a new one after that. Its own ticket.</li>
+    <li><strong>For later: To Wiki’s order.</strong> ALF-263 orders excerpts by <code>position</code>, which v2’s docs define as an occurrence index. If so, its excerpts aren’t in article order. Check it in the <code>knowledge</code> repo.</li>
+  </ul>
+</section>
+
+<section id="after-merge">
+  <h2>After it ships (for you)</h2>
+  <ol>
+    <li>Before merging the implementation, create a folder named exactly <code>To Inbox</code> in Instapaper. <code>Reference</code> must exist under exactly that name.</li>
+    <li>Highlight a passage, note it “TODO test the pipeline”, and move the article to To Inbox.</li>
+    <li>Within about five minutes the item is in the Inbox; reload if the tab was open. About five minutes later the article is in Reference.</li>
+    <li>If not, the Reader’s Instapaper dot says why.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>

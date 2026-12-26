@@ -9,6 +9,8 @@
  */
 import { parse } from 'yaml';
 
+import { storable } from '../storable';
+
 /** The four page folders the snapshot covers, in the order the wiki lists them. */
 export const WIKI_SECTIONS = ['concepts', 'entities', 'sources', 'questions'] as const;
 
@@ -23,22 +25,6 @@ const WIKI_PAGE_PATH = /^wiki\/(concepts|entities|sources|questions)\/([^/]+)\.m
  * page whose upsert always fails would sit at the front of every run's sorted batch forever.
  */
 const ISO_DATE = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
-
-/**
- * NUL. Postgres refuses it in `text` (22P05), which would fail the whole upsert batch, so it is
- * stripped from every stored string — the raw page text and every decoded YAML string (a
- * double-quoted `"\0"` produces one).
- */
-const NUL = '\u0000';
-
-/**
- * A lone surrogate: a high half with no low half after it, or a low half with no high half
- * before it. YAML's `"\ud800"` escape decodes to one, and Postgres refuses it in `text` just as it
- * refuses NUL — failing the whole batch, and the same page lands in every run's batch. Each is
- * replaced by U+FFFD, exactly as `String.prototype.toWellFormed` would (ES2024, outside this
- * package's ES2022 lib).
- */
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
  * A dot segment spelled with `%2e` (`%2e%2e`, `.%2E`, …). Resolution is literal, so it is not a
@@ -141,11 +127,6 @@ function readFrontmatter(yaml: string): { data: Frontmatter } | { error: string 
   return { data: value };
 }
 
-/** `value` as Postgres will store it: every NUL removed, every lone surrogate replaced. */
-function storable(value: string): string {
-  return value.replaceAll(NUL, '').replaceAll(LONE_SURROGATE, '\uFFFD');
-}
-
 /** A string field, storable and trimmed — or undefined when absent, not a string, or blank. */
 function nonBlankString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -233,30 +214,6 @@ export function resolveLink(pagePath: string, href: string): string | undefined 
   return WIKI_PAGE_PATH.test(resolved) ? resolved : undefined;
 }
 
-/**
- * `items` in plain code-unit order of `key` (stable whatever the locale), as a new array. A binary
- * insertion rather than `.sort()` (unicorn/no-array-sort) or `.toSorted()` (not in this package's
- * ES2022 lib) — see the eslint skill's circular-constraint note — and binary so a first sync over
- * a whole tree stays O(n log n) comparisons inside the 10ms CPU budget.
- */
-export function sortedBy<T>(items: Iterable<T>, key: (item: T) => string): T[] {
-  const sorted: T[] = [];
-  const keys: string[] = [];
-  for (const item of items) {
-    const itemKey = key(item);
-    let low = 0;
-    let high = keys.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if ((keys[middle] ?? '') <= itemKey) low = middle + 1;
-      else high = middle;
-    }
-    sorted.splice(low, 0, item);
-    keys.splice(low, 0, itemKey);
-  }
-  return sorted;
-}
-
 /** The page's outbound wiki links: resolved, deduped, the page itself dropped, sorted. */
 function linksOf(pagePath: string, body: string): string[] {
   const resolved = new Set<string>();
@@ -264,7 +221,7 @@ function linksOf(pagePath: string, body: string): string[] {
     const path = resolveLink(pagePath, href);
     if (path !== undefined && path !== pagePath) resolved.add(path);
   }
-  return sortedBy(resolved, (path) => path);
+  return [...resolved].toSorted();
 }
 
 /** A page as the snapshot stores it when there is no frontmatter to trust. */

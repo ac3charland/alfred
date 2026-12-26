@@ -68,7 +68,8 @@ repo's full check suite** — not the slice's tests. A green subagent report is 
 
 Fix integration breaks yourself rather than dispatching a fix-it agent into a file three slices
 touched. Once the batch is green, **commit it locally** on the feature branch (a plain `git commit`)
-— that commit is the slice's durable record (below). Push once, when the epic is done.
+— that commit is the slice's durable record (below). When the epic is done, demo it against the epic
+spec where the repo calls for a demo (here, the `create-demo` skill), then push once.
 
 ## Keep a progress ledger — compaction erases your memory, not git
 
@@ -121,9 +122,7 @@ phase: epic-implementation
 the board won't move when the epic ships: tell the human to archive the epic themselves once it's
 merged.
 
-**Don't proactively schedule a check-in on it.** CLAUDE.md's "No scheduled check-ins"
-rule applies here — once the PR is open, respond to CI failures or comments that reach
-you, but don't poll for them on a timer.
+**Once the PR is open, follow the [`shepherd`](../shepherd/SKILL.md) skill.**
 
 ## When to stop and ask
 

@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { CommAccount, CommMessage } from '@/lib/types';
 
 /**
@@ -57,7 +56,7 @@ export function groupConversations(
   // the list comes out ordered by newest message without a second sort.
   const groups: { newest: CommMessage; oldest: CommMessage; messages: CommMessage[] }[] = [];
   const openByThread = new Map<string, (typeof groups)[number]>();
-  for (const message of stableSorted(shelf, byArrival)) {
+  for (const message of shelf.toSorted(byArrival)) {
     const key = `${message.account_id}\u0000${message.thread_key}`;
     const open = openByThread.get(key);
     const quiet =
