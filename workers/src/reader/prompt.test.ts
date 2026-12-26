@@ -43,21 +43,21 @@ function sha256(value: string): string {
 }
 
 describe('READER_PROMPT_VERSIONS', () => {
-  it('keeps the essay at 2 — the wording that asks for Further reading — and starts the others at 1', () => {
-    expect(READER_PROMPT_VERSIONS).toEqual({ essay: 2, roundup: 1, alerts: 1 });
+  it('keeps the essay at 3 — the wording that knows a shopping report — and the others at 1', () => {
+    expect(READER_PROMPT_VERSIONS).toEqual({ essay: 3, roundup: 1, alerts: 1 });
   });
 });
 
-describe('buildReaderRequest — the essay is the v2 request, unchanged', () => {
-  // Pinned by digest: an essay summary stamped "prompt v2" must have been asked exactly this. A
+describe('buildReaderRequest — the essay is the v3 request, unchanged', () => {
+  // Pinned by digest: an essay summary stamped "prompt v3" must have been asked exactly this. A
   // change to either string is a new essay version — bump READER_PROMPT_VERSIONS.essay with it.
-  it('sends the v2 system prompt byte for byte', () => {
+  it('sends the v3 system prompt byte for byte', () => {
     expect(sha256(buildReaderRequest(post()).system)).toBe(
-      '96712d08e60b301fa15dce68258fe7f2bb60985b4e3c550863fbea9c99693790',
+      '21f07daa221a02f136709b6ce779573ada900ec99cade6c28c483574e900c898',
     );
   });
 
-  it('sends the v2 schema byte for byte', () => {
+  it('sends the schema byte for byte, the same one v2 sent', () => {
     expect(sha256(JSON.stringify(buildReaderRequest(post()).schema))).toBe(
       '6276e1db00a867094afb24f5ee58bc3840ca9d2d33da81bd41364e66287ca7cc',
     );
@@ -232,6 +232,31 @@ describe('buildReaderRequest — the system prompt', () => {
   });
 });
 
+describe('buildReaderRequest — a shopping report', () => {
+  const { system } = buildReaderRequest(post());
+
+  // The exception has to fire on alfred's own reports and nothing else: a newsletter's product
+  // links stay out of Further reading.
+  it('recognises one by the publication line a research report is sent under', () => {
+    expect(system).toContain(`the Publication line reads "${RESEARCH_PUBLICATION}"`);
+  });
+
+  // The heading the research skill writes; the app's routine-contract test pins the two together.
+  it('names the order section by its heading', () => {
+    expect(system).toContain('has a "Where to order" section');
+  });
+
+  it('lists each pick’s order link as Further reading, over the rule that drops product pages', () => {
+    expect(system).toContain('further_reading is the order links instead');
+    expect(system).toContain('one item per pick');
+    expect(system).toContain('even though they are product pages');
+  });
+
+  it('leads the gist with the top pick rather than a novelty verdict', () => {
+    expect(system).toContain('The gist leads with the top pick, its price and why it wins');
+  });
+});
+
 describe('buildReaderRequest — the user turn', () => {
   it('opens with the metadata block, then the post text', () => {
     const { user } = buildReaderRequest(post());
@@ -257,7 +282,6 @@ describe('buildReaderRequest — the user turn', () => {
   });
 
   // A research report has no publisher and no byline; the metadata block says what it is instead.
-  // The system prompt is untouched by it, so it moves no READER_PROMPT_VERSION.
   it('names the source of a research report on its publication and author lines', () => {
     const { user } = buildReaderRequest(
       post({ publication: RESEARCH_PUBLICATION, author: RESEARCH_AUTHOR }),

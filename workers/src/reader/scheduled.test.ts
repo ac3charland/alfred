@@ -791,7 +791,7 @@ describe('runReaderTick — the terminal patch', () => {
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
       summary_kind: 'essay',
-      prompt_version: 2,
+      prompt_version: 3,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1493,7 +1493,7 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 2,
+      prompt_version: 3,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });

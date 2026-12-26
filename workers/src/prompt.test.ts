@@ -326,6 +326,17 @@ describe('the task / research / knowledge boundary', () => {
     expect(system).toContain('“compare A vs B”');
   });
 
+  it('counts asking which product to get as research, and buying a settled one as a task', () => {
+    const { system } = requestFor({});
+    expect(system).toContain(
+      'Asking which product to buy is research too (“best robot vacuum under $400”, “find me a ' +
+        'good desk lamp”): the choice is the question.',
+    );
+    expect(system).toContain(
+      'Buying something already settled (“buy milk”, “order more furnace filters”) stays a task.',
+    );
+  });
+
   it('keeps a quick lookup or errand a task and a thought to keep knowledge', () => {
     const { system } = requestFor({});
     expect(system).toContain(
