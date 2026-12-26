@@ -884,6 +884,42 @@ export type Database = {
         }
         Relationships: []
       }
+      instapaper_todos: {
+        Row: {
+          bookmark_id: number
+          captured_at: string
+          highlight_id: number
+          item_id: string | null
+        }
+        Insert: {
+          bookmark_id: number
+          captured_at?: string
+          highlight_id: number
+          item_id?: string | null
+        }
+        Update: {
+          bookmark_id?: number
+          captured_at?: string
+          highlight_id?: number
+          item_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "instapaper_todos_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "items"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "instapaper_todos_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "task_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       items: {
         Row: {
           classified_at: string | null
@@ -1179,6 +1215,9 @@ export type Database = {
           last_error_at: string | null
           last_run_at: string | null
           last_success_at: string | null
+          to_inbox_last_error: string | null
+          to_inbox_last_error_at: string | null
+          to_inbox_last_success_at: string | null
         }
         Insert: {
           calls_day?: string | null
@@ -1192,6 +1231,9 @@ export type Database = {
           last_error_at?: string | null
           last_run_at?: string | null
           last_success_at?: string | null
+          to_inbox_last_error?: string | null
+          to_inbox_last_error_at?: string | null
+          to_inbox_last_success_at?: string | null
         }
         Update: {
           calls_day?: string | null
@@ -1205,6 +1247,9 @@ export type Database = {
           last_error_at?: string | null
           last_run_at?: string | null
           last_success_at?: string | null
+          to_inbox_last_error?: string | null
+          to_inbox_last_error_at?: string | null
+          to_inbox_last_success_at?: string | null
         }
         Relationships: []
       }
@@ -1249,6 +1294,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1297,6 +1343,7 @@ export type Database = {
           summarized_at?: string | null
           summarizing_since?: string | null
           summary_kind?: string | null
+          summary_kind_pick?: string | null
           summary_state?: string
           text?: string | null
           text_swept_at?: string | null
@@ -1345,6 +1392,7 @@ export type Database = {
           summarized_at?: string | null
           summarizing_since?: string | null
           summary_kind?: string | null
+          summary_kind_pick?: string | null
           summary_state?: string
           text?: string | null
           text_swept_at?: string | null
@@ -1409,7 +1457,7 @@ export type Database = {
           name: string
           notes: string | null
           source: string
-          summary_kind: string
+          summary_kind: string | null
         }
         Insert: {
           created_at?: string
@@ -1428,7 +1476,7 @@ export type Database = {
           name: string
           notes?: string | null
           source: string
-          summary_kind?: string
+          summary_kind?: string | null
         }
         Update: {
           created_at?: string
@@ -1447,7 +1495,7 @@ export type Database = {
           name?: string
           notes?: string | null
           source?: string
-          summary_kind?: string
+          summary_kind?: string | null
         }
         Relationships: []
       }
@@ -1853,6 +1901,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1918,6 +1967,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1975,6 +2025,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -1989,6 +2040,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      capture_instapaper_todos: {
+        Args: { p_bookmark_id: number; p_todos: Json }
+        Returns: number
       }
       claim_notifications: {
         Args: {
@@ -2107,6 +2162,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      consume_article_items: { Args: { p_ids: string[] }; Returns: number }
       convert_to_code_epic: {
         Args: { p_item: string; p_project: string }
         Returns: Json
@@ -2393,6 +2449,7 @@ export type Database = {
           summarized_at: string | null
           summarizing_since: string | null
           summary_kind: string | null
+          summary_kind_pick: string | null
           summary_state: string
           text: string | null
           text_swept_at: string | null
@@ -2470,6 +2527,7 @@ export type Database = {
         | "in_refinement"
         | "ready_for_dev"
         | "in_development"
+        | "in_agent_review"
         | "ready_for_review"
         | "done"
         | "blocked"
@@ -2479,7 +2537,13 @@ export type Database = {
       comm_tier: "asap" | "today" | "whenever" | "fyi"
       habit_day_status: "met" | "partial" | "missed" | "skipped"
       item_status: "active" | "completed"
-      item_type: "unclassified" | "task" | "code" | "knowledge" | "research"
+      item_type:
+        | "unclassified"
+        | "task"
+        | "code"
+        | "knowledge"
+        | "research"
+        | "article"
       task_priority: "high" | "medium" | "low"
     }
     CompositeTypes: {
@@ -2613,6 +2677,7 @@ export const Constants = {
         "in_refinement",
         "ready_for_dev",
         "in_development",
+        "in_agent_review",
         "ready_for_review",
         "done",
         "blocked",
@@ -2623,7 +2688,14 @@ export const Constants = {
       comm_tier: ["asap", "today", "whenever", "fyi"],
       habit_day_status: ["met", "partial", "missed", "skipped"],
       item_status: ["active", "completed"],
-      item_type: ["unclassified", "task", "code", "knowledge", "research"],
+      item_type: [
+        "unclassified",
+        "task",
+        "code",
+        "knowledge",
+        "research",
+        "article",
+      ],
       task_priority: ["high", "medium", "low"],
     },
   },

@@ -27,7 +27,6 @@ import {
   useArchiveStatus,
   useArchivedPosts,
   useFurtherReadingSendInFlight,
-  useInstapaperConfigured,
   useReaderActions,
   useReaderHealth,
   useReaderHealthReconcileStartedAt,
@@ -118,22 +117,13 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     wikiSendsInFlight: [],
     furtherSendsInFlight: [],
     sortOrder: 'newest',
-    instapaperConfigured: true,
   };
 }
 
-function makeWrapper(
-  posts: ReaderPostListItem[],
-  health: ReaderHealthSnapshot = NO_HEALTH,
-  instapaperConfigured = true,
-) {
+function makeWrapper(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HEALTH) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return (
-      <ReaderProvider
-        initialPosts={posts}
-        initialHealth={health}
-        instapaperConfigured={instapaperConfigured}
-      >
+      <ReaderProvider initialPosts={posts} initialHealth={health}>
         {children}
       </ReaderProvider>
     );
@@ -2175,14 +2165,5 @@ describe('sendToInstapaper', () => {
       await sent;
     });
     expect(result.current.posts).toHaveLength(0);
-  });
-});
-
-describe('useInstapaperConfigured', () => {
-  it.each([true, false])('reports what the shell said about this deployment (%s)', (configured) => {
-    const { result } = renderHook(() => useInstapaperConfigured(), {
-      wrapper: makeWrapper([], NO_HEALTH, configured),
-    });
-    expect(result.current).toBe(configured);
   });
 });

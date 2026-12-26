@@ -14,6 +14,7 @@ import {
   generateTypes,
   migrationsChangedSinceTrunk,
 } from './gen-types.ts';
+import { runInstapaperTodoAssertions } from './instapaper-todos-assertions.ts';
 import { applyMigrations, bootstrapSupabase } from './migrate.ts';
 import { runNotificationAssertions } from './notifications-assertions.ts';
 import { runSessionLedgerAssertions } from './session-ledger-assertions.ts';
@@ -92,6 +93,7 @@ async function main(): Promise<number> {
       ...(await runAssertions(client)),
       ...(await runSessionLedgerAssertions(client)),
       ...(await runNotificationAssertions(client)),
+      ...(await runInstapaperTodoAssertions(client)),
       typesResult,
       freshnessResult,
       ...(await runDeployAssertions(cluster)),

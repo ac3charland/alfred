@@ -33,7 +33,7 @@ A check's **scope** — the files it's responsible for — decides where it's wi
 
   ```jsonc
   // root package.json
-  "check:fast": "npm run lint:secrets -w tools/secret-scan && npm run lint:skills -w tools/skill-lint && npm run lint:migrations -w tools/migration-lint && npm run check:fast --workspaces --if-present",
+  "check:fast": "npm run lint:secrets -w tools/secret-scan && npm run lint:skills -w tools/skill-lint && npm run lint:migrations -w tools/migration-lint && npm run test:skills && npm run check:fast --workspaces --if-present",
   "check:slow": "npm run lint:secrets:branch -w tools/secret-scan && npm run lint:demos -w tools/demo-lint && node tools/check-scope/src/cli.ts npm run check:slow --workspaces --if-present",
   ```
 

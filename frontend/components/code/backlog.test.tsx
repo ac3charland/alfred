@@ -306,7 +306,7 @@ describe('Backlog', () => {
 
     // Open the multi-select status filter. Radix portals set pointer-events:none on the body, so
     // drive the menu by keyboard (see folder-nav.test.tsx). The options follow ALL_FACTORY_STATES
-    // order, so "Done" is the 6th item; toggling it on reveals the done story (priority order kept).
+    // order, so "Done" is the 7th item; toggling it on reveals the done story (priority order kept).
     await user.click(screen.getByRole('button', { name: /filter by status/i }));
     await screen.findByRole('menu');
     expect(screen.getByRole('menuitemcheckbox', { name: 'Done' })).toHaveAttribute(
@@ -314,9 +314,7 @@ describe('Backlog', () => {
       'false',
     );
 
-    await user.keyboard(
-      '[ArrowDown][ArrowDown][ArrowDown][ArrowDown][ArrowDown][ArrowDown][Enter]',
-    );
+    await user.keyboard(`${'[ArrowDown]'.repeat(7)}[Enter]`);
     expect(screen.getByRole('menuitemcheckbox', { name: 'Done' })).toHaveAttribute(
       'aria-checked',
       'true',

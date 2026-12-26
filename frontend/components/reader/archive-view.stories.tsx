@@ -105,7 +105,7 @@ function withArchiveReadOf(answer: () => Promise<unknown>): Decorator {
     globalThis.fetch = answer as unknown as typeof fetch;
     return (
       <ToastProvider>
-        <ReaderProvider initialPosts={[]} initialHealth={NO_READER_HEALTH} instapaperConfigured>
+        <ReaderProvider initialPosts={[]} initialHealth={NO_READER_HEALTH}>
           <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
             <Story />
           </ReaderSettingsProvider>
@@ -143,6 +143,8 @@ const meta = {
   component: ArchiveView,
   decorators: [withFrame],
   args: { now: NOW },
+  // A deployment that can send, as in production.
+  parameters: { store: { instapaperConfigured: true } },
 } satisfies Meta<typeof ArchiveView>;
 
 export default meta;
