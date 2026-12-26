@@ -69,7 +69,7 @@ function requestFor(overrides: {
 
 describe('constants', () => {
   it('pins the prompt version and the example limit', () => {
-    expect(PROMPT_VERSION).toBe(6);
+    expect(PROMPT_VERSION).toBe(7);
     expect(EXAMPLE_LIMIT).toBe(12);
   });
 });

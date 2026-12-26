@@ -24,7 +24,7 @@ import {
 
 /** The prompt version stamped onto every verdict. Bump BY HAND when the prompt text or the
  *  output schema changes meaningfully — it is what makes a prompt change safely replayable. */
-export const PROMPT_VERSION = 6;
+export const PROMPT_VERSION = 7;
 
 /** How many worked examples the few-shot block carries. */
 export const EXAMPLE_LIMIT = 12;

@@ -2230,7 +2230,7 @@ describe('runReaderTick — auto-pick', () => {
     expect(patch).toMatchObject({
       summary_kind: 'essay',
       summary_kind_pick: 'failed',
-      prompt_version: 2,
+      prompt_version: 3,
       summary_state: 'done',
     });
     expect(patch).not.toHaveProperty('summarize_attempts');
