@@ -91,6 +91,8 @@ commit('readme.txt', 'unrelated again\n');
 await runAfter('main moves again while #1 is still in conflict');
 git('checkout', '-qB', 'pr-1', 'main');
 pushPull(1, 'greeting.txt', 'hello from PR 1 and someone else\n');
+git('checkout', '-q', 'main');
+commit('readme.txt', 'unrelated once more\n');
 await runAfter('#1 is rebased and pushed, then main moves again');
 
 server.close();
