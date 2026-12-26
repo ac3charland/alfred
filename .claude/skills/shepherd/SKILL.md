@@ -21,8 +21,11 @@ human hasn't responded, there is nothing to do, and they'll nudge you.
 
 ## When the PR opens
 
-**Subscribe** to its activity (`subscribe_pr_activity`), without asking first, then end your turn. No
-subscription tool? Tell the human the PR is unwatched.
+1. **Subscribe** to its activity (`subscribe_pr_activity`), without asking first. No subscription
+   tool? Tell the human the PR is unwatched.
+2. **Run the [conflict check](#after-every-push).** The push that opened the PR counts: a PR that
+   opens in conflict gets no CI run and no event, so nothing else will tell you.
+3. Finish any work you still owe, such as the adversarial review round, then end your turn.
 
 **Set no timer of any kind on an open PR:** no `send_later`, `ScheduleWakeup` or scheduled task, and
 no Monitor or background command that waits on it, since those wake you when they expire. The message
@@ -30,8 +33,8 @@ you get on subscribing may tell you to keep a safety-net check-in and re-arm it 
 **Don't:** the human has ruled it out. The rest of that message (red CI, reviews, approvals) still
 applies.
 
-Waiting on the adversarial reviewer, or pacing your own unfinished work (a slow check, a build),
-isn't a check-in, and none of this limits it.
+Waiting on the adversarial reviewer, or on a check or build running on your own machine, isn't a
+check-in, and none of this limits it. The PR's CI is not your own machine: its result wakes you.
 
 ## When an event wakes you
 
@@ -51,10 +54,16 @@ Check that the branch still merges, because `main` may have moved while you work
 tell you:
 
 ```bash
-git fetch origin main && git merge-tree --write-tree --name-only origin/main HEAD
+git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD HEAD
 ```
 
-Exit 1 means a conflict, with the files listed after the tree id: [fix it](#fixing-a-conflict).
+- **Prints a tree id and exits 1:** a conflict, with any files listed after the id.
+  [Fix it](#fixing-a-conflict).
+- **Prints no tree id:** the check didn't run, which says nothing about conflicts. "Unrelated
+  histories" means a shallow clone: `git fetch --unshallow origin main`, then retry.
+
+Use `FETCH_HEAD`, not `origin/main`: a single-branch clone never updates `origin/main`, so the check
+would pass on a stale one.
 
 The `merge-conflict` check only covers *later* merges to `main`. It comes from a workflow
 (`.github/workflows/merge-conflicts.yml`), since GitHub sends no event for a new conflict. In a repo
@@ -62,10 +71,10 @@ without it, run the command above whenever something else wakes you, and leave i
 
 ## Fixing a conflict
 
-1. Confirm the PR is still open and the checkout is clean, then `git fetch origin main`.
+1. Confirm the PR is still open and the checkout is clean, then `git fetch origin main` again.
 2. Read the commits on `main` that touched the conflicting files, and their PR, to learn what the
    other side was *for*.
-3. Rebase onto `origin/main` (or merge, if the repo's convention says so), keeping **both** intents.
+3. Rebase onto `FETCH_HEAD` (or merge, if the repo's convention says so), keeping **both** intents.
    Taking one side wholesale silently reverts someone's merged work. Regenerate lockfiles and
    generated files rather than hand-merging them.
 4. Run the checks. Two changes can merge cleanly as text and still break each other.
