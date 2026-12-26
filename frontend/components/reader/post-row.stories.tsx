@@ -16,6 +16,7 @@ import {
   makeResearchPost,
   makeRoundupOverview,
 } from '@/lib/reader/fixtures';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider, useReaderPosts } from '@/lib/stores/reader-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
@@ -94,15 +95,13 @@ const withProviders: Decorator = (Story, context) => {
   const configured = context.parameters['instapaperConfigured'] as boolean | undefined;
   return (
     <ToastProvider>
-      <ReaderProvider
-        initialPosts={[row]}
-        initialHealth={NO_READER_HEALTH}
-        instapaperConfigured={configured ?? true}
-      >
-        <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
-          <Story />
-        </ReaderSettingsProvider>
-      </ReaderProvider>
+      <InstapaperConfigProvider configured={configured ?? true}>
+        <ReaderProvider initialPosts={[row]} initialHealth={NO_READER_HEALTH}>
+          <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
+            <Story />
+          </ReaderSettingsProvider>
+        </ReaderProvider>
+      </InstapaperConfigProvider>
     </ToastProvider>
   );
 };
@@ -958,24 +957,68 @@ export const ResearchDoneExpanded: Story = {
   },
 };
 
+/** A summarised roundup, shared by the stories that differ only in how its kind was decided. */
+const ROUNDUP_POST: Parameters<typeof post>[0] = {
+  id: 'p-roundup',
+  author: 'Jack Clark',
+  title: 'Import AI 418: robot dexterity, eval saturation, and a chip export rule',
+  received_at: '2026-09-17T06:00:00.000Z',
+  word_count: 2070,
+  canonical_url: 'https://importai.substack.com/p/import-ai-418',
+  summary_state: 'done',
+  summary_kind: 'roundup',
+  gist:
+    'A week of eval news and one policy change. Worth opening for the dexterity benchmark’s ' +
+    'sim-to-real gap and the export rule’s actual text; the model releases are ones you’ve seen.',
+  overview: makeRoundupOverview(),
+  model: 'claude-sonnet-5',
+  prompt_version: 1,
+  summarized_at: '2026-09-17T06:05:00.000Z',
+};
+
 /** A roundup with its panel open: Highlights, then Links — the send checklist under its own heading. */
 export const RoundupExpanded: Story = {
   args: {
+    post: post(ROUNDUP_POST),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
+    await expect(await canvas.findByRole('heading', { name: 'Links' })).toBeVisible();
+  },
+};
+
+/** A roundup the small model picked: its stamp names the prompt and says `auto-picked`. */
+export const AutoPickedRoundup: Story = {
+  ...RoundupExpanded,
+  args: {
     post: post({
-      id: 'p-roundup',
-      author: 'Jack Clark',
-      title: 'Import AI 418: robot dexterity, eval saturation, and a chip export rule',
+      ...ROUNDUP_POST,
+      id: 'p-auto-roundup',
+      summary_kind_pick: 'picked',
+    }),
+  },
+};
+
+/** An essay because the pick failed: the stamp says so, and names the essay prompt it fell back to. */
+export const AutoPickFailed: Story = {
+  args: {
+    post: post({
+      id: 'p-auto-failed',
+      title: 'Gridwork 213: two papers and a teardown',
       received_at: '2026-09-17T06:00:00.000Z',
-      word_count: 2070,
-      canonical_url: 'https://importai.substack.com/p/import-ai-418',
+      word_count: 1380,
+      canonical_url: 'https://gridwork.substack.com/p/213',
       summary_state: 'done',
-      summary_kind: 'roundup',
+      summary_kind: 'essay',
+      summary_kind_pick: 'failed',
       gist:
-        'A week of eval news and one policy change. Worth opening for the dexterity benchmark’s ' +
-        'sim-to-real gap and the export rule’s actual text; the model releases are ones you’ve seen.',
-      overview: makeRoundupOverview(),
+        'A links issue with little argument of its own; the teardown is the one item with new ' +
+        'measurements.',
+      overview: makeReaderOverview(),
       model: 'claude-sonnet-5',
-      prompt_version: 1,
+      prompt_version: 2,
       summarized_at: '2026-09-17T06:05:00.000Z',
     }),
   },
@@ -983,7 +1026,7 @@ export const RoundupExpanded: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
-    await expect(await canvas.findByRole('heading', { name: 'Links' })).toBeVisible();
+    await expect(await canvas.findByText(/essay prompt v2 · auto-pick failed/)).toBeVisible();
   },
 };
 
@@ -1107,5 +1150,57 @@ export const FeedPost: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('mlarson.org')).toBeVisible();
     await expect(canvas.queryByText(/via/)).toBeNull();
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Add to Inbox
+// ---------------------------------------------------------------------------
+
+const CAPTURE_TEXT = 'Ask Ana whether our classifier evals have a sim-to-real gap too';
+
+/** The verb pressed: its wash, and the field under the verb line with a draft and Add live. */
+export const InboxCaptureOpen: Story = {
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add to Inbox' }));
+    await userEvent.type(canvas.getByRole('textbox', { name: 'New Inbox item' }), CAPTURE_TEXT);
+    await expect(canvas.getByRole('button', { name: 'Add' })).toBeEnabled();
+  },
+};
+
+/**
+ * Right after an add: the field cleared and still open for the next one, the post still in the
+ * list, and the toast whose text links to the Inbox.
+ */
+export const InboxCaptureAdded: Story = {
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  decorators: [withToastUnderRow],
+  beforeEach: () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (!requestUrl(input).endsWith('/api/items')) return new Promise(() => {});
+      // The api client always sends a JSON string; anything else would be a different request.
+      const sent = typeof init?.body === 'string' ? init.body : '{}';
+      const body = JSON.parse(sent) as Record<string, unknown>;
+      return Response.json(
+        { ...body, id: '00000000-0000-4000-8000-0000000000a1' },
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    return () => {
+      globalThis.fetch = original;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add to Inbox' }));
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'New Inbox item' }),
+      `${CAPTURE_TEXT}{Enter}`,
+    );
+    await expect(await canvas.findByRole('link', { name: 'Added to Inbox' })).toBeInTheDocument();
+    await expect(canvas.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('');
   },
 };

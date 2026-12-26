@@ -22,7 +22,7 @@
  *                                     comm_verdicts,comm_people,comm_handles,comm_rubrics,
  *                                     comm_corrections,comm_classifier_health,
  *                                     reader_publications,reader_posts,reader_health,
- *                                     wiki_pages,wiki_sync,code_sessions}
+ *                                     wiki_pages,wiki_sync,code_sessions,digest_pause}
  *                                                             → CRUD + filters
  *     GET  /rest/v1/{task_items,v_code_stories,v_reader_candidates,v_reader_publications}
  *                                                             → computed views
@@ -40,6 +40,7 @@
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
+ *     POST /rest/v1/rpc/consume_article_items                 → delete articles saved to Instapaper
  *     POST /rest/v1/rpc/{upsert_code_sessions,record_code_session}
  *                                                             → the session ledger's two writes
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
@@ -168,6 +169,9 @@ let wikiSync = [];
 // ── The session ledger (migration 0049): one row per coding session, keyed by session_id. ──
 /** @type {Record<string, unknown>[]} */
 let codeSessions = [];
+// The morning digest's pause (migration 0058): at most one row, `id` fixed to true.
+/** @type {Record<string, unknown>[]} */
+let digestPause = [];
 // The ledger's column ownership (migration 0050), shared by the two ledger RPCs below.
 const LEDGER_USAGE = [
   'input_tokens',
@@ -179,7 +183,8 @@ const LEDGER_USAGE = [
   'usage_by_model',
 ];
 const LEDGER_HOOK_OWNED = [...LEDGER_USAGE, 'cost_usd', 'recorded_at'];
-const LEDGER_PLATFORM_OWNED = ['session_created_at', 'model', 'effort_level', 'ref'];
+// launch_lane joined this class in migration 0057: the record route reads it from the prompt.
+const LEDGER_PLATFORM_OWNED = ['session_created_at', 'model', 'effort_level', 'ref', 'launch_lane'];
 const LEDGER_STOP_CODES = new Set([
   'start_unrecorded',
   'subagent_usage_partial',
@@ -472,6 +477,7 @@ function tableFor(name) {
   if (name === 'wiki_pages') return wikiPages;
   if (name === 'wiki_sync') return wikiSync;
   if (name === 'code_sessions') return codeSessions;
+  if (name === 'digest_pause') return digestPause;
   return;
 }
 
@@ -762,8 +768,8 @@ function newReaderPublication(input) {
     enabled: input.enabled ?? true,
     source: input.source ?? 'auto',
     notes: input.notes ?? null,
-    // Migration 0052's default: every publication is an essay until the owner says otherwise.
-    summary_kind: input.summary_kind ?? 'essay',
+    // Migration 0062: null is Auto-pick until the owner pins a kind.
+    summary_kind: input.summary_kind ?? null,
     first_seen_at: input.first_seen_at ?? new Date().toISOString(),
     created_at: input.created_at ?? new Date().toISOString(),
     feed_url: feedUrl,
@@ -809,6 +815,7 @@ function newReaderPost(input) {
     model: input.model ?? null,
     prompt_version: input.prompt_version ?? null,
     summary_kind: input.summary_kind ?? null,
+    summary_kind_pick: input.summary_kind_pick ?? null,
     summary_state: input.summary_state ?? 'pending',
     summarize_attempts: input.summarize_attempts ?? 0,
     last_error: input.last_error ?? null,
@@ -900,6 +907,10 @@ function newReaderHealth(input) {
     instapaper_last_success_at: input.instapaper_last_success_at ?? null,
     instapaper_last_error: input.instapaper_last_error ?? null,
     instapaper_last_error_at: input.instapaper_last_error_at ?? null,
+    // The To Inbox leg's (migration 0060).
+    to_inbox_last_success_at: input.to_inbox_last_success_at ?? null,
+    to_inbox_last_error: input.to_inbox_last_error ?? null,
+    to_inbox_last_error_at: input.to_inbox_last_error_at ?? null,
   };
 }
 
@@ -1016,6 +1027,15 @@ function setPriority(target, value) {
   target.priority_rev = nextPriorityRev++;
 }
 
+/** A `digest_pause` row (migration 0058): the single row, keyed on `id = true`. */
+function newDigestPause(input) {
+  return {
+    id: true,
+    resume_on: input.resume_on ?? null,
+    paused_at: input.paused_at ?? new Date().toISOString(),
+  };
+}
+
 /** Build a function that picks the right row constructor for a real table. */
 function rowConstructorFor(name) {
   if (name === 'folders') return newFolder;
@@ -1039,6 +1059,7 @@ function rowConstructorFor(name) {
   if (name === 'wiki_pages') return newWikiPage;
   if (name === 'wiki_sync') return newWikiSync;
   if (name === 'reader_health') return newReaderHealth;
+  if (name === 'digest_pause') return newDigestPause;
   return;
 }
 
@@ -1652,10 +1673,37 @@ function handleRpc(req, res, fn, body) {
       return;
     }
 
+    // The rest of the lead's thread that this one item discharges (`p_also_clear`): only rows
+    // still uncleared and on the lead's own account + thread key — the migration's guard.
+    const alsoClear = new Set((body?.p_also_clear ?? []).map(String));
+    const clearRest = (itemId) => {
+      const cleared = [];
+      for (const row of commMessages) {
+        if (
+          alsoClear.has(String(row.id)) &&
+          String(row.id) !== String(message.id) &&
+          row.cleared_at == null &&
+          row.account_id === message.account_id &&
+          row.thread_key === message.thread_key
+        ) {
+          row.inbox_item_id = itemId;
+          row.cleared_at = new Date().toISOString();
+          row.cleared_by = 'inbox_item';
+          cleared.push(row);
+        }
+      }
+      return cleared;
+    };
+
     if (message.inbox_item_id != null) {
       const linked = items.find((row) => String(row.id) === String(message.inbox_item_id));
       if (linked !== undefined) {
-        sendJson(res, 200, { item: linked, message, created: false });
+        sendJson(res, 200, {
+          item: linked,
+          message,
+          cleared: clearRest(linked.id),
+          created: false,
+        });
         return;
       }
     }
@@ -1671,7 +1719,7 @@ function handleRpc(req, res, fn, body) {
     message.cleared_at = new Date().toISOString();
     message.cleared_by = 'inbox_item';
 
-    sendJson(res, 200, { item, message, created: true });
+    sendJson(res, 200, { item, message, cleared: clearRest(item.id), created: true });
     return;
   }
 
@@ -1919,6 +1967,44 @@ function handleRpc(req, res, fn, body) {
       sendJson(res, 400, {
         code: '23514',
         message: `send_items_to_wiki: ${String(parent.parent_id)} has subtasks`,
+      });
+      return;
+    }
+    const doomed = items.filter((row) => ids.includes(String(row.id)));
+    const now = new Date().toISOString();
+    for (const row of doomed) row.dispatched_at = now;
+    deleteRows('items', doomed);
+    sendJson(res, 200, doomed.length);
+    return;
+  }
+
+  // The same stamp-then-delete for article rows, with the same guards — called once their links
+  // are saved to Instapaper.
+  if (fn === 'consume_article_items' && req.method === 'POST') {
+    const ids = Array.isArray(body?.p_ids) ? body.p_ids.map(String) : [];
+    const bad = ids.find((id) => {
+      const item = items.find((row) => String(row.id) === id);
+      return (
+        item === undefined ||
+        item.item_type !== 'article' ||
+        item.parent_id != null ||
+        item.dispatched_at != null
+      );
+    });
+    if (bad !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${bad} is not an undispatched root article item`,
+      });
+      return;
+    }
+    const parent = items.find(
+      (row) => row.parent_id != null && ids.includes(String(row.parent_id)),
+    );
+    if (parent !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${String(parent.parent_id)} has subtasks`,
       });
       return;
     }
@@ -2308,6 +2394,11 @@ function deleteRows(rest, matched) {
     commMessages = commMessages.filter((message) => !removeIds.has(String(message.id)));
     return;
   }
+  if (rest === 'digest_pause') {
+    const removeRows = new Set(matched);
+    digestPause = digestPause.filter((row) => !removeRows.has(row));
+    return;
+  }
   if (rest === 'reader_publications') {
     const removeRows = new Set(matched);
     readerPublications = readerPublications.filter((publication) => !removeRows.has(publication));
@@ -2631,6 +2722,7 @@ function handleControl(req, res, url, body) {
     wikiPages = [];
     wikiSync = [];
     codeSessions = [];
+    digestPause = [];
     github = freshGithub();
     nextPriority = 1;
     sendJson(res, 200, { ok: true });
@@ -2705,6 +2797,8 @@ function handleControl(req, res, url, body) {
     codeSessions = Array.isArray(body?.codeSessions)
       ? body.codeSessions.map((r) => ({ ...r }))
       : [];
+    // At most one row, like the table's boolean key.
+    digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
     // already taken (so a send's folder-name suffixing can be exercised).
     github = freshGithub(Array.isArray(body?.githubInbox) ? body.githubInbox : []);

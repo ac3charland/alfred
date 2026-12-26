@@ -6,11 +6,11 @@ import * as api from '@/lib/api-client';
 import type { ChangeTierInput, ClearMessageInput, PurgeInput } from '@/lib/api-client';
 import {
   COMMS_POLL_MS,
-  type QueueByTier,
   SHELF_LIMIT_MAX,
   SHELF_PAGE_SIZE,
+  type ThreadsByTier,
   WATCH_LIMIT_MAX,
-  groupByTier,
+  groupThreadsByTier,
   isReclassifyPending,
   queueCount,
   rerunOutcomeMessage,
@@ -117,6 +117,23 @@ export interface CommsActions {
    * third exit. Returns both rows; the Inbox item is the durable tracker from here.
    */
   makeInboxItem: (id: string) => Promise<{ message: CommMessage; item: Item }>;
+  /**
+   * The thread verbs: the same three exits as the row verbs, over every message the view drew in
+   * a thread (`ids`) through its lead. One optimistic patch over all of them, one request, one
+   * toast on failure — and a failure rolls every id back, so the thread reappears whole.
+   */
+  clearThread: (ids: string[], leadId: string) => Promise<CommMessage[]>;
+  /** One correction (the lead's) server-side; every drawn message moves to `tier`. */
+  changeThreadTier: (
+    ids: string[],
+    leadId: string,
+    tier: ChangeTierInput['tier'],
+  ) => Promise<CommMessage[]>;
+  /** One Inbox item from the lead; every drawn message clears to it. */
+  makeThreadInboxItem: (
+    ids: string[],
+    leadId: string,
+  ) => Promise<{ messages: CommMessage[]; item: Item }>;
   /**
    * Ask for one row to be judged again. Nothing is ever re-judged without being asked.
    *
@@ -402,44 +419,52 @@ export function CommsProvider({
 
   const actions = React.useMemo<CommsActions>(() => {
     /**
-     * The one optimistic write every row verb runs through, generic over what the endpoint
-     * hands back: most return the message itself, but making an Inbox item returns the item
-     * beside it, and both reconcile from the same server-canonical row.
+     * The one optimistic write every row and thread verb runs through, generic over what the
+     * endpoint hands back: most return the message itself, a thread verb the rows it wrote, and
+     * making an Inbox item returns the item beside them — all reconcile from server-canonical rows.
      */
     async function writeAndReconcile<R>(
-      id: string,
+      ids: string[],
       patch: Partial<CommMessage>,
       apiCall: () => Promise<R>,
-      toMessage: (result: R) => CommMessage,
+      toMessages: (result: R) => CommMessage[],
       errorMessage: string,
     ): Promise<R> {
-      const current = stateRef.current.messages.find((message) => message.id === id);
-      // Selective-field capture: only the keys this write touches, so a rollback restores
+      // Selective-field capture, per row: only the keys this write touches, so a rollback restores
       // exactly what it changed and can't clobber a change a re-read brought in on another field.
-      const captured = current === undefined ? {} : capturedFields(current, patch);
-      // Held while in flight, so a re-read landing meanwhile doesn't revert the optimistic row.
+      const captured = new Map<string, Partial<CommMessage>>();
+      for (const id of ids) {
+        const current = stateRef.current.messages.find((message) => message.id === id);
+        captured.set(id, current === undefined ? {} : capturedFields(current, patch));
+      }
+      // Held while in flight, so a re-read landing meanwhile doesn't revert the optimistic rows.
       const inFlight = writesInFlightRef.current;
-      inFlight.set(id, (inFlight.get(id) ?? 0) + 1);
+      for (const id of ids) inFlight.set(id, (inFlight.get(id) ?? 0) + 1);
       const release = () => {
-        const left = (inFlight.get(id) ?? 1) - 1;
-        if (left === 0) inFlight.delete(id);
-        else inFlight.set(id, left);
+        for (const id of ids) {
+          const left = (inFlight.get(id) ?? 1) - 1;
+          if (left === 0) inFlight.delete(id);
+          else inFlight.set(id, left);
+        }
       };
       try {
         const result = await runOptimisticMutation({
           optimistic: () => {
-            apply({ type: 'messages', action: { type: 'patch', ids: [id], patch } });
+            apply({ type: 'messages', action: { type: 'patch', ids, patch } });
           },
           apiCall,
           reconcile: (saved) => {
-            const patchFromServer = toMessage(saved);
-            apply({
-              type: 'messages',
-              action: { type: 'patch', ids: [id], patch: patchFromServer },
-            });
+            for (const message of toMessages(saved)) {
+              apply({
+                type: 'messages',
+                action: { type: 'patch', ids: [message.id], patch: message },
+              });
+            }
           },
           rollback: () => {
-            apply({ type: 'messages', action: { type: 'patch', ids: [id], patch: captured } });
+            for (const [id, fields] of captured) {
+              apply({ type: 'messages', action: { type: 'patch', ids: [id], patch: fields } });
+            }
           },
           onError: () => {
             showToastRef.current(errorMessage);
@@ -449,22 +474,23 @@ export function CommsProvider({
         return result;
       } catch (error) {
         release();
-        // The rollback restores what the row was before the write, but a read that landed
-        // meanwhile held the row back — so whatever the server changed on it is still missing.
+        // The rollback restores what the rows were before the write, but a read that landed
+        // meanwhile held them back — so whatever the server changed on them is still missing.
         reconcile();
         throw error;
       }
     }
 
     /** The row leaves the queue the instant the verb is pressed; the clock is the server's. */
-    const identity = (message: CommMessage): CommMessage => message;
+    const only = (message: CommMessage): CommMessage[] => [message];
+    const written = (result: { messages: CommMessage[] }): CommMessage[] => result.messages;
 
     return {
       patchMessageLocally(id, patch) {
         apply({ type: 'messages', action: { type: 'patch', ids: [id], patch } });
       },
       async writeMessage(id, patch, apiCall, errorMessage) {
-        return writeAndReconcile(id, patch, apiCall, identity, errorMessage);
+        return writeAndReconcile([id], patch, apiCall, only, errorMessage);
       },
       async clearMessage(id, exit) {
         const patch: Partial<CommMessage> = {
@@ -478,10 +504,10 @@ export function CommsProvider({
           patch.judged_by = 'owner';
         }
         return writeAndReconcile(
-          id,
+          [id],
           patch,
           () => api.clearCommMessage(id, exit),
-          identity,
+          only,
           "Couldn't clear that message",
         );
       },
@@ -494,23 +520,56 @@ export function CommsProvider({
           patch.cleared_by = null;
         }
         return writeAndReconcile(
-          id,
+          [id],
           patch,
           () => api.changeCommTier(id, tier),
-          identity,
+          only,
           "Couldn't change that tier",
         );
       },
       async makeInboxItem(id) {
         const result = await writeAndReconcile(
-          id,
+          [id],
           { cleared_at: new Date().toISOString(), cleared_by: 'inbox_item' },
           () => api.makeInboxItemFromMessage(id),
-          (saved) => saved.message,
+          (saved) => [saved.message],
           "Couldn't add that to the Inbox",
         );
         // Said out loud because the obligation moved MODULES: the row is gone from Comms and
         // the only thing still tracking it is an item the owner is not currently looking at.
+        showToastRef.current('Added to Inbox');
+        return result;
+      },
+      async clearThread(ids, leadId) {
+        const result = await writeAndReconcile(
+          ids,
+          { cleared_at: new Date().toISOString(), cleared_by: 'not_replying' },
+          () => api.clearCommThread(ids, leadId),
+          written,
+          "Couldn't clear that thread",
+        );
+        return result.messages;
+      },
+      async changeThreadTier(ids, leadId, tier) {
+        // No re-opening here, unlike the row verb: a thread is drawn from queued rows only, so
+        // there is no exit to clear — and the server moves only rows still uncleared.
+        const result = await writeAndReconcile(
+          ids,
+          { tier, judged_by: 'owner' },
+          () => api.changeCommThreadTier(ids, leadId, tier),
+          written,
+          "Couldn't change that thread's tier",
+        );
+        return result.messages;
+      },
+      async makeThreadInboxItem(ids, leadId) {
+        const result = await writeAndReconcile(
+          ids,
+          { cleared_at: new Date().toISOString(), cleared_by: 'inbox_item' },
+          () => api.makeInboxItemFromThread(ids, leadId),
+          written,
+          "Couldn't add that to the Inbox",
+        );
         showToastRef.current('Added to Inbox');
         return result;
       },
@@ -526,7 +585,7 @@ export function CommsProvider({
         reruns.set(id, tracked);
         try {
           const saved = await writeAndReconcile(
-            id,
+            [id],
             // The old failure goes with the new request, so a stamp that is set always describes
             // the latest one — and so the pending row never shows a failure from before it.
             {
@@ -535,7 +594,7 @@ export function CommsProvider({
               reclassify_failed_at: null,
             },
             () => api.requestReclassify(id),
-            identity,
+            only,
             "Couldn't ask for a re-run",
           );
           // A later click on the same row replaced this entry; it is that one's to update.
@@ -610,20 +669,23 @@ export function useCommsMessages(): CommMessage[] {
   return useStateValue('useCommsMessages').messages;
 }
 
-/** The response queue, split into its three counted tiers, each newest first. */
-export function useQueuedByTier(): QueueByTier {
-  const { messages } = useStateValue('useQueuedByTier');
-  return React.useMemo(() => groupByTier(messages), [messages]);
+/** The response queue as threads, split into its three counted tiers, each newest first. */
+export function useQueuedByTier(): ThreadsByTier {
+  const { messages, accounts } = useStateValue('useQueuedByTier');
+  return React.useMemo(() => groupThreadsByTier(messages, accounts), [messages, accounts]);
 }
 
 /**
- * How many messages are waiting for an answer — the sidebar badge's number. Zero while nothing
+ * How many threads are waiting for an answer — the sidebar badge's number. Zero while nothing
  * has loaded yet, so the badge stays hidden rather than counting a shell's empty seed as "all
  * clear".
  */
 export function useQueueCount(): number {
-  const { messages, loaded } = useStateValue('useQueueCount');
-  return React.useMemo(() => (loaded ? queueCount(messages) : 0), [loaded, messages]);
+  const { messages, accounts, loaded } = useStateValue('useQueueCount');
+  return React.useMemo(
+    () => (loaded ? queueCount(messages, accounts) : 0),
+    [loaded, messages, accounts],
+  );
 }
 
 /**

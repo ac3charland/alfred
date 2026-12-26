@@ -54,7 +54,7 @@ describe('the evaluation set', () => {
   it('covers all four tiers', () => {
     const tiers = new Set(FIXTURES.map((fixture) => fixture.expected.tier));
 
-    expect(tiers).toEqual(new Set(['asap', 'today', 'whenever', 'fyi']));
+    expect([...tiers].toSorted()).toEqual(['asap', 'fyi', 'today', 'whenever']);
   });
 
   it('gives asap enough fixtures that one flipped case does not swing the precision number 20 points', () => {

@@ -83,6 +83,41 @@ export const changeTierSchema = z.object({
 export type ChangeTierInput = z.infer<typeof changeTierSchema>;
 
 /**
+ * Who a thread verb acts on: the explicit ids the view DREW in the thread, and the lead among
+ * them. Never a thread key — a message that landed after the view rendered is not in the list,
+ * so it stays queued rather than being cleared unseen. The server checks the ids share one
+ * account and thread before writing anything.
+ */
+const threadTargetSchema = z
+  .object({
+    message_ids: z.array(z.uuid()).min(1).max(200),
+    lead_id: z.uuid(),
+  })
+  .refine((body) => body.message_ids.includes(body.lead_id), {
+    message: 'The lead must be one of the thread’s messages',
+  });
+
+export type ThreadTargetInput = z.infer<typeof threadTargetSchema>;
+
+/**
+ * Body for POST /api/comms/threads/clear. Only `not_replying`: it records nothing, so it means
+ * the same for a thread as for each of its messages.
+ */
+export const clearThreadSchema = threadTargetSchema.and(
+  z.object({ exit: z.literal('not_replying') }),
+);
+
+export type ClearThreadInput = z.infer<typeof clearThreadSchema>;
+
+/** Body for POST /api/comms/threads/tier — one correction, every drawn message moved. */
+export const changeThreadTierSchema = threadTargetSchema.and(z.object({ tier: commTier }));
+
+export type ChangeThreadTierInput = z.infer<typeof changeThreadTierSchema>;
+
+/** Body for POST /api/comms/threads/inbox-item — one item from the lead, the thread cleared to it. */
+export const threadInboxItemSchema = threadTargetSchema;
+
+/**
  * Body for POST /api/comms/purge — the deliberate "I want this gone": one message, one
  * account, or everything before a date. At least one selector is required; a bodiless purge
  * would be a request to delete the whole mirror by accident.

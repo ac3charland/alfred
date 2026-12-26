@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, RotateCw } from 'lucide-react';
+import { ArrowUpRight, Inbox, RotateCw } from 'lucide-react';
 import * as React from 'react';
 
 import { AnimatedHeightCollapse } from '@/components/atoms/animated-height-collapse';
@@ -14,8 +14,9 @@ import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/ove
 import { researchPhase, researchRetryable } from '@/lib/reader/research';
 import { sendUnavailable } from '@/lib/reader/send';
 import { VIA_INSTAPAPER, isInstapaperPost, postEyebrow } from '@/lib/reader/source';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useReaderPublications } from '@/lib/stores/reader-settings-store';
-import { useInstapaperConfigured, useReaderActions } from '@/lib/stores/reader-store';
+import { useReaderActions } from '@/lib/stores/reader-store';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import type { ReaderPostListItem, ReaderSummaryState } from '@/lib/types';
@@ -23,6 +24,7 @@ import { usePrefersReducedMotion } from '@/lib/use-prefers-reduced-motion';
 import { cn } from '@/lib/utils';
 
 import { AlertFindings, NOTHING_NOTABLE_LINE } from './alert-findings';
+import { ReaderInboxCapture } from './inbox-capture';
 import { PostMarkers } from './post-markers';
 import { PostOverview } from './post-overview';
 import {
@@ -62,7 +64,8 @@ import { RoundupOverview } from './roundup-overview';
  *
  * The row owns its own exit animation (archiving collapses before the mutation commits, so the
  * list doesn't jump), its own overview toggle (local `useState`; no cross-row coordination
- * store — more than one row may sit expanded at once, unlike a single-selection queue) and,
+ * store — more than one row may sit expanded at once, unlike a single-selection queue), its
+ * Add-to-Inbox field (local too, for the same reason) and,
  * while it is the selected row, the verb hotkeys. Selection itself belongs to the list, since
  * only one row may hold it and navigation has to work with nothing selected at all.
  */
@@ -166,20 +169,30 @@ function gistLineClass(post: ReaderPostListItem, state: ReaderSummaryState): str
   return placeholderGistClass;
 }
 
+/** How the stamp says a summary's kind was picked. No entry — nothing was picked — adds nothing. */
+const PICK_STAMPS: ReadonlyMap<string | null, string> = new Map([
+  ['picked', 'auto-picked'],
+  ['failed', 'auto-pick failed'],
+]);
+
 /**
  * Where the summary came from: the model, the prompt it was written under, and when. Stored since
  * the first tick and drawn here because a re-summarised row has to visibly change version —
  * otherwise "I re-ran it" and "nothing happened" look the same. A roundup's or an Alerts post's
  * version is named with its kind ("roundup prompt v1"): each kind's prompt is versioned apart, so
- * the number alone would not say which prompt. An essay's reads as it always has.
+ * the number alone would not say which prompt. An essay's reads as it always has — unless its kind
+ * was picked for it: then the prompt names its kind whatever it is, followed by whether the pick
+ * worked, since that stamp is where the owner sees what Auto-pick chose.
  */
 function summaryStamp(post: ReaderPostListItem, now: Date): string | null {
   const parts: string[] = [];
   if (post.model !== null) parts.push(post.model);
   if (post.prompt_version !== null) {
     const kind = summaryKindOf(post);
-    const prompt = kind === 'essay' ? 'prompt' : `${kind} prompt`;
+    const pick = PICK_STAMPS.get(post.summary_kind_pick);
+    const prompt = kind === 'essay' && pick === undefined ? 'prompt' : `${kind} prompt`;
     parts.push(`${prompt} v${String(post.prompt_version)}`);
+    if (pick !== undefined) parts.push(pick);
   }
   if (post.summarized_at !== null) parts.push(formatPostDate(post.summarized_at, now));
   return parts.length === 0 ? null : parts.join(' · ');
@@ -216,6 +229,11 @@ export function PostRow({
   // How many times the panel has been opened — the overview's key, so each opening starts with
   // nothing ticked while a closing one keeps its state through the fold (and a send in flight).
   const [openings, setOpenings] = React.useState(0);
+  // The Add-to-Inbox field. Its draft lives in the field itself, which mounts only while open.
+  const [captureOpen, setCaptureOpen] = React.useState(false);
+  const captureVerbRef = React.useRef<HTMLButtonElement>(null);
+  const captureInputRef = React.useRef<HTMLInputElement>(null);
+  const captureId = React.useId();
   const shellRef = React.useRef<HTMLDivElement>(null);
   // What the card and the Overview verb say they control, so a screen reader can follow the
   // disclosure to the region it opens rather than being told a state with no referent.
@@ -338,6 +356,18 @@ export function PostRow({
     setOverviewOpen((open) => !open);
   }, [hasPanel, panelOpen]);
 
+  /** `a`: open the field, or — already open — put the cursor back in it. */
+  const openCapture = React.useCallback(() => {
+    if (captureOpen) captureInputRef.current?.focus();
+    else setCaptureOpen(true);
+  }, [captureOpen]);
+
+  /** Escape in the field: close it and hand focus back to the verb that opened it. */
+  const closeCapture = React.useCallback(() => {
+    setCaptureOpen(false);
+    captureVerbRef.current?.focus();
+  }, []);
+
   // Bring the selected row into view when the keyboard walks onto it. `nearest` scrolls the
   // least that makes the row visible, so a row already on screen doesn't jump under the owner.
   React.useEffect(() => {
@@ -384,6 +414,12 @@ export function PostRow({
           toggleOverview();
           break;
         }
+        case 'capture': {
+          // Default prevented so the `a` isn't typed into the field it just focused.
+          event.preventDefault();
+          openCapture();
+          break;
+        }
         default: {
           // `next` / `previous` / `deselect` belong to the list.
           break;
@@ -405,6 +441,7 @@ export function PostRow({
     openOriginal,
     beginArchive,
     toggleOverview,
+    openCapture,
   ]);
 
   /** The key that runs a verb, beside its label — on the selected row only, desktop only. */
@@ -566,8 +603,39 @@ export function PostRow({
                 {hint('e')}
               </Button>
 
+              {/* After Archive rather than before it: on a phone Send, Overview and Archive keep
+                  their one line, and this is the verb that wraps. */}
+              <Button
+                ref={captureVerbRef}
+                variant="ghost"
+                size="sm"
+                className={cn(verbButtonClass, 'gap-1.5', captureOpen && 'bg-secondary')}
+                aria-expanded={captureOpen}
+                // Only while open: the field is mounted only then, and a dangling id points nowhere.
+                aria-controls={captureOpen ? captureId : undefined}
+                onClick={() => {
+                  onSelect?.(post.id);
+                  setCaptureOpen((open) => !open);
+                }}
+              >
+                <Inbox size={14} />
+                Add to Inbox
+                {hint('a')}
+              </Button>
+
               {!originalInPanel && original}
             </div>
+
+            {/* Under the verbs and outside the overview's collapse, so every row has it — pending,
+                failed and research rows included, which have no panel to put it in. */}
+            {captureOpen && (
+              <ReaderInboxCapture
+                id={captureId}
+                post={post}
+                onClose={closeCapture}
+                inputRef={captureInputRef}
+              />
+            )}
 
             {/* The id the card and the Overview verb point at sits on a plain wrapper rather than
                 on the collapse itself, so the shared atom keeps its own small prop surface. */}

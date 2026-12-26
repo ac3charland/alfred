@@ -1,4 +1,4 @@
-import { extractLinks, parsePage, resolveLink, sortedBy } from './page';
+import { extractLinks, parsePage, resolveLink } from './page';
 
 /** The page the link-resolution table below is written against. */
 const PAGE = 'wiki/concepts/habit-stacking.md';
@@ -393,19 +393,5 @@ title: "\ud83d\ude00 smile"
   it('never counts a link inside code toward links', () => {
     const text = '---\ntitle: T\n---\n`[x](habit-loop.md)`\n```\n[y](../entities/y.md)\n```\n';
     expect(parsePage(PAGE, text).links).toEqual([]);
-  });
-});
-
-describe('sortedBy', () => {
-  it('orders by plain code unit, keeps ties in arrival order, and leaves the input alone', () => {
-    const input = [
-      { key: 'b', n: 1 },
-      { key: 'B', n: 2 },
-      { key: 'a', n: 3 },
-      { key: 'b', n: 4 },
-      { key: 'a-1', n: 5 },
-    ];
-    expect(sortedBy(input, (item) => item.key).map((item) => item.n)).toEqual([2, 3, 5, 1, 4]);
-    expect(input.map((item) => item.n)).toEqual([1, 2, 3, 4, 5]);
   });
 });

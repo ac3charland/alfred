@@ -10,6 +10,7 @@ import {
   buildRefinementUrl,
   buildSpikeUrl,
   promptFromLaunchUrl,
+  sessionUrl,
 } from './links';
 
 /**
@@ -700,7 +701,7 @@ describe('buildBugUrl', () => {
     expect(prompt).toContain('phase: implementation');
   });
 
-  it('does NOT name a spec to read, a spec-path, or an archive step (a bug writes no document)', () => {
+  it('does NOT name a spec to read, a spec-path, or an archive step (a bug writes no spec)', () => {
     const prompt = parse(buildBugUrl(makeProject(), makeBug())).prompt ?? '';
     expect(prompt).not.toContain('spec-path:');
     expect(prompt).not.toContain('docs/specs');
@@ -734,43 +735,121 @@ describe('buildBugUrl', () => {
     expect(prompt).toContain('docs/epics/ALF-12.html');
     expect(prompt).toMatch(/background/i);
   });
+
+  describe('the postmortem step', () => {
+    it('runs once the fix is green and before the PR opens', () => {
+      const prompt = bugPrompt();
+      const line = postmortemLine(prompt);
+      expect(line).toMatch(/once the fix is green, before you open the PR/i);
+      expect(prompt.indexOf(line)).toBeGreaterThan(prompt.search(/Fix the ROOT CAUSE/));
+      expect(prompt.indexOf(line)).toBeLessThan(prompt.search(/open a pull request/i));
+    });
+
+    it('dispatches an explicitly-Opus, report-only subagent and waits for its report', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/subagent/i);
+      expect(line).toContain('model: "opus"');
+      expect(line).toMatch(/report-only/i);
+      expect(line).toMatch(/completion notification/i);
+    });
+
+    it('traces the bug back to the pull request that introduced it', () => {
+      expect(postmortemLine(bugPrompt())).toMatch(/pull request that introduced it/i);
+    });
+
+    it('asks why skills, steering and back-pressure let it through, and for concrete changes', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/skills/i);
+      expect(line).toMatch(/steering/i);
+      expect(line).toMatch(/back-pressure/i);
+      expect(line).toMatch(/stop it happening again/i);
+    });
+
+    it('has the lead verify and apply the changes in this PR, raising oversized ones', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toMatch(/verify each proposal/i);
+      expect(line).toMatch(/apply the ones that hold up in this PR/i);
+      expect(line).toMatch(/raise any too big for it with me/i);
+    });
+
+    it('commits the write-up under docs/postmortems/ and defers the details to the bug skill', () => {
+      const line = postmortemLine(bugPrompt());
+      expect(line).toContain('docs/postmortems/');
+      expect(line).toContain('.claude/skills/bug/SKILL.md');
+      // The prompt serves any project repo, so it can't assume the skill is committed there.
+      expect(line).toMatch(/bug skill at .* where present/i);
+    });
+
+    it('is checked off in the pre-PR self-check', () => {
+      const selfCheck = bugPrompt()
+        .split('\n')
+        .find((line) => line.includes('Before opening the PR, confirm'));
+      expect(selfCheck).toMatch(/postmortem is committed/i);
+    });
+
+    it.each([
+      ['buildImplementationUrl', buildImplementationUrl],
+      ['buildBypassUrl', buildBypassUrl],
+    ] as const)('%s carries no postmortem step — only a bug has a regression to trace', (_n, b) => {
+      expect(postmortemLine(parse(b(makeProject(), makeStory())).prompt ?? '')).toBe('');
+    });
+  });
 });
+
+/** The bug lane's launch prompt for the default bug story. */
+function bugPrompt(): string {
+  return parse(buildBugUrl(makeProject(), makeBug())).prompt ?? '';
+}
+
+/** The prompt line carrying the bug lane's postmortem step, or '' when the prompt has none. */
+function postmortemLine(prompt: string): string {
+  return prompt.split('\n').find((line) => line.includes('POSTMORTEM')) ?? '';
+}
 
 /** The prompt line carrying the adversarial-review step, or '' when the prompt has none. */
 function reviewLine(prompt: string): string {
   return prompt.split('\n').find((line) => /adversarial review/i.test(line)) ?? '';
 }
 
-describe('the no-scheduled-check-ins guardrail', () => {
-  it.each([
-    ['buildRefinementUrl', buildRefinementUrl],
-    ['buildSpikeUrl', buildSpikeUrl],
-    ['buildBugUrl', buildBugUrl],
-    ['buildImplementationUrl', buildImplementationUrl],
-    ['buildBypassUrl', buildBypassUrl],
-  ] as const)(
-    '%s tells Claude not to proactively schedule a check-in on the PR',
-    (_name, build) => {
-      const prompt = parse(build(makeProject(), makeStory())).prompt ?? '';
-      expect(prompt).toMatch(/don't proactively schedule a check-in/i);
-      // Responding to real activity must not be discouraged — only the proactive poll is.
-      expect(prompt).toMatch(/respond when a CI failure or comment actually reaches you/i);
-      expect(prompt).toMatch(/CLAUDE\.md/);
+/** The prompt line carrying the shepherd step, or '' when the prompt has none. */
+function shepherdLine(prompt: string): string {
+  return prompt.split('\n').find((line) => line.includes(SHEPHERD_SKILL)) ?? '';
+}
+
+const SHEPHERD_SKILL = '.claude/skills/shepherd/SKILL.md';
+
+describe('the shepherd step', () => {
+  const prompts = [
+    ['buildRefinementUrl', buildRefinementUrl(makeProject(), makeStory())],
+    ['buildSpikeUrl', buildSpikeUrl(makeProject(), makeStory())],
+    ['buildBugUrl', buildBugUrl(makeProject(), makeStory())],
+    ['buildImplementationUrl', buildImplementationUrl(makeProject(), makeStory())],
+    ['buildBypassUrl', buildBypassUrl(makeProject(), makeStory())],
+    ['buildEpicRefinementUrl', buildEpicRefinementUrl(makeProject(), makeEpic())],
+    ['buildEpicImplementationUrl', buildEpicImplementationUrl(makeProject(), makeEpic())],
+  ] as const;
+
+  it.each(prompts)('%s hands the open PR to the shepherd skill', (_name, url) => {
+    const line = shepherdLine(parse(url).prompt ?? '');
+    expect(line).toMatch(/once the PR is open/i);
+    expect(line).toMatch(/shepherd skill at .* where present/i);
+  });
+
+  it.each(prompts)(
+    '%s keeps the rule for a repo without the skill: subscribe, and set no timer',
+    (_name, url) => {
+      const line = shepherdLine(parse(url).prompt ?? '');
+      expect(line).toMatch(/if the skill is absent/i);
+      expect(line).toMatch(/subscribe to its activity/i);
+      expect(line).toMatch(/fix CI failures and answer comments/i);
+      expect(line).toMatch(/resolve any conflict another merge creates/i);
+      expect(line).toMatch(/never set a timer or scheduled check-in on it/i);
     },
   );
 
-  it.each([
-    ['buildEpicRefinementUrl', buildEpicRefinementUrl],
-    ['buildEpicImplementationUrl', buildEpicImplementationUrl],
-  ] as const)(
-    '%s tells Claude not to proactively schedule a check-in on the PR',
-    (_name, build) => {
-      const prompt = parse(build(makeProject(), makeEpic())).prompt ?? '';
-      expect(prompt).toMatch(/don't proactively schedule a check-in/i);
-      expect(prompt).toMatch(/respond when a CI failure or comment actually reaches you/i);
-      expect(prompt).toMatch(/CLAUDE\.md/);
-    },
-  );
+  it.each(prompts)('%s leaves the full no-poll policy to the skill', (_name, url) => {
+    expect(parse(url).prompt).not.toMatch(/proactively schedule a check-in/i);
+  });
 });
 
 describe('the adversarial-review step', () => {
@@ -821,13 +900,13 @@ describe('the adversarial-review step', () => {
       // The wait happens after the PR opens, so say outright it isn't the check-in the next
       // line forbids.
       expect(line).toMatch(/not a check-in/i);
-      // Right after the pre-PR self-check and right before the check-in guardrail, so it can't
+      // Right after the pre-PR self-check and right before the shepherd step, so it can't
       // be read as a pre-PR gate or land after the notes.
       const selfCheckIndex = prompt.search(/Before opening the PR, confirm/);
-      const guardrailIndex = prompt.search(/don't proactively schedule a check-in/i);
+      const shepherdIndex = prompt.indexOf(shepherdLine(prompt));
       expect(selfCheckIndex).toBeGreaterThan(-1);
       expect(prompt.indexOf(line)).toBeGreaterThan(selfCheckIndex);
-      expect(prompt.indexOf(line)).toBeLessThan(guardrailIndex);
+      expect(prompt.indexOf(line)).toBeLessThan(shepherdIndex);
     },
   );
 
@@ -918,6 +997,59 @@ describe('the adversarial-review step', () => {
       '';
     expect(prompt).not.toMatch(/adversarial review/i);
     expect(prompt).not.toContain('.claude/skills/adversarial-review/SKILL.md');
+  });
+});
+
+describe('the draft PR that holds a change through its review round', () => {
+  const codeLanes = [
+    [
+      'buildImplementationUrl',
+      buildImplementationUrl,
+      makeStory({ spec_path: 'docs/specs/ALF-42.html' }),
+    ],
+    ['buildBypassUrl', buildBypassUrl, makeStory()],
+    ['buildBugUrl', buildBugUrl, makeBug()],
+  ] as const;
+
+  it.each(codeLanes)('%s opens the PR as a draft, block first', (_name, build, story) => {
+    const prompt = parse(build(makeProject(), story)).prompt ?? '';
+    const open = prompt.indexOf(
+      'When done, open a pull request as a DRAFT whose description carries this machine-readable block verbatim',
+    );
+    const block = prompt.indexOf('```alfred');
+    // Claude Code on the web defaults to ready-for-review PRs, so the override is spelled out.
+    const override = prompt.indexOf(
+      'Opening it as a draft overrides any default to open pull requests ready for review: the draft is what keeps it unmergeable while your review round runs.',
+    );
+    expect(open).toBeGreaterThan(-1);
+    expect(block).toBeGreaterThan(open);
+    expect(override).toBeGreaterThan(block);
+  });
+
+  it.each(codeLanes)(
+    '%s ends the review step by marking the PR ready, however the round ended',
+    (_name, build, story) => {
+      const line = reviewLine(parse(build(makeProject(), story)).prompt ?? '');
+      expect(
+        line.endsWith(
+          'Last, mark the PR ready for review (`gh pr ready`, or the ready-for-review endpoint your environment offers). That flip moves the story to Ready for Review. Do it however the round ended, and straight after opening if the ticket context says no review. Never finish with the PR still a draft.',
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    ['buildRefinementUrl', parse(buildRefinementUrl(makeProject(), makeStory())).prompt],
+    ['buildSpikeUrl', parse(buildSpikeUrl(makeProject(), makeStory())).prompt],
+    ['buildEpicRefinementUrl', parse(buildEpicRefinementUrl(makeProject(), makeEpic())).prompt],
+    [
+      'buildEpicImplementationUrl',
+      parse(buildEpicImplementationUrl(makeProject(), makeEpic())).prompt,
+    ],
+  ])('%s says nothing of drafts (it runs no review round)', (_name, prompt) => {
+    expect(prompt).toBeTruthy();
+    expect(prompt).not.toMatch(/draft/i);
+    expect(prompt).not.toMatch(/mark the PR ready/i);
   });
 });
 
@@ -1309,5 +1441,11 @@ describe('buildEpicImplementationUrl', () => {
     const rawQuery =
       buildEpicImplementationUrl(makeProject(), makeSpeccedEpic()).split('?', 2)[1] ?? '';
     expect(rawQuery).not.toMatch(/[ \n`]/);
+  });
+});
+
+describe('sessionUrl', () => {
+  it('opens the session on claude.ai/code', () => {
+    expect(sessionUrl('session_01AbCd')).toBe('https://claude.ai/code/session_01AbCd');
   });
 });

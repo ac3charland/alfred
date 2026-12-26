@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -24,12 +24,18 @@ jest.mock('@/lib/api-client', () => ({
 const NOW = new Date('2026-09-18T12:00:00.000Z');
 
 /** A promise the test settles by hand, so a request can be held in flight. */
-function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
+function deferred<T>(): {
+  promise: Promise<T>;
+  settle: (value: T) => void;
+  fail: (error: Error) => void;
+} {
   let settle!: (value: T) => void;
-  const promise = new Promise<T>((resolve) => {
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => {
     settle = resolve;
+    fail = reject;
   });
-  return { promise, settle };
+  return { promise, settle, fail };
 }
 
 describe('PublicationsView', () => {
@@ -229,13 +235,14 @@ describe('PublicationsView', () => {
 
     const items = screen.getAllByRole('menuitem');
     expect(items.map((item) => item.textContent)).toEqual([
+      'Auto-pickEssay or Roundup, chosen for each post',
       'EssayWhat’s new, the evidence, the argument',
       'RoundupHighlights, and the links worth reading',
       'AlertsOnly sales, security, actions, changes — else archived',
     ]);
   });
 
-  it('shows each card’s kind on its chip, Essay by default', () => {
+  it('shows each card’s kind on its chip, Auto-pick by default', () => {
     renderWithProviders(<PublicationsView now={NOW} />, {
       readerSettings: {
         publications: [
@@ -249,8 +256,71 @@ describe('PublicationsView', () => {
       screen.getByRole('button', { name: 'Summary type for Import AI: Roundup' }),
     ).toHaveTextContent('Roundup');
     expect(
-      screen.getByRole('button', { name: 'Summary type for Second Thoughts: Essay' }),
-    ).toHaveTextContent('Essay');
+      screen.getByRole('button', { name: 'Summary type for Second Thoughts: Auto-pick' }),
+    ).toHaveTextContent('Auto-pick');
+  });
+
+  it('reads a stored kind it doesn’t know as Auto-pick', () => {
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: {
+        publications: [makeReaderPublicationListItem('Import AI', { summary_kind: 'interview' })],
+      },
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers the same four on a card, in the same order', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: [makeReaderPublicationListItem('Import AI')] },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
+
+    const picker = await screen.findByRole('dialog');
+    expect(
+      within(picker)
+        .getAllByRole('button')
+        .map((option) => option.textContent),
+    ).toEqual([
+      'Auto-pickEssay or Roundup, chosen for each post',
+      'EssayWhat’s new, the evidence, the argument',
+      'RoundupHighlights, and the links worth reading',
+      'AlertsOnly sales, security, actions, changes — else archived',
+    ]);
+  });
+
+  it('clears a pin when Auto-pick is chosen, and puts it back when the write fails', async () => {
+    const publication = makeReaderPublicationListItem('Import AI', {
+      id: 'pub-1',
+      summary_kind: 'alerts',
+    });
+    const mockUpdate = jest.mocked(apiClient.updateReaderPublication);
+    const updated = deferred<ReaderPublication>();
+    mockUpdate.mockReturnValue(updated.promise);
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: [publication] },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Alerts' }));
+    await user.click(screen.getByRole('button', { name: /^Auto-pick/ }));
+
+    expect(mockUpdate).toHaveBeenCalledWith('pub-1', { summary_kind: null });
+    expect(
+      screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      updated.fail(new Error('boom'));
+      await updated.promise.catch(() => {});
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Summary type for Import AI: Alerts' }),
+    ).toBeInTheDocument();
   });
 
   it('changes a card’s kind in one pick, before the write settles', async () => {
@@ -263,7 +333,7 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [publication] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
     await user.click(screen.getByRole('button', { name: /^Roundup/ }));
 
     expect(mockUpdate).toHaveBeenCalledWith('pub-1', { summary_kind: 'roundup' });
@@ -284,11 +354,11 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [publication] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
     await user.click(screen.getByRole('button', { name: /^Alerts/ }));
 
     expect(
-      await screen.findByRole('button', { name: 'Summary type for Import AI: Essay' }),
+      await screen.findByRole('button', { name: 'Summary type for Import AI: Auto-pick' }),
     ).toBeInTheDocument();
   });
 
@@ -300,8 +370,8 @@ describe('PublicationsView', () => {
       readerSettings: { publications: [makeReaderPublicationListItem('Import AI')] },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Essay' }));
-    await user.click(screen.getByRole('button', { name: /^Essay/ }));
+    await user.click(screen.getByRole('button', { name: 'Summary type for Import AI: Auto-pick' }));
+    await user.click(screen.getByRole('button', { name: /^Auto-pick/ }));
 
     expect(mockUpdate).not.toHaveBeenCalled();
   });
@@ -318,7 +388,7 @@ describe('PublicationsView', () => {
 
     const button = screen.getByRole('button', { name: /add ben's bites as/i });
     await user.click(button);
-    await user.click(screen.getByRole('menuitem', { name: /essay/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^Essay/ }));
 
     expect(button).toBeDisabled();
 
@@ -342,6 +412,177 @@ describe('PublicationsView', () => {
       created_at: '2026-09-17T00:00:00.000Z',
     });
     await screen.findByText('No candidates.');
+  });
+});
+
+/** The roster's search box. */
+function searchBox() {
+  return screen.getByRole('searchbox', { name: 'Search publications' });
+}
+
+describe('PublicationsView — search', () => {
+  const roster = [
+    makeReaderPublicationListItem('Second Thoughts', {
+      handle: 'secondthoughts@substack.com',
+      enabled: true,
+    }),
+    makeReaderPublicationListItem('Import AI', { handle: 'jack@importai.net', enabled: false }),
+    {
+      ...makeReaderFeed('mlarson.org', 'https://mlarson.org/feed.xml'),
+      last_post_at: null,
+    },
+  ];
+
+  it('filters the roster to the publications matching the query', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'import');
+
+    const cards = screen.getAllByRole('listitem');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveTextContent('Import AI');
+  });
+
+  it('matches a sender by its handle and a feed by its URL', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'substack.com');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('Second Thoughts')).toBeInTheDocument();
+
+    await user.clear(searchBox());
+    await user.type(searchBox(), 'feed.xml');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('mlarson.org')).toBeInTheDocument();
+  });
+
+  it('brings the whole roster back when the query is cleared', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'import');
+    await user.clear(searchBox());
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('says nothing matches, naming the query, when no publication does', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'zebra');
+
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.getByText('No publications match “zebra”.')).toBeInTheDocument();
+    expect(screen.queryByText('No publications yet.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the counts describing the whole roster while a query narrows it', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'import');
+
+    expect(screen.getByText('2 enabled · 1 paused')).toBeInTheDocument();
+  });
+
+  it('filters the candidates by name and handle along with the roster', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: {
+        publications: roster,
+        candidates: [
+          makeReaderCandidate('hello@bensbites.beehiiv.com', { name: "Ben's Bites" }),
+          makeReaderCandidate('deals@amazon.com', { name: 'Amazon.com' }),
+        ],
+      },
+    });
+
+    await user.type(searchBox(), 'beehiiv');
+
+    expect(screen.getByText("Ben's Bites")).toBeInTheDocument();
+    expect(screen.queryByText('Amazon.com')).not.toBeInTheDocument();
+    expect(screen.getByText('No publications match “beehiiv”.')).toBeInTheDocument();
+
+    await user.clear(searchBox());
+    await user.type(searchBox(), 'amazon');
+
+    expect(screen.getByText('Amazon.com')).toBeInTheDocument();
+    expect(screen.queryByText("Ben's Bites")).not.toBeInTheDocument();
+  });
+
+  it('says no candidate matches, naming the query, when none does', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: {
+        publications: roster,
+        candidates: [makeReaderCandidate('deals@amazon.com', { name: 'Amazon.com' })],
+      },
+    });
+
+    await user.type(searchBox(), 'import');
+
+    expect(screen.getByText('No candidates match “import”.')).toBeInTheDocument();
+    expect(screen.queryByText('No candidates.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the ordinary empty candidates state when there are none to filter', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster, candidates: [] },
+    });
+
+    await user.type(searchBox(), 'import');
+
+    expect(screen.getByText('No candidates.')).toBeInTheDocument();
+  });
+
+  it('clears the query when a feed joins the roster, so its new card is not hidden', async () => {
+    const user = userEvent.setup();
+    jest
+      .mocked(apiClient.createReaderPublication)
+      .mockResolvedValue(makeReaderFeed('Mark Larson', 'https://mlarson.org/feed.xml'));
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: roster },
+    });
+
+    await user.type(searchBox(), 'import');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Feed URL' }),
+      'https://mlarson.org/feed.xml{Enter}',
+    );
+
+    expect(await screen.findByText('Mark Larson')).toBeInTheDocument();
+    expect(searchBox()).toHaveValue('');
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+  });
+
+  it('offers the search box when only candidates are listed', () => {
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { candidates: [makeReaderCandidate('deals@amazon.com')] },
+    });
+
+    expect(searchBox()).toBeInTheDocument();
+  });
+
+  it('offers no search box while there is nothing to search', () => {
+    renderWithProviders(<PublicationsView now={NOW} />);
+
+    expect(
+      screen.queryByRole('searchbox', { name: 'Search publications' }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -390,7 +631,7 @@ describe('PublicationsView — feeds', () => {
       screen.getByText(`${FEED_URL} · last post Sep 16 · checked 12m ago`),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /summary type for mlarson\.org: essay/i }),
+      screen.getByRole('button', { name: /summary type for mlarson\.org: auto-pick/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enabled' })).toHaveAttribute(
       'title',

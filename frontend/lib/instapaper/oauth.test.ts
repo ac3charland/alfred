@@ -15,14 +15,6 @@ jest.mock('server-only', () => ({}));
  * published values exactly is what proves this one follows the spec rather than a guess at it.
  */
 
-/**
- * The RFC's examples are plain-HTTP URLs, and the scheme is part of the signed base string, so
- * the vectors only hold with `http:`. Spelled apart from the host because the lint pass rewrites
- * any literal `http://` URL to `https://` (`unicorn/prefer-https`), which would silently change
- * the vector — see docs/lint-suggestions/unicorn-prefer-https-vs-rfc-test-vectors.md.
- */
-const HTTP = 'http:';
-
 /** The client credentials every §1.2 example is signed with. */
 const PRINTER = { consumerKey: 'dpf43f3p2l4k3l03', consumerSecret: 'kd94hf93k423kf44' };
 
@@ -46,7 +38,7 @@ describe('signatureBaseString', () => {
     // beside the query's, which is the proof that form-body parameters are signed at all.
     const base = signatureBaseString(
       'POST',
-      `${HTTP}//example.com/request?b5=%3D%253D&a3=a&c%40=&a2=r%20b`,
+      'http://example.com/request?b5=%3D%253D&a3=a&c%40=&a2=r%20b',
       [
         ['c2', ''],
         ['a3', '2 q'],
@@ -77,7 +69,7 @@ describe('hmacSha1Signature', () => {
   it('reproduces the RFC 5849 §1.2 protected-resource signature', () => {
     const base = signatureBaseString(
       'GET',
-      `${HTTP}//photos.example.net/photos?file=vacation.jpg&size=original`,
+      'http://photos.example.net/photos?file=vacation.jpg&size=original',
       [
         ['oauth_consumer_key', PRINTER.consumerKey],
         ['oauth_token', 'nnch734d00sl2jdk'],
@@ -99,7 +91,7 @@ describe('hmacSha1Signature', () => {
       ['oauth_signature_method', 'HMAC-SHA1'],
       ['oauth_timestamp', '137131200'],
       ['oauth_nonce', 'wIjqoS'],
-      ['oauth_callback', `${HTTP}//printer.example.com/ready`],
+      ['oauth_callback', 'http://printer.example.com/ready'],
     ]);
 
     expect(hmacSha1Signature(base, PRINTER.consumerSecret)).toBe('74KNZJeDHnMBp0EMJ9ZHt/XKycU=');

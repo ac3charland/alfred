@@ -6,7 +6,7 @@ branch: claude/alf-282-opus-adversarial-review-c1ld62
 
 *2026-09-28T13:30:57.361Z*
 
-ALF-282: once an implementation, skip-refinement, or bug-fix session has opened its PR, it now spawns a review subagent with its model set to Opus (whatever model the implementer is), keeps it report-only, waits for its report in the foreground, fixes the in-scope findings it verifies as legitimate, raises out-of-scope ones with the human, and records every finding's disposition in an "Adversarial review" section of the PR description. One round by default; the ticket notes, which the prompt appends after this step, can ask for more or none. The step lives in the three launch prompts themselves, because the skip-refinement lane loads no skill and a session has stopped reading files by the time its PR is open. The how (briefing the reviewer cold, triage, the audit trail) lives in a new adversarial-review skill that each prompt points at.
+ALF-282: once an implementation, skip-refinement, or bug-fix session has opened its PR, it now spawns a review subagent with its model set to Opus (whatever model the implementer is), keeps it report-only, waits for its completion notification, fixes the in-scope findings it verifies as legitimate, raises out-of-scope ones with the human, and records every finding's disposition in an "Adversarial review" section of the PR description. One round by default; the ticket notes, which the prompt appends after this step, can ask for more or none. The step lives in the three launch prompts themselves, because the skip-refinement lane loads no skill and a session has stopped reading files by the time its PR is open. The how (briefing the reviewer cold, triage, the audit trail) lives in a new adversarial-review skill that each prompt points at.
 
 ## Every launch prompt, built by the real link builders
 
@@ -18,11 +18,11 @@ node --no-warnings docs/demos/alf-282-adversarial-review/print-review-step.mjs
 
 ````output
 buildImplementationUrl:
-  Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Run it in the foreground and wait for its report; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
+  Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 buildBypassUrl:
-  6. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Run it in the foreground and wait for its report; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
+  6. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 buildBugUrl:
-  8. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Run it in the foreground and wait for its report; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
+  9. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 buildRefinementUrl:
   (none)
 buildSpikeUrl:
@@ -48,7 +48,7 @@ phase: implementation
 ```
 
 5. Before opening the PR, confirm your changes satisfy the agreed plan and the block above is reproduced exactly.
-6. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Run it in the foreground and wait for its report; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
+6. Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's `model: "opus"` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at `.claude/skills/adversarial-review/SKILL.md` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.
 Once this PR is open, don't proactively schedule a check-in on it (a wakeup, timer, or recurring job polling it, its CI, or its deploy) — left running that's tokens spent finding nothing new. Do respond when a CI failure or comment actually reaches you, via an event subscription (e.g. subscribe_pr_activity) rather than a timer. (Pacing your own work before this PR exists — waiting out a slow check, say — is unaffected and fine.)
 
 
@@ -73,7 +73,7 @@ name: adversarial-review
 
 ## The implement-spec and bug skills end in dispatch, repair, record
 
-Each skill walks its work as numbered steps whose last three are the review round: dispatch the Opus reviewer (report-only, briefed per the adversarial-review skill's checklist, waited on in the foreground), repair what it finds, and record every disposition on the PR.
+Each skill walks its work as numbered steps whose last three are the review round: dispatch the Opus reviewer (report-only, briefed per the adversarial-review skill's checklist, dispatched in the background and waited on), repair what it finds, and record every disposition on the PR.
 
 ```bash
 grep -oE '^[0-9]+\. \*\*[^*]+\*\*' .claude/skills/implement-spec/SKILL.md .claude/skills/bug/SKILL.md
@@ -83,16 +83,22 @@ grep -oE '^[0-9]+\. \*\*[^*]+\*\*' .claude/skills/implement-spec/SKILL.md .claud
 .claude/skills/implement-spec/SKILL.md:1. **Ground in the codebase.**
 .claude/skills/implement-spec/SKILL.md:2. **Ask when the spec is ambiguous or stale.**
 .claude/skills/implement-spec/SKILL.md:3. **Build it test-first, pinning every requirement with a test**
-.claude/skills/implement-spec/SKILL.md:4. **Archive the spec and open the PR**
-.claude/skills/implement-spec/SKILL.md:5. **Dispatch the adversarial reviewer.**
-.claude/skills/implement-spec/SKILL.md:6. **Repair.**
-.claude/skills/implement-spec/SKILL.md:7. **Record the round.**
+.claude/skills/implement-spec/SKILL.md:4. **Demo it against the spec.**
+.claude/skills/implement-spec/SKILL.md:5. **Archive the spec and open the PR**
+.claude/skills/implement-spec/SKILL.md:6. **Dispatch the adversarial reviewer.**
+.claude/skills/implement-spec/SKILL.md:7. **Repair.**
+.claude/skills/implement-spec/SKILL.md:8. **Record the round.**
 .claude/skills/bug/SKILL.md:1. **Reproduce.**
 .claude/skills/bug/SKILL.md:2. **Pin it red.**
-.claude/skills/bug/SKILL.md:3. **Fix the cause.**
+.claude/skills/bug/SKILL.md:3. **Fix the cause**
 .claude/skills/bug/SKILL.md:4. **Check the blast radius.**
-.claude/skills/bug/SKILL.md:5. **Open the PR**
-.claude/skills/bug/SKILL.md:6. **Dispatch the adversarial reviewer.**
-.claude/skills/bug/SKILL.md:7. **Repair.**
-.claude/skills/bug/SKILL.md:8. **Record the round.**
+.claude/skills/bug/SKILL.md:5. **Demo the fix**
+.claude/skills/bug/SKILL.md:6. **Run the postmortem**
+.claude/skills/bug/SKILL.md:7. **Open the PR**
+.claude/skills/bug/SKILL.md:8. **Dispatch the adversarial reviewer.**
+.claude/skills/bug/SKILL.md:9. **Repair.**
+.claude/skills/bug/SKILL.md:10. **Record the round.**
+.claude/skills/bug/SKILL.md:1. **Origin.**
+.claude/skills/bug/SKILL.md:2. **Why it got through**
+.claude/skills/bug/SKILL.md:3. **Prevention**
 ```

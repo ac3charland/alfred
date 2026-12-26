@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { WikiPageIndexRow } from '@/lib/types';
 
 /**
@@ -76,5 +75,5 @@ export function compareWikiPages(a: WikiPageIndexRow, b: WikiPageIndexRow): numb
 
 /** A copy of `pages` in index order. */
 export function sortWikiPages(pages: readonly WikiPageIndexRow[]): WikiPageIndexRow[] {
-  return stableSorted(pages, compareWikiPages);
+  return pages.toSorted(compareWikiPages);
 }

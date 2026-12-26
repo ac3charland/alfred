@@ -7,7 +7,6 @@ import type { SessionDir } from './records.ts';
 import { sessionFields, touchesRepo } from './records.ts';
 import type { BuilderLoader } from './replay.ts';
 import { launchTimeSubject, skillPathsIn } from './replay.ts';
-import { byString, sortedBy } from './sort.ts';
 import type { JsonObject, LedgerInputs, LedgerRow, SkillRef, WarningCode } from './types.ts';
 
 /**
@@ -270,7 +269,7 @@ async function buildRow(
     spec_path: rebuilt.spec_path,
     spec_blob_sha: rebuilt.spec_blob_sha,
     skills: rebuilt.skills,
-    warnings: sortedBy(warnings, byString),
+    warnings: [...warnings].toSorted(),
     session_record: record,
   };
 }
@@ -280,7 +279,7 @@ export async function buildRows(input: BuildInput): Promise<LedgerRow[]> {
   const links = linkSessions(input.pulls);
   const universe = sessionUniverse(input.repo, input.sessions, links);
   const rows: LedgerRow[] = [];
-  for (const id of sortedBy(universe.keys(), byString)) {
+  for (const id of [...universe.keys()].toSorted()) {
     const state = universe.get(id) ?? { kind: 'unavailable' };
     rows.push(await buildRow(input, id, state, links.get(id)));
   }

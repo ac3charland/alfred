@@ -1,5 +1,6 @@
-import { CalendarClock, ListOrdered, type LucideIcon } from 'lucide-react';
+import { CalendarClock, ListOrdered } from 'lucide-react';
 
+import type { SortOption } from '@/components/atoms/sort-menu';
 import { type KeyComparator, compareKey, compareKeyByDue, rankNodes } from '@/lib/priority';
 import type { Item } from '@/lib/types';
 
@@ -10,31 +11,17 @@ import type { Item } from '@/lib/types';
  */
 export type TaskSortMode = 'priority' | 'due';
 
-/** One sort mode's presentation: the menu label and its lucide glyph. */
-export interface TaskSortOption {
-  value: TaskSortMode;
-  label: string;
-  icon: LucideIcon;
-}
-
-const OPTIONS: Record<TaskSortMode, TaskSortOption> = {
-  priority: { value: 'priority', label: 'Priority', icon: ListOrdered },
-  due: { value: 'due', label: 'Due date', icon: CalendarClock },
-};
-
 /** The modes in menu order. */
-export const TASK_SORT_OPTIONS: readonly TaskSortOption[] = [OPTIONS.priority, OPTIONS.due];
+export const TASK_SORT_OPTIONS: readonly SortOption<TaskSortMode>[] = [
+  { value: 'priority', label: 'Priority', icon: ListOrdered },
+  { value: 'due', label: 'Due date', icon: CalendarClock },
+];
 
 /**
  * The mode a folder rests at until you pick another — priority, the order every folder has shown
  * since tasks gained a level, so nothing moves for a user who never opens the sort menu.
  */
 export const DEFAULT_TASK_SORT: TaskSortMode = 'priority';
-
-/** The option metadata for a mode. Total over the union, so it never misses. */
-export function taskSortOption(mode: TaskSortMode): TaskSortOption {
-  return OPTIONS[mode];
-}
 
 const COMPARATORS: Record<TaskSortMode, KeyComparator> = {
   priority: compareKey,

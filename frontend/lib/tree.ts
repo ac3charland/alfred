@@ -9,7 +9,6 @@
  */
 import type { CreateItemInput, CreateProjectInput } from '@/lib/api-client';
 import { isPastDue, normalizeDueTime } from '@/lib/date-utils';
-import { stableSorted } from '@/lib/sort';
 import type { CodeStory, Epic, Folder, Item, Project } from '@/lib/types';
 
 export type ItemNode = Item & {
@@ -57,10 +56,9 @@ export function buildTree(items: Item[]): ItemNode[] {
  * `sort_order`.
  */
 function sortRoots(nodes: ItemNode[]): ItemNode[] {
-  // Stable sort (see lib/sort `stableSorted`): unicorn/no-array-sort forbids the mutating .sort()
-  // and toSorted() needs ES2023 while tsconfig targets ES2022. Equal timestamps never displace an
-  // earlier sibling. ISO timestamps compare lexicographically — negated here for newest-first.
-  const sorted = stableSorted(nodes, (a, b) =>
+  // Equal timestamps never displace an earlier sibling (the sort is stable). ISO timestamps
+  // compare lexicographically — negated here for newest-first.
+  const sorted = nodes.toSorted((a, b) =>
     a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
   );
   return sorted.map((node): ItemNode => ({ ...node, children: sortChildren(node.children) }));
@@ -70,25 +68,25 @@ function sortRoots(nodes: ItemNode[]): ItemNode[] {
  * Sort a subtask group **ascending** by `sort_order` (lower = earlier), recursing at every depth.
  * `sort_order` is seeded from created_at (ALF-117), so an un-reordered group still reads oldest-
  * first — the same order as before manual ordering existed; a drag is the only thing that
- * diverges it. Equal ranks keep insertion order (stableSorted), never displacing an earlier
+ * diverges it. Equal ranks keep insertion order (the sort is stable), never displacing an earlier
  * sibling.
  */
 function sortChildren(nodes: ItemNode[]): ItemNode[] {
-  const sorted = stableSorted(nodes, (a, b) => a.sort_order - b.sort_order);
+  const sorted = nodes.toSorted((a, b) => a.sort_order - b.sort_order);
   return sorted.map((node): ItemNode => ({ ...node, children: sortChildren(node.children) }));
 }
 
 /**
  * Walk the ancestor chain from a starting `parentId` up a FLAT list, returning the
- * ancestor titles ordered oldest → youngest (root first, immediate parent last).
+ * ancestors ordered oldest → youngest (root first, immediate parent last).
  * Pass the node's own `parent_id` as the start — the node itself need not be in the
  * list, only its ancestors (which may be active items filtered out of a view, e.g.
  * the completed view's breadcrumb). Returns [] for a null start or an absent chain,
  * and halts on a cycle (a `seen` set guards against an infinite loop).
  */
-export function getAncestorTitles(items: Item[], parentId: string | null): string[] {
+function getAncestors(items: Item[], parentId: string | null): Item[] {
   const byId = new Map(items.map((item) => [item.id, item] as const));
-  const titles: string[] = [];
+  const ancestors: Item[] = [];
   const seen = new Set<string>();
   let currentId = parentId;
   // Stryker disable next-line ConditionalExpression: AT_CEILING — when currentId is null, byId.get(null) is undefined → break; entering the loop changes nothing observable.
@@ -97,10 +95,20 @@ export function getAncestorTitles(items: Item[], parentId: string | null): strin
     const parent = byId.get(currentId);
     if (parent === undefined) break;
     // Walk youngest → oldest but prepend, so the result is oldest-first with no reverse().
-    titles.unshift(parent.title);
+    ancestors.unshift(parent);
     currentId = parent.parent_id;
   }
-  return titles;
+  return ancestors;
+}
+
+/** The ancestor titles, oldest → youngest — see {@link getAncestors}. */
+export function getAncestorTitles(items: Item[], parentId: string | null): string[] {
+  return getAncestors(items, parentId).map((ancestor) => ancestor.title);
+}
+
+/** The ancestor ids, oldest → youngest — see {@link getAncestors}. */
+export function getAncestorIds(items: Item[], parentId: string | null): string[] {
+  return getAncestors(items, parentId).map((ancestor) => ancestor.id);
 }
 
 /** Walk the ancestor chain to find how many levels deep `itemId` is (root = 0). */

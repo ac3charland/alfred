@@ -43,6 +43,34 @@ describe('factsProblem', () => {
     ).toBeUndefined();
   });
 
+  it('accepts a queue when the RPC sends one, and its absence from an older RPC', () => {
+    const facts = valid();
+    const comms = facts['comms'] as Record<string, unknown>;
+    const row = {
+      id: 'm1',
+      tier: 'whenever',
+      account_id: 'a1',
+      account_kind: WIRE_NULL,
+      thread_key: 't1',
+      received_at: '2026-11-07T12:00:00Z',
+      sender: WIRE_NULL,
+      account: WIRE_NULL,
+      ask: 'Wants notes.',
+    };
+    expect(factsProblem({ ...facts, comms: { ...comms, queue: [row] } })).toBeUndefined();
+    expect(factsProblem({ ...facts, comms: { ...comms, queue: [] } })).toBeUndefined();
+    expect(factsProblem(facts)).toBeUndefined();
+    expect(factsProblem({ ...facts, comms: { ...comms, queue: [{ ...row, tier: 'fyi' }] } })).toBe(
+      'bad comms queue',
+    );
+    expect(
+      factsProblem({ ...facts, comms: { ...comms, queue: [{ ...row, thread_key: WIRE_NULL }] } }),
+    ).toBe('bad comms queue');
+    expect(factsProblem({ ...facts, comms: { ...comms, queue: WIRE_NULL } })).toBe(
+      'bad comms queue',
+    );
+  });
+
   it.each([
     ['not an object', WIRE_NULL, 'not an object'],
     ['tasks missing', { ...valid(), tasks: undefined }, 'bad tasks'],

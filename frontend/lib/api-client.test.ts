@@ -7,14 +7,18 @@
  */
 import {
   createReaderPublication,
+  deleteDigestPause,
   fetchCommsSnapshot,
   fetchReaderCandidates,
   fetchReaderHealth,
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  getLocVelocity,
+  getPrRatio,
   moveCode,
   moveCodeInProject,
+  putDigestPause,
   reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
@@ -22,6 +26,7 @@ import {
   sendReaderPostToInstapaper,
   updateReaderPublication,
 } from './api-client';
+import { deploymentGate } from './deployment';
 import {
   makeReaderCandidate,
   makeReaderHealth,
@@ -322,5 +327,65 @@ describe('fetchCommsSnapshot', () => {
     await expect(read).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
+  });
+});
+
+describe('the morning digest pause', () => {
+  it('puts the resume date and hands back the stored row', async () => {
+    const row = { paused_at: '2026-12-04T12:00:00.000Z', resume_on: '2026-12-07' };
+    const spy = stubFetch(row);
+
+    await expect(putDigestPause('2026-12-07')).resolves.toEqual(row);
+    expect(requested(spy)).toEqual({
+      path: '/api/digest-pause',
+      method: 'PUT',
+      body: { resume_on: '2026-12-07' },
+    });
+  });
+
+  it('deletes the pause, reading the empty 204 as success', async () => {
+    const spy = jest.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    globalThis.fetch = spy;
+
+    await expect(deleteDigestPause()).resolves.toBeUndefined();
+    expect(requested(spy)).toMatchObject({ path: '/api/digest-pause', method: 'DELETE' });
+  });
+
+  it('throws when the delete fails', async () => {
+    globalThis.fetch = jest.fn().mockResolvedValue(Response.json({ error: 'no' }, { status: 500 }));
+
+    await expect(deleteDigestPause()).rejects.toThrow(/500/);
+  });
+});
+
+describe('the deployment gate (ALF-297)', () => {
+  it.each([
+    ['an ordinary read', () => fetchWikiPages()],
+    ['the PR ratio', () => getPrRatio()],
+    ['the lines-changed velocity', () => getLocVelocity()],
+  ])('hands over %s only once the gate opens', async (_name, read) => {
+    stubFetch({});
+    const opens: (() => void)[] = [];
+    jest.spyOn(deploymentGate, 'ready').mockReturnValue(
+      new Promise<void>((resolve) => {
+        opens.push(resolve);
+      }),
+    );
+    const landed = jest.fn();
+    const pending = read().then(landed);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(landed).not.toHaveBeenCalled();
+    for (const open of opens) open();
+    await pending;
+    expect(landed).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a write without waiting, but has a reload wait for it', async () => {
+    stubFetch([]);
+    const ready = jest.spyOn(deploymentGate, 'ready');
+    const track = jest.spyOn(deploymentGate, 'trackWrite');
+    await reorderCode('ALF-1', 'ALF-2');
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(ready).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@
  * exhaustively unit-testable. Date parsing reuses `lib/date-utils`' local-midnight convention
  * (`parseDueDate`), so calendar-date math never drifts across a DST boundary.
  */
-import { formatMonthDay, parseDueDate } from '@/lib/date-utils';
+import { formatCalendarDate, parseDueDate } from '@/lib/date-utils';
 
 import type { MonthlyMode, RecurrenceRule, Weekday } from './types';
 
@@ -12,9 +12,8 @@ const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as cons
 const WEEKDAY_ORDER: readonly Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 
 /**
- * Unique weekdays in ascending Sun→Sat order. Filtering the fixed 0–6 order avoids
- * `Array#sort` (the repo bans the mutating form, and `toSorted` needs ES2023 > the ES2022
- * target — see `lib/tree`). Shared by the engine and the preset bridge.
+ * Unique weekdays in ascending Sun→Sat order: filtering the fixed 0–6 order both sorts and
+ * dedupes. Shared by the engine and the preset bridge.
  */
 export function sortedWeekdays(byweekday: readonly Weekday[]): Weekday[] {
   const set = new Set(byweekday);
@@ -236,7 +235,7 @@ export function summarizeRule(rule: RecurrenceRule): string {
       return base;
     }
     case 'on_date': {
-      return `${base} until ${formatMonthDay(rule.end.until)}`;
+      return `${base} until ${formatCalendarDate(rule.end.until)}`;
     }
     case 'after': {
       return `${base} for ${String(rule.end.count)} times`;

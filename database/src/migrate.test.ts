@@ -10,16 +10,7 @@ import {
   migrationFiles,
   parseEnvValue,
   resolveDatabaseUrl,
-  sorted,
 } from './migrate.ts';
-
-describe('sorted', () => {
-  it('orders lexicographically and returns a copy', () => {
-    const input = ['0010_b.sql', '0002_a.sql', '0001_z.sql'];
-    expect(sorted(input)).toStrictEqual(['0001_z.sql', '0002_a.sql', '0010_b.sql']);
-    expect(input[0]).toBe('0010_b.sql'); // original left untouched
-  });
-});
 
 describe('migrationFiles', () => {
   it('returns only .sql files in filename order, ignoring other files', () => {
@@ -42,7 +33,7 @@ describe('migrationFiles', () => {
     expect(files[0]).toBe('0001_initial_schema.sql');
     expect(files).toContain('0008_grant_priority_seq.sql');
     // Filename order IS apply order — the list must already be sorted.
-    expect(files).toStrictEqual(sorted(files));
+    expect(files).toStrictEqual(files.toSorted());
   });
 });
 

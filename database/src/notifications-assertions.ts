@@ -61,15 +61,26 @@ async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Pr
 async function claim(
   client: Client,
   now: string,
-  options: { zone?: string; limit?: number; digestTime?: string } = {},
+  options: {
+    zone?: string;
+    limit?: number;
+    digestTime?: string;
+    asapOverdue?: boolean;
+    todayAlertTime?: string;
+  } = {},
 ): Promise<Claim[]> {
   const { rows } = await asRole(client, 'service_role', () =>
-    client.query<Claim>(`select * from claim_notifications($1::timestamptz, $2, $3, $4::time)`, [
-      now,
-      options.zone ?? ZONE,
-      options.limit ?? 20,
-      options.digestTime,
-    ]),
+    client.query<Claim>(
+      `select * from claim_notifications($1::timestamptz, $2, $3, $4::time, $5, $6::time)`,
+      [
+        now,
+        options.zone ?? ZONE,
+        options.limit ?? 20,
+        options.digestTime,
+        options.asapOverdue ?? false,
+        options.todayAlertTime,
+      ],
+    ),
   );
   return rows;
 }
@@ -99,6 +110,21 @@ async function digestRows(client: Client): Promise<DigestRow[]> {
 /** Start a check from an empty table, so no earlier check's claims are retried into it. */
 async function reset(client: Client): Promise<void> {
   await client.query('delete from notifications');
+  await client.query('delete from digest_pause');
+}
+
+/** Pause the digest as the route does: one row, upserted. No date = no end date (SQL NULL). */
+async function pause(client: Client, resumeOn?: string): Promise<void> {
+  await client.query(
+    `insert into digest_pause (resume_on) values ($1::date)
+       on conflict (id) do update set resume_on = excluded.resume_on, paused_at = now()`,
+    [resumeOn],
+  );
+}
+
+/** Resume now: the row goes. */
+async function unpause(client: Client): Promise<void> {
+  await client.query('delete from digest_pause');
 }
 
 let accountCounter = 0;
@@ -128,6 +154,8 @@ interface MessageOptions {
   personName?: string;
   ask?: string;
   accountLabel?: string;
+  /** Another message of this one's thread: same account, same thread_key. */
+  threadOf?: string;
 }
 
 let messageCounter = 0;
@@ -135,12 +163,16 @@ let messageCounter = 0;
 /** A mirrored message plus the verdict its tier came from, the way the judge writes them. */
 async function message(client: Client, options: MessageOptions): Promise<string> {
   messageCounter += 1;
-  const accountId = await account(client, options.accountLabel);
+  const { rows: thread } = await client.query<{ account_id: string; thread_key: string }>(
+    `select account_id, thread_key from comm_messages where id = $1`,
+    [options.threadOf],
+  );
+  const accountId = thread[0]?.account_id ?? (await account(client, options.accountLabel));
   const tier = options.tier ?? 'asap';
   const { rows } = await client.query<{ id: string }>(
     `insert into comm_messages (account_id, source_id, thread_key, sender_handle, sender_name,
                                 received_at, direction, tier, judged_by, cleared_at, cleared_by)
-       values ($1, $2, $2, $3, $4, $5, $6, $7::comm_tier, $8,
+       values ($1, $2, coalesce($10, $2), $3, $4, $5, $6, $7::comm_tier, $8,
                case when $9 then now() end, case when $9 then 'reply' end)
        returning id`,
     [
@@ -153,6 +185,7 @@ async function message(client: Client, options: MessageOptions): Promise<string>
       tier,
       options.judgedBy ?? 'model',
       options.cleared ?? false,
+      thread[0]?.thread_key,
     ],
   );
   const id = rows[0]?.id;
@@ -646,6 +679,9 @@ export async function runNotificationAssertions(client: Client): Promise<Asserti
       return 'RLS: the owner sees the stream; anon sees nothing';
     }),
     ...(await runDigestClaimChecks(client)),
+    ...(await runDigestPauseChecks(client)),
+    ...(await runAsapOverdueChecks(client)),
+    ...(await runTodayOverdueChecks(client)),
     await runDigestFactsCheck(client),
   ];
 
@@ -810,6 +846,133 @@ async function runDigestClaimChecks(client: Client): Promise<AssertionResult[]> 
   ];
 }
 
+/** The date after `date`, as `YYYY-MM-DD`. */
+function dayAfter(date: string): string {
+  return ymd(new Date(Date.parse(`${date}T12:00:00Z`) + 86_400_000));
+}
+
+async function runDigestPauseChecks(client: Client): Promise<AssertionResult[]> {
+  return [
+    await attempt('a pause with no end date claims no digest, on any date', async () => {
+      await reset(client);
+      await pause(client);
+      const date = ymd(nextDay());
+      for (const day of [date, dayAfter(date)]) {
+        for (const now of minutes(
+          chicago(day, '06:30').toISOString(),
+          chicago(day, '08:30').toISOString(),
+        )) {
+          expectCount(await claimDigest(client, now), 0, now);
+        }
+      }
+      return 'two whole windows, nothing claimed';
+    }),
+    await attempt(
+      'a dated pause skips every date before resume_on and claims on resume_on itself',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        const resumeOn = dayAfter(date);
+        await pause(client, resumeOn);
+        expectCount(await claimDigest(client, chicago(date, '07:00').toISOString()), 0, date);
+        expectCount(await claimDigest(client, chicago(date, '07:59').toISOString()), 0, date);
+        expectCount(
+          await claimDigest(client, chicago(resumeOn, '07:00').toISOString()),
+          1,
+          resumeOn,
+        );
+        await expectOneDigest(client, resumeOn, 'on resume_on');
+        return `paused through ${date}; claimed on ${resumeOn} with the row still stored`;
+      },
+    ),
+    await attempt('the pause compares resume_on with the local date, not the UTC one', async () => {
+      await reset(client);
+      const date = ymd(nextDay());
+      const late = chicago(date, '23:30');
+      if (ymd(late) === date) throw new Error('fixture should cross the UTC day');
+      // The UTC date is already resume_on; the Chicago date is not, so it stays paused.
+      await pause(client, ymd(late));
+      expectCount(await claim(client, late.toISOString(), { digestTime: '23:15' }), 0, 'paused');
+      return `${late.toISOString()} is ${date} in Chicago: still paused`;
+    }),
+    await attempt(
+      'resuming inside the window, before the claim, sends that day’s digest',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        await pause(client);
+        expectCount(await claimDigest(client, chicago(date, '07:10').toISOString()), 0, '07:10');
+        await unpause(client);
+        expectCount(await claimDigest(client, chicago(date, '07:11').toISOString()), 1, '07:11');
+        await expectOneDigest(client, date, 'after resuming');
+        return 'paused at 07:10, resumed, claimed at 07:11';
+      },
+    ),
+    await attempt(
+      'pausing after the day’s digest was claimed recalls nothing and duplicates nothing',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        const [claimed] = await claimDigest(client, chicago(date, '07:10').toISOString());
+        if (claimed === undefined) throw new Error('nothing claimed');
+        await pause(client);
+        // A failed send is still retried: the pause stops new claims, not ones in hand.
+        await fail(client, claimed.id, 1);
+        const retried = await claimDigest(client, chicago(date, '07:11').toISOString());
+        expectIds(retried, [claimed.id], 'the retry');
+        await markSent(client, claimed.id);
+        expectCount(await claimDigest(client, chicago(date, '07:12').toISOString()), 0, '07:12');
+        const row = await expectOneDigest(client, date, 'after pausing');
+        if (row.sent_at === null || row.abandoned_at !== null) {
+          throw new Error(`the claimed digest changed: ${JSON.stringify(row)}`);
+        }
+        return 'the claim in hand is retried and sent; no second row';
+      },
+    ),
+    await attempt('ASAP and due-time pings are claimed while the digest is paused', async () => {
+      await reset(client);
+      await pause(client);
+      const date = ymd(nextDay());
+      const now = chicago(date, '07:00');
+      await message(client, { verdictAt: at(now, -2) });
+      await task(client, date, '07:00');
+      const claims = await claimDigest(client, now.toISOString());
+      const kinds = claims.map((row) => row.kind);
+      if (JSON.stringify(kinds) !== JSON.stringify(['comms_asap', 'task_due'])) {
+        throw new Error(`claimed ${JSON.stringify(kinds)}`);
+      }
+      return 'both pings, no digest';
+    }),
+    await attempt('digest_pause holds at most one row, and only the owner reads it', async () => {
+      await reset(client);
+      await pause(client, '2031-06-01');
+      await pause(client);
+      const { rows } = await client.query<{ resume_on: string | null }>(
+        `select resume_on::text from digest_pause`,
+      );
+      if (rows.length !== 1 || rows[0]?.resume_on !== null) {
+        throw new Error(`after two upserts: ${JSON.stringify(rows)}`);
+      }
+      const second = await client
+        .query(`insert into digest_pause (id, resume_on) values (false, null)`)
+        .then(ignore, (error_: unknown) => error_);
+      if (!(second instanceof Error)) throw new Error('a second row was accepted');
+      const owner = await asRole(client, 'authenticated', () =>
+        client.query(`select resume_on from digest_pause`),
+      );
+      const anon = await asRole(client, 'anon', () =>
+        client.query(`select resume_on from digest_pause`),
+      );
+      if (owner.rows.length !== 1 || anon.rows.length > 0) {
+        throw new Error(
+          `authenticated ${String(owner.rows.length)}, anon ${String(anon.rows.length)}`,
+        );
+      }
+      return 'the upsert replaces; a second id is refused; RLS hides it from anon';
+    }),
+  ];
+}
+
 interface DigestFacts {
   tasks: {
     id: string;
@@ -824,6 +987,17 @@ interface DigestFacts {
   comms: {
     counts: Record<'asap' | 'today' | 'whenever', number>;
     asks: { tier: string; sender: string; account: string; ask: string; received_at: string }[];
+    queue: {
+      id: string;
+      tier: string;
+      account_id: string;
+      account_kind: string;
+      thread_key: string;
+      received_at: string;
+      sender: string;
+      account: string;
+      ask: string;
+    }[];
   };
   reader_waiting: number;
   plan: { id: string; uploaded_at: string; html: string } | null;
@@ -962,6 +1136,36 @@ function runDigestFactsCheck(client: Client): Promise<AssertionResult> {
           throw new Error(`sender/account: ${JSON.stringify(facts.comms.asks.slice(0, 2))}`);
         }
 
+        // The raw queue the Worker threads: every queued row and nothing else, newest first, with
+        // what grouping needs (account, kind, thread key, time) and what a line shows.
+        if (before.comms.queue.length > 0) {
+          throw new Error(`queue not empty after clearing: ${String(before.comms.queue.length)}`);
+        }
+        const queue = facts.comms.queue.map((row) => `${row.tier}:${row.ask}`);
+        const wantQueue = [
+          'whenever:whenever',
+          'today:today 15',
+          'today:today 14',
+          'today:today 13',
+          'today:today 12',
+          'asap:asap new',
+          'asap:asap old',
+        ];
+        if (JSON.stringify(queue) !== JSON.stringify(wantQueue)) {
+          throw new Error(`queue: ${JSON.stringify(queue)}`);
+        }
+        const chad = facts.comms.queue.find((row) => row.ask === 'asap new');
+        if (
+          chad?.sender !== 'Chad' ||
+          chad.account !== 'Gmail' ||
+          chad.account_kind !== 'imessage' ||
+          typeof chad.account_id !== 'string' ||
+          typeof chad.thread_key !== 'string' ||
+          typeof chad.received_at !== 'string'
+        ) {
+          throw new Error(`queue row: ${JSON.stringify(chad)}`);
+        }
+
         if (facts.reader_waiting - before.reader_waiting !== 2) {
           throw new Error(
             `reader moved by ${String(facts.reader_waiting - before.reader_waiting)}`,
@@ -974,4 +1178,338 @@ function runDigestFactsCheck(client: Client): Promise<AssertionResult> {
       }
     },
   );
+}
+
+/** Claim with the ASAP follow-up on, and drop the first pings: only the follow-ups matter here. */
+async function claimOverdue(client: Client, now: string): Promise<Claim[]> {
+  const claims = await claim(client, now, { asapOverdue: true });
+  return claims.filter((row) => row.kind !== 'comms_asap');
+}
+
+/** Clear a message by one of the queue's exits. */
+async function clear(client: Client, id: string, exit: string): Promise<void> {
+  await client.query(`update comm_messages set cleared_at = now(), cleared_by = $2 where id = $1`, [
+    id,
+    exit,
+  ]);
+}
+
+async function runAsapOverdueChecks(client: Client): Promise<AssertionResult[]> {
+  return [
+    await attempt(
+      'an ASAP message still unanswered an hour after its verdict is followed up once',
+      async () => {
+        await reset(client);
+        const judged = nextDay();
+        const id = await message(client, { verdictAt: at(judged, 0), personName: 'Dana' });
+        expectCount(await claimOverdue(client, at(judged, 59)), 0, '59 minutes');
+        const claims = await claimOverdue(client, at(judged, 60));
+        expectCount(claims, 1, '60 minutes');
+        const [row] = claims;
+        if (
+          row?.kind !== 'comms_asap_overdue' ||
+          row.sender !== 'Dana' ||
+          row.account !== 'iMessage' ||
+          row.ask !== 'Asks whether you can pick up the kids at 4 today.'
+        ) {
+          throw new Error(`wrong claim: ${JSON.stringify(row)}`);
+        }
+        await markSent(client, row.id);
+        for (let minute = 61; minute < 240; minute += 1) {
+          expectCount(await claimOverdue(client, at(judged, minute)), 0, `+${String(minute)}m`);
+        }
+        // Judged ASAP again, a full hour goes by again: still the one follow-up.
+        await verdict(client, id, { tier: 'asap', at: at(judged, 240) });
+        expectCount(await claimOverdue(client, at(judged, 300)), 0, 're-judged');
+        return 'nothing at 59 minutes, one claim at 60, silence after';
+      },
+    ),
+    await attempt('an ASAP follow-up is claimed up to 90 minutes on, never later', async () => {
+      const judged = nextDay();
+      await reset(client);
+      await message(client, { verdictAt: at(judged, 0) });
+      expectCount(await claimOverdue(client, at(judged, 90)), 0, '90 minutes');
+      expectCount(await claimOverdue(client, at(judged, 89)), 1, '89 minutes');
+      return 'an outage or deploy day replays no backlog';
+    }),
+    await attempt(
+      'no ASAP follow-up once cleared by any exit, retiered, owner-set or outbound, or when off',
+      async () => {
+        await reset(client);
+        const judged = nextDay();
+        for (const exit of ['reply', 'nothing_to_answer', 'not_replying', 'inbox_item']) {
+          await clear(client, await message(client, { verdictAt: at(judged, 0) }), exit);
+        }
+        const retiered = await message(client, { verdictAt: at(judged, 0) });
+        await client.query(
+          `update comm_messages set tier = 'today', judged_by = 'owner' where id = $1`,
+          [retiered],
+        );
+        const owned = await message(client, { verdictAt: at(judged, 0) });
+        await client.query(`update comm_messages set judged_by = 'owner' where id = $1`, [owned]);
+        await message(client, { verdictAt: at(judged, 0), direction: 'outbound' });
+        await message(client, { verdictAt: at(judged, 0), tier: 'today' });
+        expectCount(await claimOverdue(client, at(judged, 60)), 0, 'every excluded row');
+
+        await message(client, { verdictAt: at(judged, 0) });
+        expectCount(await claim(client, at(judged, 60)), 0, 'the old call shape');
+        expectCount(await claimOverdue(client, at(judged, 60)), 1, 'switched on');
+        return 'four exits, a retier, an owner ASAP, outbound and Today rows never claim';
+      },
+    ),
+    await attempt(
+      'one follow-up covers a thread; an ASAP message judged after it earns its own',
+      async () => {
+        await reset(client);
+        const judged = nextDay();
+        const first = await message(client, { verdictAt: at(judged, 0), ask: 'first' });
+        await message(client, { verdictAt: at(judged, 0), ask: 'same minute', threadOf: first });
+        await message(client, { verdictAt: at(judged, 30), ask: 'second', threadOf: first });
+        await message(client, { verdictAt: at(judged, 30), ask: 'elsewhere' });
+        await message(client, { verdictAt: at(judged, 61), ask: 'after', threadOf: first });
+
+        const followedUp: string[] = [];
+        for (let minute = 31; minute < 240; minute += 1) {
+          for (const row of await claimOverdue(client, at(judged, minute))) {
+            followedUp.push(`${String(minute)}:${row.ask ?? ''}`);
+            await markSent(client, row.id);
+          }
+        }
+        const [covering, ...rest] = followedUp;
+        if (
+          (covering !== '60:first' && covering !== '60:same minute') ||
+          JSON.stringify(rest) !== JSON.stringify(['90:elsewhere', '121:after'])
+        ) {
+          throw new Error(`followed up ${JSON.stringify(followedUp)}`);
+        }
+        return 'three messages, one follow-up; another thread and a later message get theirs';
+      },
+    ),
+    await attempt(
+      'an ASAP follow-up that may have been shown covers its thread; one that was not does not',
+      async () => {
+        const judged = nextDay();
+        for (const shown of [true, false]) {
+          await reset(client);
+          const first = await message(client, { verdictAt: at(judged, 0), ask: 'first' });
+          await message(client, { verdictAt: at(judged, 20), ask: 'second', threadOf: first });
+          const [claimed] = await claimOverdue(client, at(judged, 60));
+          if (claimed === undefined) throw new Error('nothing claimed');
+          // Released = definitely not shown; a lease left to run out = it may have been.
+          if (!shown) await fail(client, claimed.id, 3);
+          expectCount(await claimOverdue(client, at(judged, 66)), 0, 'abandoned');
+          const [row] = await rowsFor(client, 'comm_message_id', first);
+          if (row?.abandoned_at === null) throw new Error('not abandoned');
+          const later = await claimOverdue(client, at(judged, 80));
+          expectCount(later, shown ? 0 : 1, `second message, shown=${String(shown)}`);
+        }
+        return 'a maybe-shown one is never doubled; an undelivered one leaves the next its turn';
+      },
+    ),
+    await attempt('a failed ASAP follow-up is abandoned once the message is answered', async () => {
+      await reset(client);
+      const judged = nextDay();
+      const id = await message(client, { verdictAt: at(judged, 0) });
+      const [claimed] = await claimOverdue(client, at(judged, 60));
+      if (claimed === undefined) throw new Error('nothing claimed');
+      await fail(client, claimed.id, 1);
+      expectIds(await claimOverdue(client, at(judged, 61)), [claimed.id], 'the retry');
+      await release(client, claimed.id);
+      await clear(client, id, 'reply');
+      expectCount(await claimOverdue(client, at(judged, 62)), 0, 'after the reply');
+      const [row] = await rowsFor(client, 'comm_message_id', id);
+      if (row?.abandoned_at === null) throw new Error('not abandoned');
+      return 'retried while open, abandoned on the reply';
+    }),
+  ];
+}
+
+/** Claim with the evening round-up on at 20:10. */
+function claimToday(client: Client, now: string): Promise<Claim[]> {
+  return claim(client, now, { todayAlertTime: '20:10' });
+}
+
+/** Start from an empty queue as well: the round-up reads every open message, whoever left it. */
+async function resetQueue(client: Client): Promise<void> {
+  await reset(client);
+  await client.query(
+    `update comm_messages set cleared_at = now(), cleared_by = 'reply' where cleared_at is null`,
+  );
+}
+
+/** Which round-up each queued ask belongs to, as the Worker reads it. */
+async function evenings(client: Client, now: string): Promise<Record<string, string | null>> {
+  const { rows } = await asRole(client, 'service_role', () =>
+    client.query<{ ask: string | null; sender: string; evening: string | null }>(
+      `select ask, sender, evening from today_alert_queue($1::timestamptz, $2, '20:10')`,
+      [now, ZONE],
+    ),
+  );
+  return Object.fromEntries(rows.map((row) => [row.ask ?? row.sender, row.evening]));
+}
+
+function expectEvenings(
+  got: Record<string, string | null>,
+  want: Record<string, string | null>,
+): void {
+  const keys = new Set([...Object.keys(got), ...Object.keys(want)]);
+  if ([...keys].some((key) => got[key] !== want[key])) {
+    throw new Error(`expected ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+  }
+}
+
+async function runTodayOverdueChecks(client: Client): Promise<AssertionResult[]> {
+  return [
+    await attempt(
+      'the Today round-up claims once, inside [20:10, 21:10) Chicago, even with the digest paused',
+      async () => {
+        const date = ymd(nextDay());
+        const open = async (): Promise<void> => {
+          await resetQueue(client);
+          await pause(client);
+          await message(client, { verdictAt: chicago(date, '09:00').toISOString(), tier: 'today' });
+        };
+        await open();
+        expectCount(await claimToday(client, chicago(date, '20:09').toISOString()), 0, '20:09');
+        const claims = await claimToday(client, chicago(date, '20:10').toISOString());
+        expectCount(claims, 1, '20:10');
+        const [row] = claims;
+        if (
+          row?.kind !== 'comms_today_overdue' ||
+          [row.sender, row.account, row.ask, row.title, row.due_time].some((v) => v !== null)
+        ) {
+          throw new Error(`wrong claim: ${JSON.stringify(row)}`);
+        }
+        const { rows } = await client.query<{ fire_key: string }>(
+          `select fire_key from notifications`,
+        );
+        if (rows[0]?.fire_key !== date) throw new Error(`keyed ${JSON.stringify(rows)}`);
+        await markSent(client, row.id);
+        for (const now of minutes(
+          chicago(date, '20:11').toISOString(),
+          chicago(date, '23:59').toISOString(),
+        )) {
+          expectCount(await claimToday(client, now), 0, now);
+        }
+
+        await open();
+        expectCount(await claimToday(client, chicago(date, '21:09').toISOString()), 1, '21:09');
+        await open();
+        expectCount(await claimToday(client, chicago(date, '21:10').toISOString()), 0, '21:10');
+        expectCount(await claim(client, chicago(date, '20:10').toISOString()), 0, 'when off');
+        return 'one subject-less claim, keyed on the Chicago date';
+      },
+    ),
+    await attempt(
+      'no Today round-up when nothing new was missed: empty, cleared, older, other tiers, too late',
+      async () => {
+        await resetQueue(client);
+        const date = ymd(nextDay());
+        const morning = chicago(date, '09:00').toISOString();
+        await message(client, { verdictAt: morning, tier: 'today', cleared: true });
+        await message(client, { verdictAt: morning, tier: 'whenever' });
+        await message(client, { verdictAt: morning, tier: 'asap' });
+        // Judged before yesterday's cutoff, and just after today's.
+        await message(client, {
+          verdictAt: at(chicago(date, '20:10'), -24 * 60),
+          tier: 'today',
+        });
+        await message(client, { verdictAt: at(chicago(date, '20:10'), 1), tier: 'today' });
+        for (const now of minutes(
+          chicago(date, '20:10').toISOString(),
+          chicago(date, '21:10').toISOString(),
+        )) {
+          expectCount(await claimToday(client, now), 0, now);
+        }
+        return 'a stale backlog never triggers it, and 20:11 waits for tomorrow';
+      },
+    ),
+    await attempt(
+      'a whole thread the owner moves to Today after the cutoff waits for the next evening',
+      async () => {
+        await resetQueue(client);
+        const date = ymd(nextDay());
+        const cutoff = chicago(date, '20:10');
+        const older = await message(client, {
+          verdictAt: at(cutoff, -420),
+          tier: 'whenever',
+          ask: 'older',
+        });
+        const lead = await message(client, {
+          verdictAt: at(cutoff, -360),
+          tier: 'whenever',
+          ask: 'lead',
+          threadOf: older,
+        });
+        // The thread route's writes: every message moves, but only the lead gets a correction.
+        await client.query(
+          `update comm_messages set tier = 'today', judged_by = 'owner' where id = any($1::uuid[])`,
+          [[older, lead]],
+        );
+        await client.query(
+          `insert into comm_corrections (message_id, account_label, sender_handle, model_tier,
+                                         chosen_tier, kind, created_at)
+             values ($1, 'iMessage', 'x', 'whenever', 'today', 'tier_change', $2)`,
+          [lead, at(cutoff, 20)],
+        );
+        expectCount(await claimToday(client, at(cutoff, 20)), 0, 'right after the move');
+        expectEvenings(await evenings(client, at(cutoff, 20)), { older: 'next', lead: 'next' });
+        expectCount(await claimToday(client, at(cutoff, 24 * 60)), 1, 'the next evening');
+        return 'the lead’s correction dates every message the move touched';
+      },
+    ),
+    await attempt('today_alert_queue sorts each Today message into its evening', async () => {
+      await resetQueue(client);
+      const date = ymd(nextDay());
+      const cutoff = chicago(date, '20:10');
+      const day = 24 * 60;
+      await message(client, { verdictAt: at(cutoff, 1), tier: 'today', ask: 'after' });
+      await message(client, { verdictAt: at(cutoff, 0), tier: 'today', ask: 'at cutoff' });
+      await message(client, { verdictAt: at(cutoff, 1 - day), tier: 'today', ask: 'last night' });
+      await message(client, { verdictAt: at(cutoff, -day), tier: 'today', ask: 'yesterday' });
+      await message(client, { verdictAt: at(cutoff, -60), ask: 'asap' });
+      await message(client, { verdictAt: at(cutoff, -60), tier: 'whenever', ask: 'whenever' });
+      await message(client, { verdictAt: at(cutoff, -60), tier: 'fyi', ask: 'fyi' });
+
+      // The owner moved an old Whenever to Today this afternoon: due this evening.
+      const moved = await message(client, {
+        verdictAt: at(cutoff, -3 * day),
+        tier: 'whenever',
+        ask: 'moved',
+      });
+      await client.query(
+        `update comm_messages set tier = 'today', judged_by = 'owner' where id = $1`,
+        [moved],
+      );
+      await client.query(
+        `insert into comm_corrections (message_id, account_label, sender_handle, model_tier,
+                                       chosen_tier, kind, created_at)
+           values ($1, 'iMessage', 'x', 'whenever', 'today', 'tier_change', $2)`,
+        [moved, at(cutoff, -120)],
+      );
+      // No verdict at all: the body failed to decode, so it landed on Today unjudged.
+      await client.query(
+        `insert into comm_messages (account_id, source_id, thread_key, sender_handle, received_at,
+                                    tier, judged_by, classified_at)
+           values ($1, $2, $2, 'unjudged', $3, 'today', 'unjudged', $3)`,
+        [await account(client), `evening-unjudged-${date}`, at(cutoff, -30)],
+      );
+
+      const want = {
+        after: 'next',
+        'at cutoff': 'this',
+        'last night': 'this',
+        yesterday: 'earlier',
+        // JSON null, as pg returns SQL NULL.
+        asap: JSON.parse('null') as null,
+        whenever: JSON.parse('null') as null,
+        moved: 'this',
+        unjudged: 'this',
+      };
+      expectEvenings(await evenings(client, at(cutoff, 0)), want);
+      // A retry past midnight still reads the evening it belongs to.
+      expectEvenings(await evenings(client, at(cutoff, 5 * 60)), want);
+      return 'by when it became Today, with the cutoff steady past midnight';
+    }),
+  ];
 }

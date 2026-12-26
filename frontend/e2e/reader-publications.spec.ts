@@ -129,7 +129,7 @@ test.describe('the publications roster', () => {
     await seed({ commAccounts: [ACCOUNT], readerPublications: [ENABLED] });
     await page.goto('/reader/publications');
 
-    await page.getByRole('button', { name: 'Summary type for Second Thoughts: Essay' }).click();
+    await page.getByRole('button', { name: 'Summary type for Second Thoughts: Auto-pick' }).click();
     await page.getByRole('button', { name: /^Roundup/ }).click();
 
     await expect(
@@ -149,6 +149,44 @@ test.describe('the publications roster', () => {
     await expect(
       page.getByRole('button', { name: 'Summary type for Second Thoughts: Roundup' }),
     ).toBeVisible();
+  });
+
+  test('sets a pinned publication back to Auto-pick, and it is still so after a reload', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed({
+      commAccounts: [ACCOUNT],
+      readerPublications: [{ ...ENABLED, summary_kind: 'roundup' }],
+    });
+    await page.goto('/reader/publications');
+
+    await page.getByRole('button', { name: 'Summary type for Second Thoughts: Roundup' }).click();
+    // All four options show at once: the picker has nothing to scroll.
+    const picker = page.getByRole('dialog');
+    await expect(picker.getByRole('button')).toHaveCount(4);
+    expect(await picker.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+    await picker.getByRole('button', { name: /^Auto-pick/ }).click();
+
+    const chip = page.getByRole('button', {
+      name: 'Summary type for Second Thoughts: Auto-pick',
+    });
+    await expect(chip).toBeVisible();
+    await expect
+      .poll(async () => {
+        const response = await request.get(`${MOCK_URL}/__mock__/state`);
+        const state = (await response.json()) as {
+          readerPublications: { id: string; summary_kind: string | null }[];
+        };
+        return state.readerPublications.find((row) => row.id === ENABLED.id)?.summary_kind;
+      })
+      .toBeNull();
+
+    await page.reload();
+    await expect(chip).toBeVisible();
   });
 
   test('adds a candidate as Alerts, and its card says so', async ({ page, seed, request }) => {
@@ -277,7 +315,7 @@ test.describe('adding a feed', () => {
     await expect(card.getByText('feed', { exact: true })).toBeVisible();
     await expect(card.getByText(`${FEED_URL} · no posts yet · not checked yet`)).toBeVisible();
     await expect(
-      card.getByRole('button', { name: /summary type for mock blog: essay/i }),
+      card.getByRole('button', { name: /summary type for mock blog: auto-pick/i }),
     ).toBeVisible();
     await expect(card.getByRole('button', { name: 'Enabled' })).toBeVisible();
     await expect(field).toHaveValue('');

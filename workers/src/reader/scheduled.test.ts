@@ -3,10 +3,18 @@ import { type FetchInit, type FetchInput, spyOnFetch } from '../fetch-stub';
 import { READER_DEFAULT_DAILY_CAP } from './config';
 import { ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE, READ_IN_APP_MESSAGE } from './fixtures';
 import { RSS_DESCRIPTION_ONLY_FEED, numberedFeed } from './fixtures/feeds';
+import * as pick from './pick';
+import type { KindPick } from './pick';
 import * as retention from './retention';
 import { READER_TICK_BUDGET_MS, runReaderRetention, runReaderTick } from './scheduled';
 import * as summarize from './summarize';
-import type { ReaderEnv, StoredReaderSummary, SummaryInput, SummaryOutcome } from './types';
+import type {
+  ReaderEnv,
+  ReaderPostInput,
+  StoredReaderSummary,
+  SummaryInput,
+  SummaryOutcome,
+} from './types';
 
 const SUPABASE_URL = 'https://proj.supabase.co';
 const OAUTH_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -26,6 +34,7 @@ const env: ReaderEnv = {
   GMAIL_PERSONAL_REFRESH_TOKEN: 'personal-refresh',
   ANTHROPIC_API_KEY: 'sk-test',
   READER_MODEL: 'claude-sonnet-5',
+  CLASSIFIER_MODEL: 'claude-haiku-5-5',
   READER_DAILY_CAP: '30',
 };
 
@@ -37,7 +46,12 @@ const env: ReaderEnv = {
  * two are different things: the key may be missing, but it may not be present and empty.
  */
 function without(
-  key: 'READER_MODEL' | 'READER_DAILY_CAP' | 'ANTHROPIC_API_KEY' | 'GMAIL_OAUTH_CLIENT_ID',
+  key:
+    | 'READER_MODEL'
+    | 'CLASSIFIER_MODEL'
+    | 'READER_DAILY_CAP'
+    | 'ANTHROPIC_API_KEY'
+    | 'GMAIL_OAUTH_CLIENT_ID',
 ): ReaderEnv {
   const entries = Object.entries(env).filter(([name]) => name !== key);
   return Object.fromEntries(entries) as unknown as ReaderEnv;
@@ -320,6 +334,35 @@ function mockSummarize(...outcomes: SummaryOutcome[]): jest.SpyInstance {
   return spy;
 }
 
+/**
+ * Mock the auto-pick seam: these picks in order, the last one repeating. Every test starts with an
+ * essay picked for each unpinned post, so none of them reaches the model by accident.
+ */
+function mockPick(...picks: [KindPick, ...KindPick[]]): jest.SpyInstance {
+  const spy = jest.spyOn(pick, 'pickSummaryKind');
+  spy.mockReset();
+  for (const picked of picks) spy.mockResolvedValueOnce(picked);
+  spy.mockResolvedValue(picks.at(-1) ?? picks[0]);
+  return spy;
+}
+
+/** The titles the pick was asked about, in call order. */
+function pickedTitles(spy: jest.SpyInstance): string[] {
+  return (spy.mock.calls as [ReaderPostInput, unknown][]).map(([post]) => post.title);
+}
+
+const PICKED_ESSAY: KindPick = { kind: 'essay', pick: 'picked' };
+const PICKED_ROUNDUP: KindPick = { kind: 'roundup', pick: 'picked' };
+const PICK_FAILED: KindPick = {
+  kind: 'essay',
+  pick: 'failed',
+  error: 'transport: 529 overloaded',
+};
+
+beforeEach(() => {
+  mockPick(PICKED_ESSAY);
+});
+
 describe('runReaderTick — failing closed', () => {
   it('records a health error and touches nothing when a var is unusable', async () => {
     // The ceiling is the money guard, and the one failure it must not have is an unparsable value
@@ -346,6 +389,14 @@ describe('runReaderTick — failing closed', () => {
 
     expect(summary.failures).toEqual(['READER_MODEL is not set']);
     expect(calls.filter((call) => call.url.startsWith(GMAIL_PREFIX))).toEqual([]);
+  });
+
+  it('refuses to run without the model that picks a kind, the same way', async () => {
+    const calls = harness();
+    const summary = await runReaderTick(without('CLASSIFIER_MODEL'), NOW);
+
+    expect(summary.failures).toEqual(['CLASSIFIER_MODEL is not set']);
+    expect(calls.filter((call) => !call.url.includes('reader_health'))).toEqual([]);
   });
 
   it('treats a missing model key as systemic, like the classifier does', async () => {
@@ -791,6 +842,7 @@ describe('runReaderTick — the terminal patch', () => {
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
       summary_kind: 'essay',
+      summary_kind_pick: 'picked',
       prompt_version: 2,
       summary_state: 'done',
       summarized_at: NOW_ISO,
@@ -1076,7 +1128,7 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
     expect(inserts[0]?.['html']).toEqual(expect.stringContaining('Every port keeps two sets'));
 
     // The subrequest arithmetic in `READER_TICK_LIMIT`'s doc comment, minus the model calls
-    // (`summarizePost` is mocked above): nine per tick, plus the Gmail read, the insert, the
+    // (the pick and `summarizePost` are mocked above): nine per tick, plus the Gmail read, the insert, the
     // comms stamp and the terminal patch per fresh post. Keeping the HTML adds none.
     expect(calls).toHaveLength(9 + 3 * 4);
 
@@ -1099,13 +1151,14 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
       // No Instapaper secrets in this env, so the leg says it is off rather than going quiet.
       instapaper: { skipped: 'unconfigured' },
-      // No feed on the roster.
-      feed: { skipped: 'none due' },
+      // Three newsletters leave one slot, which is what a feed poll's own fetches would cost.
+      feed: { skipped: 'no free slot' },
     });
   });
 });
@@ -1334,7 +1387,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
   });
 
   it('never lists when newsletters and retries fill every slot', async () => {
-    const fresh = Array.from({ length: 6 }, (_, index) =>
+    const fresh = Array.from({ length: 4 }, (_, index) =>
       worklistRow({
         comm_message_id: `comm-${String(index)}`,
         gmail_message_id: `gone-${String(index)}`,
@@ -1350,7 +1403,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
   });
 
   it('takes only the slots the newsletters left, oldest bookmark first', async () => {
-    const fresh = Array.from({ length: 4 }, (_, index) =>
+    const fresh = Array.from({ length: 2 }, (_, index) =>
       worklistRow({
         comm_message_id: `comm-${String(index)}`,
         gmail_message_id: `gone-${String(index)}`,
@@ -1371,7 +1424,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
 
     const summary = await runReaderTick(instapaperEnv, NOW);
 
-    // Six slots, four newsletters: two bookmarks, and the two oldest.
+    // Four slots, two newsletters: two bookmarks, and the two oldest.
     expect(instapaperCalls(calls, 'bookmarks/get_text').map((call) => bookmarkIdOf(call))).toEqual([
       11, 12,
     ]);
@@ -1961,15 +2014,6 @@ describe('runReaderTick — summary kinds', () => {
     });
   });
 
-  it('summarises a fresh post from a publication with no kind set as an essay', async () => {
-    harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [] });
-    const summarized = mockSummarize(DONE);
-
-    await runReaderTick(env, NOW);
-
-    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
-  });
-
   it('retries a newsletter under its publication’s CURRENT kind', async () => {
     harness({
       retries: [retryRow()],
@@ -1982,28 +2026,16 @@ describe('runReaderTick — summary kinds', () => {
     expect(summarizedInputs(summarized)[0]?.kind).toBe('alerts');
   });
 
-  it('falls back to essay for a newsletter whose roster row has gone', async () => {
-    harness({ retries: [retryRow()], roster: [] });
-    const summarized = mockSummarize(DONE);
-
-    await runReaderTick(env, NOW);
-
-    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
-  });
-
-  it('gives an Instapaper article its linked publication’s kind, else essay', async () => {
+  it('gives an Instapaper article its linked publication’s kind', async () => {
     harness({
       roster: [{ id: 'pub-wip', name: 'Works in Progress', summary_kind: 'roundup' }],
-      retries: [
-        articleRetry({ publication_id: 'pub-wip' }),
-        articleRetry({ id: 'post-article-2', title: 'Unlinked' }),
-      ],
+      retries: [articleRetry({ publication_id: 'pub-wip' })],
     });
-    const summarized = mockSummarize(ROUNDUP_DONE, DONE);
+    const summarized = mockSummarize(ROUNDUP_DONE);
 
     await runReaderTick(env, NOW);
 
-    expect(summarizedInputs(summarized).map((input) => input.kind)).toEqual(['roundup', 'essay']);
+    expect(summarizedInputs(summarized).map((input) => input.kind)).toEqual(['roundup']);
   });
 
   it('always summarises a research report as an essay, whatever its row links', async () => {
@@ -2014,18 +2046,6 @@ describe('runReaderTick — summary kinds', () => {
     const summarized = mockSummarize(DONE);
 
     await runReaderTick(env, NOW);
-
-    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
-  });
-
-  it('summarises a freshly taken Instapaper article as an essay', async () => {
-    harness({
-      roster: [{ id: 'pub-wip', name: 'Works in Progress', summary_kind: 'alerts' }],
-      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
-    });
-    const summarized = mockSummarize(DONE);
-
-    await runReaderTick(instapaperEnv, NOW);
 
     expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
   });
@@ -2089,8 +2109,236 @@ describe('runReaderTick — summary kinds', () => {
   });
 });
 
+/** The last patch a tick wrote to a post: the terminal one, when it summarised a single post. */
+function terminalPatch(calls: Call[]): Record<string, unknown> {
+  return payload(restCalls(calls, 'reader_posts', 'PATCH').at(-1));
+}
+
+describe('runReaderTick — auto-pick', () => {
+  const AUTO = { id: 'pub-harborline', name: 'Harborline', summary_kind: WIRE_NULL };
+
+  it('picks once for a post from a publication on Auto-pick, and summarises it as the kind picked', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(1);
+    const [input] = summarizedInputs(summarized);
+    expect(input).toMatchObject({ kind: 'roundup', publication: 'Harborline' });
+    // The pick reads the same post the summary is written from, on its own model.
+    const { kind: _kind, ...post } = input ?? ({} as SummaryInput);
+    expect(picked).toHaveBeenCalledWith(post, { apiKey: 'sk-test', model: 'claude-haiku-5-5' });
+    expect(terminalPatch(calls)).toMatchObject({
+      summary_kind: 'roundup',
+      summary_kind_pick: 'picked',
+      prompt_version: 1,
+      summary_state: 'done',
+    });
+  });
+
+  it.each(['essay', 'roundup', 'alerts'])(
+    'makes no pick for a publication pinned to %s, and records none',
+    async (kind) => {
+      const calls = harness({
+        fresh: [worklistRow()],
+        messages: [ESSAY_MESSAGE],
+        roster: [{ ...AUTO, summary_kind: kind }],
+      });
+      const picked = mockPick(PICKED_ROUNDUP);
+      const summarized = mockSummarize();
+
+      await runReaderTick(env, NOW);
+
+      expect(picked).not.toHaveBeenCalled();
+      expect(summarizedInputs(summarized)[0]?.kind).toBe(kind);
+      expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', WIRE_NULL);
+    },
+  );
+
+  it('picks for a new Instapaper article, which no publication is linked to', async () => {
+    const calls = harness({
+      roster: [{ id: 'pub-wip', name: 'Works in Progress', summary_kind: 'alerts' }],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Cities Are Getting Quieter']);
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+    expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', 'picked');
+  });
+
+  it('picks for a retry with no linked publication, and for one whose roster row has gone', async () => {
+    harness({
+      retries: [articleRetry({ title: 'Unlinked' }), retryRow({ title: 'Orphaned' })],
+      roster: [],
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Unlinked', 'Orphaned']);
+    expect(summarizedInputs(summarized).map((input) => input.kind)).toEqual(['roundup', 'roundup']);
+  });
+
+  it('picks for a feed on Auto-pick, and not for a pinned one', async () => {
+    const web = { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) };
+    harness({ roster: [feedRow({ summary_kind: WIRE_NULL })], web });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+    await runReaderTick(env, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Entry 0']);
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+
+    picked.mockClear();
+    harness({ roster: [feedRow({ summary_kind: 'essay' })], web });
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('never picks for a research report, even one linked to a publication on Auto-pick', async () => {
+    const calls = harness({
+      roster: [AUTO],
+      retries: [researchRetry({ publication_id: 'pub-harborline' })],
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
+    expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', WIRE_NULL);
+  });
+
+  it('summarises a post whose pick failed as an essay in the same tick, at no cost to its attempts', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    mockPick(PICK_FAILED);
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
+    const patch = terminalPatch(calls);
+    expect(patch).toMatchObject({
+      summary_kind: 'essay',
+      summary_kind_pick: 'failed',
+      prompt_version: 2,
+      summary_state: 'done',
+    });
+    expect(patch).not.toHaveProperty('summarize_attempts');
+    expect(summary).toMatchObject({
+      summarized: 1,
+      countedFailures: 0,
+      pickFailures: ['post post-new: transport: 529 overloaded'],
+    });
+    // Not a tick failure: summaries are landing, so the module still stamps success.
+    expect(summary.failures).toEqual([]);
+    expect(healthWrites(calls).at(-1)).toHaveProperty('last_success_at', NOW_ISO);
+  });
+
+  it('counts a picked post once against the day, not twice', async () => {
+    const calls = harness({
+      callsToday: 7,
+      fresh: [worklistRow()],
+      messages: [ESSAY_MESSAGE],
+      roster: [AUTO],
+    });
+    mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(healthWrites(calls).at(-1)).toHaveProperty('calls_today', 8);
+  });
+
+  it('never picks for a post the ceiling holds back', async () => {
+    harness({
+      callsToday: 29,
+      fresh: [
+        worklistRow(),
+        worklistRow({ comm_message_id: 'comm-2', gmail_message_id: PLAIN_TEXT_ONLY_MESSAGE.id }),
+      ],
+      messages: [ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE],
+      roster: [AUTO],
+    });
+    const picked = mockPick(PICKED_ESSAY);
+    mockSummarize(DONE);
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(1);
+    expect(summary.skippedForCap).toBe(1);
+  });
+
+  it('never picks for a retry with no text, or one another tick holds', async () => {
+    const picked = mockPick(PICKED_ESSAY);
+    mockSummarize(DONE);
+
+    harness({ retries: [retryRow({ text: WIRE_NULL })], roster: [AUTO] });
+    await runReaderTick(env, NOW);
+    harness({ retries: [retryRow()], roster: [AUTO], leased: 0 });
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('clears the mark when a post is re-summarised after its publication was pinned', async () => {
+    const calls = harness({
+      retries: [retryRow({ summary_kind_pick: 'picked' })],
+      roster: [{ ...AUTO, summary_kind: 'roundup' }],
+    });
+    const picked = mockPick(PICKED_ESSAY);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+    expect(terminalPatch(calls)).toMatchObject({
+      summary_kind: 'roundup',
+      summary_kind_pick: WIRE_NULL,
+    });
+  });
+
+  it('keeps no pick when the summary then fails: one attempt spent, and the next try picks again', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    const picked = mockPick(PICKED_ROUNDUP);
+    mockSummarize({ kind: 'counted', error: 'schema' });
+
+    await runReaderTick(env, NOW);
+
+    const patch = terminalPatch(calls);
+    expect(patch).toMatchObject({ summarize_attempts: 1, last_error: 'schema' });
+    expect(patch).not.toHaveProperty('summary_state');
+    expect(patch).not.toHaveProperty('summary_kind_pick');
+
+    harness({ retries: [retryRow({ summarize_attempts: 1 })], roster: [AUTO] });
+    await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops the tick on a rejected key exactly as before, the failed pick only logged', async () => {
+    harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    mockPick({ kind: 'essay', pick: 'failed', error: 'credentials: 401 invalid x-api-key' });
+    mockSummarize({ kind: 'systemic', reason: 'credentials', error: '401 invalid x-api-key' });
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(summary.failures).toEqual(['credentials: 401 invalid x-api-key']);
+    expect(summary.pickFailures).toEqual(['post post-new: credentials: 401 invalid x-api-key']);
+  });
+});
+
 describe('runReaderTick — the To Reader leg’s subrequests', () => {
-  it('spends at most 48 of the 50 fetches on its worst tick: six new bookmarks', async () => {
+  it('spends at most 44 of the 50 fetches on its worst tick: four new bookmarks, each picked', async () => {
     const ids = [100, 101, 102, 103, 104, 105];
     const bookmarks = ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id }));
     const texts: Record<number, string> = Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML]));
@@ -2107,14 +2355,15 @@ describe('runReaderTick — the To Reader leg’s subrequests', () => {
       instapaper: { bookmarks, texts },
     });
     const summarized = mockSummarize();
+    const picked = mockPick(PICKED_ESSAY);
 
     const summary = await runReaderTick(instapaperEnv, NOW);
 
-    expect(summary.instapaper).toMatchObject({ taken: 6, archived: 6 });
-    // `summarizePost` is mocked, so each model call's two possible Anthropic requests (the SDK
-    // retries once) are added back by hand: 9 per tick + 3 for the leg + 6 × 6 per bookmark.
-    const fetches = calls.length + 2 * summarized.mock.calls.length;
-    expect(fetches).toBe(48);
+    expect(summary.instapaper).toMatchObject({ taken: 4, archived: 4 });
+    // The pick and `summarizePost` are mocked, so each one's two possible Anthropic requests (the
+    // SDK retries once) are added back by hand: 9 per tick + 3 for the leg + 4 × 8 per bookmark.
+    const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
+    expect(fetches).toBe(44);
     expect(fetches).toBeLessThanOrEqual(50);
   });
 });
@@ -2357,7 +2606,7 @@ describe('runReaderTick — the feed leg', () => {
 
   it('pays for its own fetches with one post: with one slot left it makes no fetch at all', async () => {
     const calls = harness({
-      fresh: Array.from({ length: 5 }, (_, index) =>
+      fresh: Array.from({ length: 3 }, (_, index) =>
         worklistRow({
           comm_message_id: `c${String(index)}`,
           gmail_message_id: `m${String(index)}`,
@@ -2375,14 +2624,9 @@ describe('runReaderTick — the feed leg', () => {
     expect(feedStamps(calls)).toEqual([]);
   });
 
-  it('takes at most five posts in all when it runs, and leaves the feed due when it couldn’t take everything', async () => {
+  it('takes at most three posts in all when it runs, and leaves the feed due when it couldn’t take everything', async () => {
     const calls = harness({
-      fresh: Array.from({ length: 2 }, (_, index) =>
-        worklistRow({
-          comm_message_id: `c${String(index)}`,
-          gmail_message_id: `m${String(index)}`,
-        }),
-      ),
+      fresh: [worklistRow({ comm_message_id: 'c0', gmail_message_id: 'm0' })],
       messages: [],
       roster: [feedRow()],
       web: { [FEED_URL]: feedResponse(numberedFeed(5, new Date('2026-09-18T10:00:00Z'))) },
@@ -2391,13 +2635,9 @@ describe('runReaderTick — the feed leg', () => {
 
     const summary = await runReaderTick(env, NOW);
 
-    // Six slots, less two newsletters, less one for the leg's own fetches: three entries.
-    expect(feedInserts(calls).map((body) => body['feed_entry_id'])).toEqual([
-      'entry-4',
-      'entry-3',
-      'entry-2',
-    ]);
-    expect(summary.feed).toMatchObject({ status: 'polled', taken: 3 });
+    // Four slots, less one newsletter, less one for the leg's own fetches: two entries.
+    expect(feedInserts(calls).map((body) => body['feed_entry_id'])).toEqual(['entry-4', 'entry-3']);
+    expect(summary.feed).toMatchObject({ status: 'polled', taken: 2 });
     // Not drained: no stamp, so the next tick re-polls and takes the rest.
     expect(feedStamps(calls)).toEqual([]);
   });
@@ -2522,7 +2762,7 @@ describe('runReaderTick — the feed leg', () => {
 });
 
 describe('runReaderTick — the feed leg’s subrequests', () => {
-  it('spends at most 45 of the 50 fetches on its worst tick: a feed poll with nothing new, then five bookmarks', async () => {
+  it('spends at most 39 of the 50 fetches on its worst tick: a feed poll with nothing new, then three bookmarks', async () => {
     const ids = [100, 101, 102, 103, 104, 105];
     const bookmarks = ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id }));
     const texts: Record<number, string> = Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML]));
@@ -2542,16 +2782,17 @@ describe('runReaderTick — the feed leg’s subrequests', () => {
       instapaper: { bookmarks, texts },
     });
     const summarized = mockSummarize();
+    const picked = mockPick(PICKED_ESSAY);
 
     const summary = await runReaderTick(instapaperEnv, NOW);
 
     expect(summary.feed).toMatchObject({ status: 'polled', taken: 0 });
-    // The feed's three fetches cost a post even though it took none: five bookmarks, not six.
-    expect(summary.instapaper).toMatchObject({ taken: 5 });
-    // `summarizePost` is mocked, so each model call's two possible Anthropic requests are added
-    // back by hand: 9 per tick + 3 for the feed + 3 for To Reader + 5 × 6 per bookmark.
-    const fetches = calls.length + 2 * summarized.mock.calls.length;
-    expect(fetches).toBe(45);
+    // The feed's three fetches cost a post even though it took none: three bookmarks, not four.
+    expect(summary.instapaper).toMatchObject({ taken: 3 });
+    // The pick and `summarizePost` are mocked, so each one's two possible Anthropic requests are
+    // added back by hand: 9 per tick + 3 for the feed + 3 for To Reader + 3 × 8 per bookmark.
+    const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
+    expect(fetches).toBe(39);
     expect(fetches).toBeLessThanOrEqual(50);
   });
 });

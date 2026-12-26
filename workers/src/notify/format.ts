@@ -49,7 +49,7 @@ export function formatTime(time: string): string {
 }
 
 /** Join the app's origin and a path, whatever trailing slash the origin was configured with. */
-function appLink(appUrl: string, path: string): string {
+export function appLink(appUrl: string, path: string): string {
   return `${appUrl.replace(/\/+$/, '')}${path}`;
 }
 
@@ -79,6 +79,19 @@ export function buildCommsAsap(
 ): PingText {
   return ping(
     { bold: 'ASAP', rest: ` · ${fields.sender} · ${fields.account}` },
+    cap(fields.ask, ASK_CAP),
+    appLink(appUrl, '/comms'),
+    'Open comms',
+  );
+}
+
+/** The follow-up when an ASAP message is still unanswered an hour after it was judged. */
+export function buildCommsAsapOverdue(
+  fields: { sender: string; account: string; ask: string },
+  appUrl: string,
+): PingText {
+  return ping(
+    { bold: 'ASAP, unanswered for an hour', rest: ` · ${fields.sender} · ${fields.account}` },
     cap(fields.ask, ASK_CAP),
     appLink(appUrl, '/comms'),
     'Open comms',

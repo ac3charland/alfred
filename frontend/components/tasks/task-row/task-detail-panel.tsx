@@ -94,7 +94,7 @@ export function TaskDetailPanel({
 
   // Drives both the no-op guard and the Save button's disabled state, so the button greys out
   // whenever there's nothing to persist — including right after a commit re-seeds the draft.
-  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '');
+  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '').trim();
 
   const commitNotes = () => {
     if (!isNotesDirty) return;
@@ -187,6 +187,8 @@ export function TaskDetailPanel({
           id={`notes-${node.id}`}
           aria-label="Notes"
           unstyled
+          // Stays open on its saved text, so it says itself when a reload would lose something.
+          data-unsaved={isNotesDirty}
           value={draftNotes}
           onChange={(event) => {
             setDraftNotes(event.target.value);

@@ -42,6 +42,7 @@ const EMPTY: MockResult = { data: null, error: undefined };
 export interface TableChain extends PromiseLike<MockResult> {
   select: jest.Mock;
   insert: jest.Mock;
+  upsert: jest.Mock;
   update: jest.Mock;
   delete: jest.Mock;
   eq: jest.Mock;
@@ -67,6 +68,7 @@ export function makeChain(stub: TableStub = {}): TableChain {
   Object.assign(chain, {
     select: jest.fn(self),
     insert: jest.fn(self),
+    upsert: jest.fn(self),
     update: jest.fn(self),
     delete: jest.fn(self),
     eq: jest.fn(self),

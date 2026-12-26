@@ -90,7 +90,7 @@ The hooks enforce the suites automatically, so you do **not** need to run
 - **pre-commit** → root `check:fast` (secret scan → type-check → lint+format → unit).
 - **pre-push** → secret scan of the commits being pushed (`lint:secrets:push`, fed by git's
   stdin), then root `check:slow` (branch secret scan → frontend Storybook snapshots +
-  Playwright E2E). A branch whose every change lives under `docs/` skips the package suites —
+  Playwright E2E). A prose-only branch (`docs/`, skills outside `scripts/`, root hygiene files) skips the package suites —
   see the `backpressure` skill.
 - **commit-msg** → commitlint (one-line Conventional Commits: subject + scope
   **required**, body and footer **always empty**, subject **lowercase**, e.g.
@@ -146,30 +146,11 @@ Every change to the app's functionality should impact **at least one** test. Not
 
 ### Demonstrating changes: the demo doc
 
-Tests prove a change **doesn't regress**; a **demo doc** proves the new behavior
-**actually happens** — and lets a reviewer reproduce it with one command. Unless told
-otherwise, once a user-facing or behavioral change is working and `check` is green,
-capture it as a demo doc at `docs/demos/<feature>/<name>.md` using the
-self-contained demo CLI (no extra runtime, works the same locally, in Claude Code for
-web, and in the sandbox):
-
-- `npm run demo -- init docs/demos/<feature>/<name>.md "<title>"` to start it.
-- `npm run demo -- note …` to narrate; `npm run demo -- exec <file> <lang> "<cmd>"` to
-  run the relevant commands / tests / requests and capture their output.
-- For UI changes, screenshot the running app with
-  `npm run screenshot -w frontend -- <url> shot.png` and embed it via
-  `npm run demo -- image …`.
-- For a change that **moves a committed visual snapshot** (the Storybook atoms), the demo
-  evidence is the **diff image** the snapshot gate auto-emits — embed it, then **approve**
-  the new baseline (`npm run test:storybook:update -w frontend`) and commit the regenerated
-  PNG(s) with the demo doc. See the `storybook` skill (§7) for the full capture-then-approve
-  flow; never hand-edit a baseline.
-- Confirm it reproduces with `npm run demo -- verify docs/demos/<feature>/<name>.md` before you
-  wrap up.
-
-**Read the `showboat` skill first** for the full command set and authoring tips
-(keep `exec` blocks deterministic so `verify` stays green). Trivial,
-non-behavioral changes (pure refactors, docs, config) don't need a demo doc.
+Tests prove a change **doesn't regress**; a **demo doc** (`docs/demos/<feature>/<name>.md`) proves the
+new behavior **actually happens**, one row per thing the spec, plan or bug report asked for. Unless
+told otherwise, once a user-facing or behavioral change is working and `check` is green, **follow the
+`create-demo` skill** to make one; the `showboat` skill covers the `npm run demo` CLI it uses.
+Trivial, non-behavioral changes (pure refactors, docs, config) don't need a demo doc.
 
 ### End of Workflow: committing, pushing & PR
 
@@ -210,27 +191,10 @@ Being told to skip a step implies skipping all later steps as well:
 - Skip opening a PR → does **not** imply skipping committing or pushing.
 - Skip the demo doc → still commit / push / open the PR as normal, just without it.
 
-### No scheduled check-ins (once the PR is open)
+### Once the PR is open: shepherd it
 
-A session's job is to ship the PR, not to keep initiating checks on it afterward. **Once a
-PR is open, never proactively schedule a wakeup, timer, or recurring job** (e.g.
-`ScheduleWakeup`, `send_later`, a cron trigger) to poll it, its CI run, or its deploy for
-status — left running (overnight, say) that's tokens spent on repeated polls that almost
-always find nothing new. This is **not** license to ignore the PR: when a CI failure or a
-comment actually arrives, respond to it. Get that forward visibility from an event
-subscription (e.g. `subscribe_pr_activity`) instead of a timer — it's push-driven, so
-activity finds you rather than you asking on a schedule. The line is proactive vs.
-reactive: initiating a check yourself is forbidden; answering one that reaches you is not
-just allowed, it's expected.
-
-This doesn't restrict pacing your **own** still-in-progress work: scheduling a wakeup to
-wait out a long-running task — a slow `check:slow` run, a build, a deploy you're actively
-driving before the PR exists — is a normal, allowed use of the same tools. The line is
-whether the PR is already open, not whether the tool was used.
-
-This holds everywhere in the SDLC cycle: refinement, spike, bug-fix, epic-refinement, and
-implementation sessions alike stop proactively polling once "PR opened," never before —
-though all of them keep responding to whatever activity an event subscription delivers.
+**Read the `shepherd` skill as soon as a PR is open**, before you subscribe to it or schedule
+anything about it. It owns how a session watches its PR and fixes conflicts, without timers.
 
 ---
 

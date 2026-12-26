@@ -88,6 +88,16 @@ export default defineConfig([
     ...jestPlugin.configs['flat/recommended'],
   },
 
+  // ── Test files: fixture URLs are data, not links ──────────────────────────
+  {
+    files: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
+    rules: {
+      // A URL in a test is often exact input bytes (e.g. an RFC signature vector), and
+      // this rule's autofix silently rewrites it, inside the pre-commit gate.
+      'unicorn/prefer-https': 'off',
+    },
+  },
+
   // ── JS/CJS/MJS config files: no type-aware linting (not in tsconfig) ───────
   {
     files: ['**/*.{js,cjs,mjs}'],

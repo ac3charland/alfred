@@ -1,22 +1,26 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 
+import { SortMenu } from '@/components/atoms/sort-menu';
 import { makeCommAccount } from '@/lib/comms/fixtures';
 import {
   READER_HEALTH_FIXTURE_NOW,
   makeInstapaperHealth,
   makeReaderHealth,
   makeReaderPost,
+  makeToInboxHealth,
 } from '@/lib/reader/fixtures';
+import { DEFAULT_READER_SORT, READER_SORT_OPTIONS } from '@/lib/reader/post-sort';
 import type { ReaderPostListItem } from '@/lib/types';
 
 import { ReaderHeader } from './reader-header';
 
 /**
  * One story per state the health block can be in — healthy, mailbox dead, summariser stalled,
- * daily ceiling spent, summariser never run — and the To Reader leg's third dot: live, refused
- * after a success, and refused before any. Everything here is read against `now`, so the instant
- * is pinned: an unpinned header would bake the capture day into its own baseline.
+ * daily ceiling spent, summariser never run — and in the Instapaper dot: To Reader live, refused
+ * after a success, and refused before any; then To Inbox, which shares the dot. Everything here is
+ * read against `now`, so the instant is pinned: an unpinned header would bake the capture day into
+ * its own baseline.
  */
 
 const NOW = new Date(READER_HEALTH_FIXTURE_NOW);
@@ -177,5 +181,65 @@ export const InstapaperNeverSucceeded: Story = {
       health: makeReaderHealth('live', makeInstapaperHealth('refused', NOW), NOW),
       account: LIVE_ACCOUNT,
     },
+  },
+};
+
+/** To Inbox stopped after working, while To Reader still does: the shared dot is red for it. */
+export const ToInboxStopped: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('erroring', NOW) },
+        NOW,
+      ),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** To Inbox has failed since it first ran — its folder was never made: red, and no time. */
+export const ToInboxNeverWorked: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('live', NOW), ...makeToInboxHealth('refused', NOW) },
+        NOW,
+      ),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** Both legs failing for different reasons: one dot, and a line for each. */
+export const BothInstapaperLegsFailing: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth(
+        'live',
+        { ...makeInstapaperHealth('erroring', NOW), ...makeToInboxHealth('erroring', NOW) },
+        NOW,
+      ),
+      account: LIVE_ACCOUNT,
+    },
+  },
+};
+
+/** With the reading list's sort off its default, beside all three dots — the widest header. */
+export const SortedOldestFirst: Story = {
+  args: {
+    snapshot: {
+      health: makeReaderHealth('live', makeInstapaperHealth('live', NOW), NOW),
+      account: LIVE_ACCOUNT,
+    },
+    controls: (
+      <SortMenu
+        options={READER_SORT_OPTIONS}
+        value="oldest"
+        defaultValue={DEFAULT_READER_SORT}
+        onChange={() => {}}
+      />
+    ),
   },
 };

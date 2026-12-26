@@ -1,5 +1,4 @@
 import { verifiedFields } from './records.ts';
-import { byString, sortedBy } from './sort.ts';
 import type { JsonObject } from './types.ts';
 
 /**
@@ -40,7 +39,7 @@ export function sampleIds(
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
   if (typeof value === 'object' && value !== null) {
-    const entries = sortedBy(Object.entries(value), ([a], [b]) => byString(a, b));
+    const entries = Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1));
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(',')}}`;
   }
   return value === undefined ? 'undefined' : JSON.stringify(value);

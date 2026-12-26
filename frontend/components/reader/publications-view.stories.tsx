@@ -18,7 +18,7 @@ import { PublicationsView } from './publications-view';
  * surface's empty states, a card of each summary kind, and the two pickers a kind is chosen with —
  * the card's chip and a candidate's "Add as". The `Feed…` stories are the three states a feed
  * adds: a feed on the roster, a homepage refused at the Add field, and a feed that stopped
- * answering.
+ * answering. `Searched` is the roster and candidates narrowed by the search box.
  */
 
 /** The instant every card's date is read against, as `reading-list-view.stories.tsx` pins its own. */
@@ -73,18 +73,34 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const withPopulated: Decorator = (Story) => (
+  <ToastProvider>
+    <ReaderSettingsProvider initialPublications={PUBLICATIONS} initialCandidates={CANDIDATES}>
+      <Story />
+    </ReaderSettingsProvider>
+  </ToastProvider>
+);
+
 /** A populated roster (one paused) alongside two candidates — the demo doc's screenshot. */
 export const Populated: Story = {
-  decorators: [
-    (Story) => (
-      <ToastProvider>
-        <ReaderSettingsProvider initialPublications={PUBLICATIONS} initialCandidates={CANDIDATES}>
-          <Story />
-        </ReaderSettingsProvider>
-      </ToastProvider>
-    ),
-  ],
+  decorators: [withPopulated],
   parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
+};
+
+/**
+ * Both lists narrowed by the search box: only the matching card stays, no candidate matches, and
+ * the counts don't move.
+ */
+export const Searched: Story = {
+  decorators: [withPopulated],
+  parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Search publications' }), 'second');
+    await expect(canvas.getByText('Second Thoughts')).toBeVisible();
+    await expect(canvas.queryByText('Stratechery')).not.toBeInTheDocument();
+    await expect(canvas.getByText('No candidates match “second”.')).toBeVisible();
+  },
 };
 
 /** No publications yet — candidates still render. */
@@ -115,7 +131,7 @@ export const EmptyCandidates: Story = {
   parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
 };
 
-/** One card of each summary kind: the muted chip names it, Essay by default. */
+/** One card of each setting: the muted chip names it, Auto-pick by default. */
 const KINDED = [
   makeReaderPublicationListItem('Import AI', {
     handle: 'importai@substack.com',
@@ -132,7 +148,13 @@ const KINDED = [
   makeReaderPublicationListItem('Second Thoughts', {
     handle: 'secondthoughts@substack.com',
     source: 'auto',
+    summary_kind: 'essay',
     last_post_at: '2026-09-16T12:00:00.000Z',
+  }),
+  makeReaderPublicationListItem('Works in Progress', {
+    handle: 'worksinprogress@substack.com',
+    source: 'auto',
+    last_post_at: '2026-09-15T12:00:00.000Z',
   }),
 ];
 
@@ -144,16 +166,19 @@ const withKinded: Decorator = (Story) => (
   </ToastProvider>
 );
 
-/** A card of each kind — Roundup, Alerts, and an Essay by default. */
+/** A card of each setting — Roundup, Alerts, Essay, and Auto-pick, where a new one starts. */
 export const EachKind: Story = {
   decorators: [withKinded],
   parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
 };
 
-/** A card's kind chip open: each kind with the question it asks, the current one ticked. */
+/**
+ * A card's kind chip open: all four options without scrolling, the current one ticked. The capture
+ * is the picker itself, which opens past the frame's right edge.
+ */
 export const KindPickerOpen: Story = {
   decorators: [withKinded],
-  parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
+  parameters: { visualTest: { target: '[role="dialog"]' } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -161,10 +186,13 @@ export const KindPickerOpen: Story = {
     );
     const body = within(canvasElement.ownerDocument.body);
     await expect(await body.findByText('Highlights, and the links worth reading')).toBeVisible();
+    const picker = await body.findByRole('dialog');
+    await expect(within(picker).getAllByRole('button')).toHaveLength(4);
+    await expect(picker.scrollHeight).toBeLessThanOrEqual(picker.clientHeight);
   },
 };
 
-/** A candidate's "Add as" open: a sender is never put on the roster without a kind. */
+/** A candidate's "Add as" open, Auto-pick first: a sender is never put on the roster without a kind. */
 export const AddAsOpen: Story = {
   decorators: [withKinded],
   parameters: { visualTest: { target: '[data-testid="publications-frame"]' } },
