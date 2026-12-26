@@ -61,6 +61,7 @@ const BASE_ENV = {
   GMAIL_PERSONAL_REFRESH_TOKEN: 'refresh-token',
   ANTHROPIC_API_KEY: 'sk-ant-demo',
   READER_MODEL: 'claude-sonnet-5',
+  CLASSIFIER_MODEL: 'claude-haiku-5-5',
   READER_DAILY_CAP: '30',
 };
 

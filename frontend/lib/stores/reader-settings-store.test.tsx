@@ -222,6 +222,23 @@ describe('ReaderSettingsProvider', () => {
       });
     });
 
+    it('clears a pin by sending an explicit null', async () => {
+      const pinned = { ...PUBLICATION, summary_kind: 'roundup' };
+      mockUpdateReaderPublication.mockResolvedValue(
+        makeReaderPublication('Second Thoughts', { id: PUBLICATION.id }),
+      );
+      const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([pinned]) });
+
+      await act(async () => {
+        await result.current.actions.setKind(PUBLICATION.id, null);
+      });
+
+      expect(mockUpdateReaderPublication).toHaveBeenCalledWith(PUBLICATION.id, {
+        summary_kind: null,
+      });
+      expect(result.current.publications[0]?.summary_kind).toBeNull();
+    });
+
     it('shows the new kind before the write settles', async () => {
       const { promise, resolve } = deferred<ReaderPublication>();
       mockUpdateReaderPublication.mockReturnValue(promise);
@@ -251,7 +268,7 @@ describe('ReaderSettingsProvider', () => {
         );
       });
 
-      expect(result.current.publications[0]?.summary_kind).toBe('essay');
+      expect(result.current.publications[0]?.summary_kind).toBeNull();
       expect(mockShowToast).toHaveBeenCalledWith("Couldn't update that publication");
     });
   });
@@ -384,12 +401,12 @@ describe('ReaderSettingsProvider', () => {
       const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([], [nameless]) });
 
       await act(async () => {
-        await result.current.actions.addCandidate(nameless.handle, 'essay');
+        await result.current.actions.addCandidate(nameless.handle, null);
       });
 
       expect(mockCreateReaderPublication).toHaveBeenCalledWith({
         handle: nameless.handle,
-        summary_kind: 'essay',
+        summary_kind: null,
       });
     });
 

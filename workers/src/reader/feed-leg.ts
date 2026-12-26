@@ -1,6 +1,7 @@
 /**
  * The feed leg: entries of the RSS and Atom feeds on the roster become Reader posts, summarised by
- * the same summariser and prompt as a newsletter, with the feed's own summary kind.
+ * the same summariser and prompts as a newsletter, as the kind the feed is pinned to or the one
+ * picked for the entry.
  *
  * A leg of the Reader's five-minute tick, as the To Reader leg is, for the same reason: the lease,
  * the daily ceiling and the summariser already live there. It runs after the newsletters and the

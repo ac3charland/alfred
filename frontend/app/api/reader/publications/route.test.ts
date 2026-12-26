@@ -82,7 +82,24 @@ describe('POST /api/reader/publications', () => {
       domain: 'example.com',
       source: 'owner',
       enabled: true,
+      // No kind given: Auto-pick.
+      summary_kind: null,
     });
+  });
+
+  it('stores an explicit null kind as Auto-pick, for a sender and for a feed', async () => {
+    const supabase = signedIn({
+      reader_publications: { single: { data: makeReaderPublication('x') } },
+    });
+    feedAnswers(() => new Response('<rss><channel></channel></rss>'));
+
+    await POST(post({ handle: 'a@b.c', summary_kind: null }), STUB_CONTEXT);
+    await POST(post({ feed_url: 'https://x.example/rss', summary_kind: null }), STUB_CONTEXT);
+
+    const { insert } = supabase.table('reader_publications');
+    expect(insert).toHaveBeenCalledTimes(2);
+    expect(insert).toHaveBeenNthCalledWith(1, expect.objectContaining({ summary_kind: null }));
+    expect(insert).toHaveBeenNthCalledWith(2, expect.objectContaining({ summary_kind: null }));
   });
 
   it('puts a sender on the roster with the kind it was added as', async () => {
@@ -193,6 +210,7 @@ describe('POST /api/reader/publications — a feed', () => {
       name: 'Mark Larson',
       source: 'owner',
       enabled: true,
+      summary_kind: null,
     });
   });
 

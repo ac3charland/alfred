@@ -75,8 +75,8 @@ compatibility_flags = ["nodejs_compat"]
 #                poll's dispatch unreachable — see POLL_CRON in src/index.ts.
 #   */5 * * * *  the Reader tick: publication discovery, newsletter intake from the comms mirror,
 #                the To Reader leg (Instapaper articles, in whatever slots the newsletters leave),
-#                and the summariser, up to six posts a tick. Its own trigger for the same budget
-#                reason (a full tick spends up to 48 of the 50 subrequests). The Free plan allows
+#                and the summariser, up to four posts a tick. Its own trigger for the same budget
+#                reason (a full tick spends up to 44 of the 50 subrequests). The Free plan allows
 #                five cron triggers per account; this is the fourth.
 #   17 9 * * *   the daily Comms retention sweep, which deletes every mirrored message older than
 #                60 days. Cron triggers are UTC-only, so this lands at 03:17 in Chicago in winter
@@ -87,11 +87,13 @@ compatibility_flags = ["nodejs_compat"]
 crons = ["*/2 * * * *", "*/3 * * * *", "17 9 * * *", "*/5 * * * *", "* * * * *"]
 
 # ── Vars (non-secret, plaintext, committed) ──────────────────────────────────
-# CLASSIFIER_MODEL — which model judges an Inbox item. A var rather than a constant so trying a
-#   different model for a week is a deploy flag rather than a story. Haiku 5.5 by default: at
-#   this volume every option is inside noise, so the choice is decided by fit, and the property
-#   that matters is structured-output support. The call switches thinking off (`thinkingOff`);
-#   on Opus 5.5 and Fable, which can't, it runs with adaptive thinking instead.
+# CLASSIFIER_MODEL — which model judges an Inbox item and an inbound message, and picks whether a
+#   Reader post is an essay or a roundup. A var rather than a constant so trying a different model
+#   for a week is a deploy flag rather than a story. Haiku 5.5 by default: at this volume every
+#   option is inside noise, so the choice is decided by fit, and the property that matters is
+#   structured-output support. The call switches thinking off (`thinkingOff`);
+#   on Opus 5.5 and Fable, which can't, it runs with adaptive thinking instead. The Reader tick
+#   refuses to run without it, as it does without READER_MODEL.
 # CLASSIFIER_TIMEZONE — the IANA zone "friday" resolves against. It is the one piece of the
 #   prompt that is about the owner rather than the domain, and it changes if they move. The
 #   Worker computes an absolute reference date from it and hands the model that, so the model is
@@ -102,13 +104,15 @@ crons = ["*/2 * * * *", "*/3 * * * *", "17 9 * * *", "*/5 * * * *", "* * * * *"]
 #   `output_config.effort: 'medium'`. Sonnet 5.5, Sonnet 5, Opus 5 and Haiku 5.5 all take that;
 #   Opus 5.5 and Fable can't switch thinking off, so on them the key is left out and the call
 #   thinks adaptively — billed as output and counted against max_tokens.
-# READER_DAILY_CAP — the Reader's daily model-call ceiling, the money guard. Past it, intake
+# READER_DAILY_CAP — the Reader's daily ceiling on summary calls, the money guard. Past it, intake
 #   still runs and posts wait, unsummarised, for the UTC day to roll over. Sized at three times
 #   the owner's heavy day (eight to ten posts) so a roster mistake trips it the same day and a
 #   busy week never does. A string, like every var; the tick refuses to run on a value that is
-#   not a positive integer rather than treat an unparsable ceiling as "unlimited". It counts model
-#   CALLS, not HTTP requests: the SDK retries a transport failure once, so a day of bad luck can
-#   reach twice the cap in requests. 30 is sized with that headroom already in it.
+#   not a positive integer rather than treat an unparsable ceiling as "unlimited". It counts summary
+#   CALLS — not the small pick of a post's kind, about $0.001 each, which is made only for a post
+#   about to be summarised and so is bounded by it too — and not HTTP requests: the SDK retries a
+#   transport failure once, so a day of bad luck can reach twice the cap in requests. 30 is sized
+#   with that headroom already in it.
 # WIKI_REPO — the knowledge wiki's repo as `owner/name`. Two jobs: the push webhook acts only on
 #   a push to THIS repo's main (every other push is ignored), and the wiki sync reads its page tree
 #   through GraphQL with the existing GITHUB_TOKEN, whose repository list must include it with

@@ -63,6 +63,20 @@ describe('PATCH /api/reader/publications/[id]', () => {
     });
   });
 
+  it('clears a pinned kind back to Auto-pick with an explicit null', async () => {
+    const supabase = signedIn();
+
+    const response = await PATCH(
+      patch(PUBLICATION_ID, { summary_kind: null }),
+      context(PUBLICATION_ID),
+    );
+
+    expect(response.status).toBe(200);
+    expect(supabase.table('reader_publications').update).toHaveBeenCalledWith({
+      summary_kind: null,
+    });
+  });
+
   it('renames a publication', async () => {
     const supabase = signedIn();
 

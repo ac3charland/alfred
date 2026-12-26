@@ -41,9 +41,10 @@ describe('PickerChip', () => {
     { value: 'f2', label: 'Work' },
   ];
 
-  function renderChip(value: string | null, onSelect = jest.fn()) {
+  function renderChip(value: string | null, onSelect = jest.fn(), contentClassName?: string) {
     render(
       <PickerChip
+        {...(contentClassName === undefined ? {} : { contentClassName })}
         trigger={<Chip aria-label="Folder">Health</Chip>}
         options={options}
         value={value}
@@ -74,6 +75,24 @@ describe('PickerChip', () => {
 
     expect(onSelect).toHaveBeenCalledWith('f2');
     expect(screen.queryByRole('button', { name: 'Work' })).not.toBeInTheDocument();
+  });
+
+  it('keeps its default size unless a caller asks for more room', async () => {
+    const user = userEvent.setup();
+    renderChip('f1');
+    await user.click(screen.getByRole('button', { name: 'Folder' }));
+
+    expect(await screen.findByRole('dialog')).toHaveClass('max-h-[264px]', 'w-[186px]');
+  });
+
+  it('takes a content class that overrides the default size', async () => {
+    const user = userEvent.setup();
+    renderChip('f1', jest.fn(), 'max-h-[360px] w-[300px]');
+    await user.click(screen.getByRole('button', { name: 'Folder' }));
+
+    const popover = await screen.findByRole('dialog');
+    expect(popover).toHaveClass('max-h-[360px]', 'w-[300px]', 'overflow-y-auto');
+    expect(popover).not.toHaveClass('w-[186px]');
   });
 
   it('passes null through for a clear entry', async () => {
