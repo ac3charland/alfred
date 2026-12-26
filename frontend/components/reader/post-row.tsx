@@ -169,20 +169,30 @@ function gistLineClass(post: ReaderPostListItem, state: ReaderSummaryState): str
   return placeholderGistClass;
 }
 
+/** How the stamp says a summary's kind was picked. No entry — nothing was picked — adds nothing. */
+const PICK_STAMPS: ReadonlyMap<string | null, string> = new Map([
+  ['picked', 'auto-picked'],
+  ['failed', 'auto-pick failed'],
+]);
+
 /**
  * Where the summary came from: the model, the prompt it was written under, and when. Stored since
  * the first tick and drawn here because a re-summarised row has to visibly change version —
  * otherwise "I re-ran it" and "nothing happened" look the same. A roundup's or an Alerts post's
  * version is named with its kind ("roundup prompt v1"): each kind's prompt is versioned apart, so
- * the number alone would not say which prompt. An essay's reads as it always has.
+ * the number alone would not say which prompt. An essay's reads as it always has — unless its kind
+ * was picked for it: then the prompt names its kind whatever it is, followed by whether the pick
+ * worked, since that stamp is where the owner sees what Auto-pick chose.
  */
 function summaryStamp(post: ReaderPostListItem, now: Date): string | null {
   const parts: string[] = [];
   if (post.model !== null) parts.push(post.model);
   if (post.prompt_version !== null) {
     const kind = summaryKindOf(post);
-    const prompt = kind === 'essay' ? 'prompt' : `${kind} prompt`;
+    const pick = PICK_STAMPS.get(post.summary_kind_pick);
+    const prompt = kind === 'essay' && pick === undefined ? 'prompt' : `${kind} prompt`;
     parts.push(`${prompt} v${String(post.prompt_version)}`);
+    if (pick !== undefined) parts.push(pick);
   }
   if (post.summarized_at !== null) parts.push(formatPostDate(post.summarized_at, now));
   return parts.length === 0 ? null : parts.join(' · ');

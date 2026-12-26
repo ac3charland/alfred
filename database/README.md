@@ -246,7 +246,7 @@ column; what is stored here is which of its links the owner has sent.
 
 ### `0052_reader_summary_kinds.sql` — summary kinds (ALF-322)
 
-- **`reader_publications.summary_kind`** — `essay` (default; every existing row) | `roundup` |
+- **`reader_publications.summary_kind`** — `essay` (the default until `0062`) | `roundup` |
   `alerts`, CHECKed. Which prompt the summariser reads the publication's mail with; read on every
   summarise, so a Retry uses the kind as it is now.
 - **`reader_posts.summary_kind`** — the kind a post's summary was written under, stamped by the tick
@@ -283,6 +283,17 @@ already turns into a post. No `reader_*` table changes.
 - **`consume_article_items(p_ids)`** — all-or-nothing, `send_items_to_wiki`'s guards: stamps
   `dispatched_at` (logging any classifier correction), deletes the items, and returns the count.
   Called only for links Instapaper has confirmed.
+
+### `0062_reader_auto_pick.sql` — auto-picked summary styles (ALF-367)
+
+- **`reader_publications.summary_kind`** — now nullable with no default. A value is the owner's pin;
+  null is **Auto-pick**: the tick asks a small model for essay or roundup, post by post. Every
+  `essay` row became null, since the old default can't be told from a choice; `roundup` and `alerts`
+  stayed.
+- **`reader_posts.summary_kind_pick`** — `picked` | `failed` | null, CHECKed: whether the summary's
+  kind was picked by the model, fell back to an essay because the pick failed, or wasn't picked at
+  all (a pinned publication, a research report, or a summary from before this column). Written in the
+  same patch as the summary.
 
 ## Applying on merge (the default path)
 

@@ -1,7 +1,7 @@
-// Runs the real CLI against real git repos and a local stand-in for GitHub's API, one run per
-// push, and prints what each run did and which check runs it posted.
+// Runs the real CLI against real git repos and a local stand-in for GitHub's API, one run per push
+// to main, and prints what each run did and which check runs it posted.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -60,19 +60,15 @@ const server = createServer(async (request, response) => {
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
-async function runAfter(what, pullNumber = '') {
+async function runAfter(what) {
   console.log(`\n== ${what}`);
-  // `npm run -w` starts the tool in its own folder, not at the repo root.
-  const cwd = path.join(work, 'tools', 'conflict-check');
-  mkdirSync(cwd, { recursive: true });
   const child = spawn(process.execPath, [CLI], {
-    cwd,
+    cwd: work,
     env: {
       ...env,
       GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
       GITHUB_REPOSITORY: 'o/r',
       BASE_BRANCH: 'main',
-      PR_NUMBER: pullNumber,
       GITHUB_TOKEN: 'unused',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -94,15 +90,10 @@ await runAfter('main gets a merge that clashes with #1');
 commit('readme.txt', 'unrelated again\n');
 await runAfter('main moves again while #1 is still in conflict');
 git('checkout', '-qB', 'pr-1', 'main');
-commit('greeting.txt', 'hello from PR 1 and someone else\n');
+pushPull(1, 'greeting.txt', 'hello from PR 1 and someone else\n');
 git('checkout', '-q', 'main');
-commit('greeting.txt', 'hello from a third person\n');
-git('checkout', '-q', 'pr-1');
-pushPull(1, 'more.txt', 'PR 1 again\n');
-await runAfter('#1 pushes a fix, but main had already moved past it', '1');
-git('checkout', '-qB', 'pr-1', 'main');
-pushPull(1, 'greeting.txt', 'hello from all three\n');
-await runAfter('#1 pushes an up-to-date fix', '1');
+commit('readme.txt', 'unrelated once more\n');
+await runAfter('#1 is rebased and pushed, then main moves again');
 
 server.close();
 rmSync(root, { recursive: true, force: true });

@@ -33,6 +33,9 @@ export const PUBLICATION_CAPTION =
 export const KIND_CHIP =
   'inline-flex items-center gap-1 data-[state=open]:border-accent-green/60 data-[state=open]:text-accent-green';
 
+/** The kind picker: roomier than the default, so all four options show without scrolling. */
+export const KIND_PICKER = 'max-h-[360px] w-[300px]';
+
 /** The amber line a failing feed's card shows under its sub-line. */
 export const FEED_FAILURE_LINE = 'text-xs text-accent-amber';
 

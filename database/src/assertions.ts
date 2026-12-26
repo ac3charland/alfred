@@ -237,6 +237,40 @@ async function replayPrRatioExclusion(
   );
 }
 
+/** The migration that turned a publication's kind into a pin, with null for Auto-pick. */
+const AUTO_PICK_MIGRATION = '0062_reader_auto_pick.sql';
+
+/**
+ * Replay the auto-pick migration over a roster with one publication of each kind and a post
+ * already summarised as an essay. Returns each row's kind afterwards, the post's last.
+ */
+async function replayAutoPick(client: Client): Promise<{ name: string; kind: string | null }[]> {
+  return replayMigration(
+    client,
+    AUTO_PICK_MIGRATION,
+    async (probe) => {
+      await probe.query(
+        `insert into reader_publications (handle, name, source, summary_kind) values
+           ('a@example.com', 'alerts', 'owner', 'alerts'),
+           ('e@example.com', 'essay', 'owner', 'essay'),
+           ('r@example.com', 'roundup', 'owner', 'roundup')`,
+      );
+      await probe.query(
+        `insert into reader_posts (source, instapaper_bookmark_id, title, received_at, summary_kind)
+           values ('instapaper', 1, 'post', now(), 'essay')`,
+      );
+    },
+    async (probe) => {
+      const { rows } = await probe.query<{ name: string; kind: string | null }>(
+        `(select name, summary_kind as kind from reader_publications order by name)
+         union all
+         select title, summary_kind from reader_posts where summary_kind_pick is null`,
+      );
+      return rows;
+    },
+  );
+}
+
 /**
  * Create an empty database on this cluster and return a live client on it, seeded with the objects
  * a hosted Supabase project ships with and nothing else. Returned rather than scoped to a callback
@@ -4679,18 +4713,18 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
   );
 
   const readerSummaryKindsResult = await attempt(
-    'summary kinds: a publication is an essay by default, both kind columns refuse an unknown ' +
-      'kind, a post’s may be null, and the recreated v_reader_publications carries the kind and ' +
-      'is still readable as authenticated (ALF-322)',
+    'summary kinds: a publication is on Auto-pick (null) by default, both kind columns refuse an ' +
+      'unknown kind, a post’s may be null, and v_reader_publications carries the kind and is ' +
+      'readable as authenticated (ALF-322, ALF-367)',
     async () => {
-      const { rows } = await client.query<{ id: string; summary_kind: string }>(
+      const { rows } = await client.query<{ id: string; summary_kind: string | null }>(
         `insert into reader_publications (handle, name, source)
            values ('kinds-test@example.com', 'Kinds Test', 'owner') returning id, summary_kind`,
       );
       const publicationId = rows[0]?.id;
       if (!publicationId) throw new Error('could not seed the publication');
-      if (rows[0]?.summary_kind !== 'essay') {
-        throw new Error(`a new publication reads ${String(rows[0]?.summary_kind)}, not essay`);
+      if (rows[0]?.summary_kind !== null) {
+        throw new Error(`a new publication reads ${String(rows[0]?.summary_kind)}, not null`);
       }
 
       await client.query(`update reader_publications set summary_kind = 'alerts' where id = $1`, [
@@ -4739,7 +4773,48 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
       await asRole(client, 'authenticated', () =>
         client.query(`select summary_kind from v_reader_publications limit 1`),
       );
-      return 'essay by default; unknown kinds refused on both tables; the view carries the kind';
+      return 'null by default; unknown kinds refused on both tables; the view carries the kind';
+    },
+  );
+
+  const readerKindPickResult = await attempt(
+    'reader_posts.summary_kind_pick: picked, failed or null, and nothing else (ALF-367)',
+    async () => {
+      const { rows } = await client.query<{ id: string }>(
+        `insert into reader_publications (handle, name, source)
+           values ('pick-test@example.com', 'Pick Test', 'owner') returning id`,
+      );
+      const publicationId = rows[0]?.id;
+      if (!publicationId) throw new Error('could not seed the publication');
+      for (const value of [`null`, `'picked'`, `'failed'`]) {
+        const stored = await readerInsertRefusal(
+          `publication_id, account_key, gmail_message_id, summary_kind_pick`,
+          `$1, 'gmail-personal', 'pick-' || coalesce(${value}, 'null'), ${value}`,
+          [publicationId],
+        );
+        if (stored !== ACCEPTED) throw new Error(`a pick of ${value} was ${stored}`);
+      }
+      const unknown = await readerInsertRefusal(
+        `publication_id, account_key, gmail_message_id, summary_kind_pick`,
+        `$1, 'gmail-personal', 'pick-unknown', 'guessed'`,
+        [publicationId],
+      );
+      if (unknown !== 'reader_posts_summary_kind_pick_valid') {
+        throw new Error(`an unknown pick was ${unknown}`);
+      }
+      return 'null, picked and failed accepted; anything else refused';
+    },
+  );
+
+  const readerAutoPickReplayResult = await attempt(
+    `${AUTO_PICK_MIGRATION}: every essay publication becomes Auto-pick, roundup and alerts stay, ` +
+      'and no post changes (ALF-367)',
+    async () => {
+      const replayed = await replayAutoPick(client);
+      const kinds = replayed.map(({ name, kind }) => `${name}=${String(kind)}`);
+      const expected = 'alerts=alerts, essay=null, roundup=roundup, post=essay';
+      if (kinds.join(', ') !== expected) throw new Error(`got ${kinds.join(', ')}`);
+      return expected;
     },
   );
 
@@ -6567,6 +6642,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     readerHealthCeilingColumnsResult,
     readerSourceDefaultResult,
     readerSummaryKindsResult,
+    readerKindPickResult,
+    readerAutoPickReplayResult,
     readerSourceIdentityResult,
     readerInstapaperKeyResult,
     readerInstapaperHealthResult,

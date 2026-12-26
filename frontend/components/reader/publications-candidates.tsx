@@ -22,8 +22,8 @@ import type { ReaderCandidate, ReaderSummaryKind } from '@/lib/types';
  * The candidates section beneath the roster: bulk senders seen on the personal mailbox in the
  * last 30 days that are not on the roster yet, one row each, promotable with "Add as" and a kind.
  * The kind is asked for up front because promotion claims the sender's last seven days of mail on
- * the very next tick: an Add that defaulted to Essay would spend summaries reading a shop's promos
- * as essays before the owner could change it.
+ * the very next tick: an Add that defaulted to Auto-pick, which never picks Alerts, would spend
+ * summaries reading a shop's promos in full before the owner could change it.
  * Ranking is the view's own (`v_reader_candidates`) — this component renders whatever order it
  * is handed rather than re-sorting. The publications search box hands it only the candidates
  * matching its query; `noMatchQuery` names that query when it hid every one.
@@ -45,7 +45,7 @@ export function PublicationsCandidates({
   // reads it, and it clears itself in the `finally` regardless of outcome.
   const [pending, setPending] = React.useState<ReadonlySet<string>>(new Set());
 
-  const add = (handle: string, kind: ReaderSummaryKind) => {
+  const add = (handle: string, kind: ReaderSummaryKind | null) => {
     setPending((current) => new Set(current).add(handle));
     void settle(addCandidate(handle, kind)).finally(() => {
       setPending((current) => {
@@ -102,7 +102,7 @@ export function PublicationsCandidates({
                   <DropdownMenuContent align="end">
                     {SUMMARY_KIND_OPTIONS.map((option) => (
                       <DropdownMenuItem
-                        key={option.value}
+                        key={option.value ?? 'auto-pick'}
                         onSelect={() => {
                           add(candidate.handle, option.value);
                         }}

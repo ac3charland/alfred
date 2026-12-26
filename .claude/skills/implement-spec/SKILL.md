@@ -42,9 +42,8 @@ work these steps in order:
    finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
    review.
 
-One review round unless the ticket context says otherwise. Past that, don't proactively schedule
-a check-in on the PR (CLAUDE.md's "No scheduled check-ins" rule): respond to CI failures or
-comments that reach you, but don't poll for them on a timer.
+One review round unless the ticket context says otherwise. The
+[`shepherd`](../shepherd/SKILL.md) skill covers the open PR from there.
 
 ## Never carry spec-only references into the code
 

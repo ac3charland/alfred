@@ -811,36 +811,45 @@ function reviewLine(prompt: string): string {
   return prompt.split('\n').find((line) => /adversarial review/i.test(line)) ?? '';
 }
 
-describe('the no-scheduled-check-ins guardrail', () => {
-  it.each([
-    ['buildRefinementUrl', buildRefinementUrl],
-    ['buildSpikeUrl', buildSpikeUrl],
-    ['buildBugUrl', buildBugUrl],
-    ['buildImplementationUrl', buildImplementationUrl],
-    ['buildBypassUrl', buildBypassUrl],
-  ] as const)(
-    '%s tells Claude not to proactively schedule a check-in on the PR',
-    (_name, build) => {
-      const prompt = parse(build(makeProject(), makeStory())).prompt ?? '';
-      expect(prompt).toMatch(/don't proactively schedule a check-in/i);
-      // Responding to real activity must not be discouraged — only the proactive poll is.
-      expect(prompt).toMatch(/respond when a CI failure or comment actually reaches you/i);
-      expect(prompt).toMatch(/CLAUDE\.md/);
+/** The prompt line carrying the shepherd step, or '' when the prompt has none. */
+function shepherdLine(prompt: string): string {
+  return prompt.split('\n').find((line) => line.includes(SHEPHERD_SKILL)) ?? '';
+}
+
+const SHEPHERD_SKILL = '.claude/skills/shepherd/SKILL.md';
+
+describe('the shepherd step', () => {
+  const prompts = [
+    ['buildRefinementUrl', buildRefinementUrl(makeProject(), makeStory())],
+    ['buildSpikeUrl', buildSpikeUrl(makeProject(), makeStory())],
+    ['buildBugUrl', buildBugUrl(makeProject(), makeStory())],
+    ['buildImplementationUrl', buildImplementationUrl(makeProject(), makeStory())],
+    ['buildBypassUrl', buildBypassUrl(makeProject(), makeStory())],
+    ['buildEpicRefinementUrl', buildEpicRefinementUrl(makeProject(), makeEpic())],
+    ['buildEpicImplementationUrl', buildEpicImplementationUrl(makeProject(), makeEpic())],
+  ] as const;
+
+  it.each(prompts)('%s hands the open PR to the shepherd skill', (_name, url) => {
+    const line = shepherdLine(parse(url).prompt ?? '');
+    expect(line).toMatch(/once the PR is open/i);
+    expect(line).toMatch(/shepherd skill at .* where present/i);
+  });
+
+  it.each(prompts)(
+    '%s keeps the rule for a repo without the skill: subscribe, and set no timer',
+    (_name, url) => {
+      const line = shepherdLine(parse(url).prompt ?? '');
+      expect(line).toMatch(/if the skill is absent/i);
+      expect(line).toMatch(/subscribe to its activity/i);
+      expect(line).toMatch(/fix CI failures and answer comments/i);
+      expect(line).toMatch(/resolve any conflict another merge creates/i);
+      expect(line).toMatch(/never set a timer or scheduled check-in on it/i);
     },
   );
 
-  it.each([
-    ['buildEpicRefinementUrl', buildEpicRefinementUrl],
-    ['buildEpicImplementationUrl', buildEpicImplementationUrl],
-  ] as const)(
-    '%s tells Claude not to proactively schedule a check-in on the PR',
-    (_name, build) => {
-      const prompt = parse(build(makeProject(), makeEpic())).prompt ?? '';
-      expect(prompt).toMatch(/don't proactively schedule a check-in/i);
-      expect(prompt).toMatch(/respond when a CI failure or comment actually reaches you/i);
-      expect(prompt).toMatch(/CLAUDE\.md/);
-    },
-  );
+  it.each(prompts)('%s leaves the full no-poll policy to the skill', (_name, url) => {
+    expect(parse(url).prompt).not.toMatch(/proactively schedule a check-in/i);
+  });
 });
 
 describe('the adversarial-review step', () => {
@@ -891,13 +900,13 @@ describe('the adversarial-review step', () => {
       // The wait happens after the PR opens, so say outright it isn't the check-in the next
       // line forbids.
       expect(line).toMatch(/not a check-in/i);
-      // Right after the pre-PR self-check and right before the check-in guardrail, so it can't
+      // Right after the pre-PR self-check and right before the shepherd step, so it can't
       // be read as a pre-PR gate or land after the notes.
       const selfCheckIndex = prompt.search(/Before opening the PR, confirm/);
-      const guardrailIndex = prompt.search(/don't proactively schedule a check-in/i);
+      const shepherdIndex = prompt.indexOf(shepherdLine(prompt));
       expect(selfCheckIndex).toBeGreaterThan(-1);
       expect(prompt.indexOf(line)).toBeGreaterThan(selfCheckIndex);
-      expect(prompt.indexOf(line)).toBeLessThan(guardrailIndex);
+      expect(prompt.indexOf(line)).toBeLessThan(shepherdIndex);
     },
   );
 
