@@ -25,8 +25,8 @@ export interface ReaderInboxCaptureProperties {
 }
 
 /**
- * A reader row's Add-to-Inbox field: one line of free text that becomes an unclassified Inbox
- * item, linked back to the post (`source_url` is the row's own Original/Session link) and noted
+ * A reader row's Add-to-Inbox field: one line of free text that becomes an Inbox item —
+ * unclassified, or an article when it is just a link — linked back to the post (`source_url` is the row's own Original/Session link) and noted
  * with where it came from. The post stays where it is — a post is reading material that may
  * prompt several items, so after an add the field clears and keeps focus for the next one.
  *

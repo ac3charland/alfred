@@ -9,7 +9,7 @@
  *
  * Length: by the caps below the worst case is about 3,300 characters, under Telegram's 4,096.
  */
-import { type PingText, cap, escapeHtml } from '../notify/format';
+import { type PingText, appLink, cap, escapeHtml } from '../notify/format';
 import { type DueRow, rankDue } from './due';
 import type { DigestFacts } from './facts';
 import type { OpenerInput } from './opener';
@@ -218,11 +218,6 @@ function planSection(plan: PlanToday): Fragment {
   if (plan.lines.length === 0) return bold('Plan for today · rest day');
   const rows = plan.lines.map((line) => bullet(text(`${line.label} · ${line.text}`)));
   return join([bold('Plan for today'), ...rows], '\n');
-}
-
-/** Join the app's origin and a path, whatever trailing slash the origin was configured with. */
-function appLink(appUrl: string, path: string): string {
-  return `${appUrl.replace(/\/+$/, '')}${path}`;
 }
 
 function links(appUrl: string): Fragment {

@@ -14,14 +14,14 @@
  * body in which "no opinion" simply isn't sent.
  */
 
-/** The values `items.item_type` may take that mean a decision was made. `knowledge` and
- *  `research` are the narrowest of the four: the classifier writes nothing else onto either, not
- *  even a folder or a project, because dispatching a knowledge row sends it to the wiki and
- *  dispatching a research row sends it to a research run — neither files it. That field-writing
+/** The values `items.item_type` may take that mean a decision was made. `knowledge`, `research`
+ *  and `article` are the narrowest of the five: the classifier writes nothing else onto any of
+ *  them, not even a folder or a project, because dispatch sends a knowledge row to the wiki, a
+ *  research row to a research run and an article's link to the Reader — none files it. That field-writing
  *  rule is this module's own policy, stricter than anything the database requires (see
  *  `validateVerdict` below), so the owner's own later labelling is never pre-empted by a guess
- *  that turns out to mean nothing on a knowledge or research row. */
-export type ItemType = 'task' | 'code' | 'knowledge' | 'research';
+ *  that turns out to mean nothing on such a row. */
+export type ItemType = 'task' | 'code' | 'knowledge' | 'research' | 'article';
 
 /** The values `items.priority` may take. */
 export type Priority = 'high' | 'medium' | 'low';
@@ -149,7 +149,7 @@ export type ClassifyOutcome = { ok: Verdict } | { failed: ClassifyFailure };
 const PRIORITIES = new Set<string>(['high', 'medium', 'low']);
 /** Every legal `ItemType`, in one place — `prompt.ts` imports this rather than holding its own
  *  copy, so the schema's enum and the type this module accepts can never drift apart. */
-export const ITEM_TYPES: readonly ItemType[] = ['task', 'code', 'knowledge', 'research'];
+export const ITEM_TYPES: readonly ItemType[] = ['task', 'code', 'knowledge', 'research', 'article'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A 24-hour `HH:MM`, 00:00 to 23:59, zero-padded, with no seconds. */
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -211,7 +211,7 @@ function isCalendarDate(value: string): boolean {
  * this module's own POLICY, not a database mirror: a priority or folder chip means nothing on a
  * `code` row, and keeping the verdict task-shaped is what stops one from ever landing on one.
  *
- * `knowledge` and `research` are narrower still than `code`: neither is task-shaped or
+ * `knowledge`, `research` and `article` are narrower still than `code`: none is task-shaped or
  * code-shaped, so each falls through both `isTask` and `isCode` below and keeps nothing but
  * `item_type`. That is the same policy taken to its limit — the classifier suggests the TYPE and
  * nothing else, so it can never pre-empt a label the owner adds by hand later.
@@ -296,7 +296,7 @@ export function decidedType(item: SweepItem): ItemType | undefined {
  * guessed: keeping an existing `code` while writing a task-shaped due date is exactly the
  * incoherent row `items_task_only_fields` refuses.
  *
- * A held `knowledge` or `research` row falls through the `finalType === 'task'` / `'code'` checks
+ * A held `knowledge`, `research` or `article` row falls through the `finalType === 'task'` / `'code'` checks
  * below exactly as `code` falls through the task checks: `item_type` itself is never rewritten
  * (it is already held), and every other field stays undefined, so the sweep can only ever fill
  * gaps such a row doesn't have — it never retypes one.

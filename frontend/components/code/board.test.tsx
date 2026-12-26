@@ -252,19 +252,23 @@ describe('Board', () => {
     expect(screen.getByText('ALF-3')).toBeInTheDocument();
   });
 
-  it('renders the six happy-path swimlanes for an expanded epic', () => {
+  it('renders the happy-path swimlanes, in order, for an expanded epic', () => {
     renderBoard({ epics: [makeEpic('e1')] });
 
-    for (const label of [
+    const labels = [
       'Needs Refinement',
       'In Refinement',
       'Ready for Dev',
       'In Development',
+      'Agent Review',
       'Ready for Review',
       'Done',
-    ]) {
-      expect(screen.getByRole('region', { name: label })).toBeInTheDocument();
-    }
+    ];
+    const lanes = screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-label') ?? '')
+      .filter((name) => labels.includes(name));
+    expect(lanes).toEqual(labels);
   });
 
   it('places a story card (ref + title) in the swimlane matching its state', () => {
@@ -418,7 +422,7 @@ describe('Board', () => {
       const user = userEvent.setup();
       renderBoard({ epics: [makeEpic('e1'), makeEpic('e2')] });
 
-      // Both epics show all six lanes by default.
+      // Both epics show every lane by default.
       expect(screen.getAllByRole('region', { name: 'Needs Refinement' })).toHaveLength(2);
 
       // Uncheck "Needs Refinement" (the 1st happy-path option). Radix portals set

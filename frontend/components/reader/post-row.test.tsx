@@ -1087,6 +1087,34 @@ describe('PostRow — the summary stamp and Re-summarise', () => {
     expect(screen.getByText('claude-sonnet-5 · prompt v2 · Sep 16')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a picked essay', 'essay', 'picked', 2, 'essay prompt v2 · auto-picked'],
+    ['a picked roundup', 'roundup', 'picked', 1, 'roundup prompt v1 · auto-picked'],
+    ['a failed pick', 'essay', 'failed', 2, 'essay prompt v2 · auto-pick failed'],
+    ['no pick', 'essay', null, 2, 'prompt v2'],
+  ])(
+    'says on the stamp how the kind was decided — %s',
+    async (_name, kind, pick, version, says) => {
+      const user = userEvent.setup();
+      renderReader(
+        <PostRow
+          post={post({
+            ...DONE,
+            prompt_version: version,
+            summary_kind: kind,
+            summary_kind_pick: pick,
+            overview: kind === 'roundup' ? makeRoundupOverview() : makeReaderOverview(),
+          })}
+          now={NOW}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+      expect(screen.getByText(`claude-sonnet-5 · ${says} · Sep 16`)).toBeInTheDocument();
+    },
+  );
+
   it('offers the ghost re-run beneath the overview, and queues the post', async () => {
     const user = userEvent.setup();
     const row = post({ id: 'p-1', ...DONE, overview: makeReaderOverview() });

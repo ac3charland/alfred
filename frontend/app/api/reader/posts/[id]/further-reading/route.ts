@@ -11,11 +11,12 @@ import {
   getReaderPostListItem,
 } from '@/lib/data/reader';
 import {
-  type AddBookmarkOutcome,
-  type InstapaperRefusal,
+  type LinkSaveFailure,
+  TO_READER_FOLDER,
   addBookmark,
   buildLinkBookmarkParams,
   listFolders,
+  partialWords,
   sendFailureResponse,
 } from '@/lib/instapaper/bookmark';
 import { getInstapaperConfig } from '@/lib/instapaper/config';
@@ -50,38 +51,12 @@ import type { FurtherReadingSendResult, ReaderFurtherReading } from '@/lib/types
 
 export const runtime = 'nodejs';
 
-/** The folder a send to the Reader saves into — the one the Worker's To Reader leg reads. */
-const TO_READER_FOLDER = 'To Reader';
-
 /**
  * How long after the request arrives the route keeps STARTING saves. Each save may take up to its
  * own 15 s timeout, so the last one started ends by ~35 s — inside the function's limit, with room
  * for the append.
  */
 const SAVE_WINDOW_MS = 20_000;
-
-/** A save that never started because the window closed. */
-interface Unstarted {
-  kind: 'out-of-time';
-}
-
-type SaveFailure = Exclude<AddBookmarkOutcome, { kind: 'saved' }> | Unstarted;
-
-/** What stopped the links that didn't go, as the end of "Sent k of n to … — ___ for the rest". */
-const PARTIAL_WORDS: Readonly<Record<InstapaperRefusal | 'unavailable' | 'out-of-time', string>> = {
-  'opted-out': 'the publication has opted out of Instapaper',
-  'needs-content': "Instapaper couldn't fetch the page",
-  'invalid-url': "Instapaper didn't accept the link",
-  'rate-limited': 'Instapaper is rate-limiting',
-  credentials: "Instapaper rejected alfred's credentials",
-  premium: 'Instapaper says this needs a Premium account',
-  unavailable: "Instapaper didn't answer",
-  'out-of-time': 'Instapaper was too slow',
-};
-
-function partialWords(failure: SaveFailure): string {
-  return PARTIAL_WORDS[failure.kind === 'refused' ? failure.refusal : failure.kind];
-}
 
 /**
  * The post's current sendable links, by URL — an essay's Further reading or a roundup's Links,
@@ -155,7 +130,7 @@ export const POST = withSession(
 
     const saved: string[] = [];
     const unsent: string[] = [];
-    let failure: SaveFailure | undefined;
+    let failure: LinkSaveFailure | undefined;
     for (const item of items) {
       if (performance.now() - started >= SAVE_WINDOW_MS) {
         failure ??= { kind: 'out-of-time' };

@@ -34,6 +34,8 @@ const mockEnvironment: Record<string, string> = {
   SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_mock',
   INGEST_API_KEY,
   LEDGER_API_KEY,
+  // As on Vercel, so every tab return in the suite runs the real deployment check.
+  VERCEL_DEPLOYMENT_ID: 'dpl_e2e',
   E2E_USER_EMAIL: E2E_USER.email,
   E2E_USER_PASSWORD: E2E_USER.password,
   INSTAPAPER_CONSUMER_KEY: 'mock-consumer-key',
