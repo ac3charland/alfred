@@ -10,8 +10,6 @@ function required(name: string): string {
 }
 
 const base = required('BASE_BRANCH');
-// Set when one pull request was pushed; empty when the base branch was, which can affect them all.
-const only = process.env['PR_NUMBER'] ?? '';
 const git = gitIn(repoRoot(process.cwd()));
 const github = gitHubClient({
   apiUrl: required('GITHUB_API_URL'),
@@ -22,7 +20,7 @@ const github = gitHubClient({
 
 const ok = await checkPulls({
   base,
-  pulls: only === '' ? await github.openPulls() : [Number(only)],
+  pulls: await github.openPulls(),
   github,
   // The checkout is the base branch.
   merge: (pull) => {
