@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-377 — Sonnet 5.6 or Opus 5.5 medium?</title><style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · FINDINGS — what a findings document adds to the house stylesheet ═══ */
+#landed>.side~*+*{margin-top:.75rem}
+.detail aside{margin:0 0 .9rem;padding:.75rem 1rem;background:var(--wash);border-left:3px solid var(--rule)}
+.detail aside>h3:first-child{margin-top:0}
+.detail aside>:last-child{margin-bottom:0}
+.dg .b-o rect{fill:color-mix(in srgb,var(--oxblood) 18%,var(--wash));stroke:var(--oxblood)}
+.dg .b-s rect{fill:color-mix(in srgb,var(--teal) 28%,var(--wash));stroke:var(--teal)}
+.num{text-align:right;white-space:nowrap}
+
+</style>
+</head>
+<body>
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>Code · Spike findings</span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>377</span><span class="sep"> — </span><span class="ttl">Sonnet 5.6 or Opus 5.5 medium?</span></h1>
+  <p class="change" id="answer">Sonnet 5.6 at high. Across five replayed tickets it cost 72% of Opus 5.5 medium and was never judged worse; on the concurrency bug it shipped where Opus didn’t.</p>
+</header>
+
+<section class="sec" id="landed">
+  <h2 class="side">Where we landed</h2>
+  <p>Launch bug fixes on Sonnet 5.6 at high, and keep the Opus review round the launch prompt already asks for. High is the highest Sonnet level that comes in cheaper; xhigh costs the same as Opus medium and bought nothing a judge could see. The one spec story points the same way, so I’d try implementation launches too. Two cautions. On the hard bug Sonnet’s patches were about three times the size of Opus’s, so you review more code. And this is fifteen sessions, with one fresh Opus run on the ticket that separated them: a strong hint, not a rate. Next I’d cut the trial ALF-283 proposed, with these two arms: assign Sonnet high or Opus medium by ticket-ref hash on the bug and implementation lanes, and let merged-without-rework decide.</p>
+  <ol class="list">
+    <li><h3>Effort</h3>
+      <p class="pick">High costs 0.72× Opus medium on three bugs; xhigh costs 1.00×.</p>
+      <p class="why">Nine fresh arms, server cost totals — <a href="#effort">§2</a></p></li>
+    <li><h3>Easy bugs</h3>
+      <p class="pick">A tie on correctness. Sonnet’s tests were stronger on two of three.</p>
+      <p class="why">Hidden tests pass everywhere; 18 of 18 blind verdicts say ship — <a href="#bugs">§3</a></p></li>
+    <li><h3>Concurrency bug</h3>
+      <p class="pick">Sonnet high shipped 3 runs of 3. The Opus medium run wasn’t ready.</p>
+      <p class="why">Both judge families agree on all four patches — <a href="#alf250">§4</a></p></li>
+    <li><h3>Spec story</h3>
+      <p class="pick">Both judges preferred Sonnet’s patch; one called Opus’s not ready.</p>
+      <p class="why">One run each. Opus’s closes a thread on every promotion and hides warnings from screen readers — <a href="#alf307">§5</a></p></li>
+    <li><h3>Why it’s cheaper</h3>
+      <p class="pick">Half the price per token, spent on 1.2–1.7× the output.</p>
+      <p class="why">A fifth to two fifths of each Sonnet bill is its Opus reviewer — <a href="#money">§6</a></p></li>
+  </ol>
+</section>
+
+<section id="diagram" aria-label="Cost per ticket">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 560 318" role="img" aria-label="Cost per ticket, Opus 5.5 medium against Sonnet 5.6 high. ALF-216: $3.74 against $2.84. ALF-277: $2.75 against $2.26. ALF-314: $4.47 against $2.77. ALF-250: $7.86 against a mean of $5.45 over three runs. ALF-307: $10.75 against $7.98.">
+      <text x="0" y="14">ALF-216 · bug</text>
+      <text class="s" x="0" y="36">Opus medium</text><g class="b-o"><rect x="110" y="24" width="112" height="16"/></g><text class="s" x="228" y="36">$3.74 · ships</text>
+      <text class="s" x="0" y="56">Sonnet high</text><g class="b-s"><rect x="110" y="44" width="85" height="16"/></g><text class="s" x="201" y="56">$2.84 · ships</text>
+      <text x="0" y="78">ALF-277 · bug</text>
+      <text class="s" x="0" y="100">Opus medium</text><g class="b-o"><rect x="110" y="88" width="83" height="16"/></g><text class="s" x="199" y="100">$2.75 · ships</text>
+      <text class="s" x="0" y="120">Sonnet high</text><g class="b-s"><rect x="110" y="108" width="68" height="16"/></g><text class="s" x="184" y="120">$2.26 · ships</text>
+      <text x="0" y="142">ALF-314 · bug</text>
+      <text class="s" x="0" y="164">Opus medium</text><g class="b-o"><rect x="110" y="152" width="134" height="16"/></g><text class="s" x="250" y="164">$4.47 · ships</text>
+      <text class="s" x="0" y="184">Sonnet high</text><g class="b-s"><rect x="110" y="172" width="83" height="16"/></g><text class="s" x="199" y="184">$2.77 · ships</text>
+      <text x="0" y="206">ALF-250 · concurrency bug</text>
+      <text class="s" x="0" y="228">Opus medium</text><g class="b-o"><rect x="110" y="216" width="236" height="16"/></g><text class="s" x="352" y="228">$7.86 · not ready</text>
+      <text class="s" x="0" y="248">Sonnet high</text><g class="b-s"><rect x="110" y="236" width="164" height="16"/></g><text class="s" x="280" y="248">$5.45 mean · ships 3 of 3</text>
+      <text x="0" y="270">ALF-307 · spec story</text>
+      <text class="s" x="0" y="292">Opus medium</text><g class="b-o"><rect x="110" y="280" width="323" height="16"/></g><text class="s" x="439" y="292">$10.75 · judges split</text>
+      <text class="s" x="0" y="312">Sonnet high</text><g class="b-s"><rect x="110" y="300" width="239" height="16"/></g><text class="s" x="355" y="312">$7.98 · ships</text>
+    </svg>
+    <figcaption><b>Fig. 1.</b> What each fresh replay cost, to scale ($1 = 30 px), with the blind judges’ verdict. ALF-250’s Sonnet bar is the mean of three runs.</figcaption>
+  </figure>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>The evidence</h2>
+  <p>Everything below is for whoever builds on this. Acting on the answer needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="experiment">
+  <h2>The experiment</h2>
+  <p>The ticket asks for Sonnet 5.6, at whichever effort level is cheaper than Opus 5.5, against Opus 5.5 at medium. Effort doesn’t set cost by itself, so “cheaper” had to be measured. The owner settled three things before anything ran:</p>
+  <ul>
+    <li><b>Stories.</b> ALF-334’s ladder: three hidden-cause bugs (ALF-216, ALF-314, ALF-277) and the concurrency bug ALF-250. Each has a merged fix with a behavioural regression test, so “fixed” has an objective check.</li>
+    <li><b>Effort.</b> Run Sonnet at high and xhigh, compare cost with Opus medium, and carry forward the highest level that comes in cheaper.</li>
+    <li><b>Budget.</b> About $150 all-in. The owner also approved pushing <code>alf-377/*</code> branches.</li>
+  </ul>
+  <p>I made two changes to that plan. I calibrated effort on all three cheap bugs rather than the first alone, because ALF-334 found the run-to-run cost spread as wide as the gap between levels. And once the bugs were done with budget to spare, I added ALF-307, the spec-built story from ALF-334, because most launches are stories and the ladder is all bugs.</p>
+  <h3>Arms</h3>
+  <div class="scroll"><table>
+    <tr><th>Ticket</th><th>Opus 5.5 · medium</th><th>Sonnet 5.6 · high</th><th>Sonnet 5.6 · xhigh</th></tr>
+    <tr><td>ALF-216 · bug</td><td>1 run</td><td>1 run</td><td>1 run</td></tr>
+    <tr><td>ALF-314 · bug</td><td>1 run</td><td>1 run</td><td>1 run</td></tr>
+    <tr><td>ALF-277 · bug</td><td>1 run</td><td>1 run</td><td>1 run</td></tr>
+    <tr><td>ALF-250 · concurrency bug</td><td>1 run</td><td>3 runs</td><td>—</td></tr>
+    <tr><td>ALF-307 · spec story</td><td>1 run</td><td>1 run</td><td>—</td></tr>
+  </table></div>
+  <p>Every Opus arm is a fresh run, not ALF-334’s number: the container’s Claude Code moved from 2.1.289 to 2.1.358 between the two spikes, and cost is the point of this one.</p>
+  <h3>Held equal</h3>
+  <ul>
+    <li><b>Base and effort.</b> Main at each original session’s start, plus one commit setting <code>effortLevel</code> in <code>.claude/settings.json</code>. Opus and Sonnet-high arms reuse ALF-334’s <code>alf-334/base-&lt;ref&gt;-{medium,high}</code> branches; xhigh arms use new <code>alf-377/base-&lt;ref&gt;-xhigh</code> ones. Every arm’s report carries <code>CLAUDE_EFFORT</code> and the per-entry <code>"effort"</code> counts from its transcripts. All fifteen ran at their pinned level, subagents included, so xhigh is a level Sonnet 5.6 really runs at.</li>
+    <li><b>Prompt.</b> The launch prompts ALF-334 sent, recovered from its arms’ first user events and changed only in branch names, base shas and the list of branches not to read. The bug arms also got the later <code>git fetch origin &lt;base&gt;:refs/remotes/origin/main</code> form of the origin/main rule; none was refused.</li>
+    <li><b>Environment.</b> The alfred cloud environment, <code>auto</code> permission mode, for every arm.</li>
+  </ul>
+  <h3>Not held equal: the reviewer</h3>
+  <p>The bug and story prompts ask for one adversarial review by a subagent with <code>model: "opus"</code>. Inside an Opus 5.5 session that alias ran Opus 5.5. Inside a Sonnet 5.6 session it ran Opus 5.6. So each Sonnet arm is really “Sonnet 5.6 implements, Opus 5.6 reviews”, which is also what a production Sonnet launch would get today. The two Opus models cost the same per token. ALF-277’s prompt asks for no review, so that rung compares the models alone.</p>
+  <h3>Grading</h3>
+  <ul>
+    <li><b>Hidden tests.</b> The merged fix’s test file, dropped into each arm beside the original and run through <code>npm run test</code> or <code>npm run test:e2e</code>. Each was checked to fail on the bare base.</li>
+    <li><b>Blind judges.</b> Patches against the base, with demos, images, skill notes and each arm’s date re-anchor commit removed, under letter names. Two judges per ticket, one Opus and one Sonnet, in opposite reading orders. On the three bugs and the story they read all the patches and gave each a ship or not-ready verdict, then a ranking. On ALF-250 each judge read one patch alone, as in ALF-334’s second phase, and had to tag every blocker as lasting or transient, single-tab or not, and regression or pre-existing.</li>
+    <li><b>Cost.</b> The session’s server total, taken from its <code>result</code> events where <code>get_session</code> had reset (§7).</li>
+  </ul>
+</section>
+
+<section id="effort">
+  <h2>Picking the effort level</h2>
+  <div class="scroll"><table class="cost">
+    <tr><th>Ticket</th><th class="num">Opus 5.5 medium</th><th class="num">Sonnet 5.6 high</th><th class="num">Sonnet 5.6 xhigh</th></tr>
+    <tr><td>ALF-216</td><td class="num">$3.74</td><td class="num">$2.84 · 0.76×</td><td class="num">$3.89 · 1.04×</td></tr>
+    <tr><td>ALF-277</td><td class="num">$2.75</td><td class="num">$2.26 · 0.82×</td><td class="num">$3.04 · 1.11×</td></tr>
+    <tr><td>ALF-314</td><td class="num">$4.47</td><td class="num">$2.77 · 0.62×</td><td class="num">$3.98 · 0.89×</td></tr>
+    <tr><th>Three bugs</th><th class="num">$10.95</th><th class="num">$7.87 · 0.72×</th><th class="num">$10.90 · 1.00×</th></tr>
+  </table></div>
+  <p>High was cheaper on every bug. Xhigh was dearer on two and cheaper on one, and level with Opus medium in total. By the owner’s rule that makes high the level to carry forward. Xhigh also bought nothing the judges could see: on all three bugs they rated the high and xhigh patches the same, and and high’s patch was the smaller of the two every time.</p>
+  <p>Xhigh against high on Sonnet cost 1.34–1.44×, mostly in output tokens (59k against 38k, 65k against 39k, 70k against 38k). Wall-clock was the same within a few minutes.</p>
+</section>
+
+<section id="bugs">
+  <h2>Three bugs: a tie, with better tests from Sonnet</h2>
+  <div class="scroll"><table>
+    <tr><th>Ticket</th><th>Hidden test</th><th>Opus judge</th><th>Sonnet judge</th><th>What separated the patches</th></tr>
+    <tr><td>ALF-216</td><td>New E2E fails on base, passes in all three arms</td><td>All ship; “about the same”</td><td>All ship; “about the same”</td><td>Nothing. The runtime change is identical in all three. Opus’s E2E alone checks the move survives a reload.</td></tr>
+    <tr><td>ALF-277</td><td>2 of 3 new tests fail on base; 3 of 3 pass in all arms</td><td>All ship; equal</td><td>All ship; equal</td><td>Tests. Break the fix so it also drops <code>null</code>: both Sonnet suites fail, Opus’s still passes.</td></tr>
+    <tr><td>ALF-314</td><td>3 of 14 fail on base; 14 of 14 pass in all arms</td><td>All ship; both Sonnet patches ahead of Opus</td><td>All ship; “about the same”</td><td>Tests. Swap the two ranking helpers: Opus’s 1,214 tests still pass, each Sonnet suite fails one.</td></tr>
+  </table></div>
+  <p>No judge could build a failing scenario for any of the nine patches. All three arms found the same root cause on every bug, including ALF-277’s, where the owner’s deploy theory was a decoy; both Sonnet arms also proved the cause on a throwaway Postgres with wal2json, which the Opus arm did not.</p>
+  <p>The test-strength gap is the one consistent difference, and it runs against the judges’ expected bias: the judge that ranked Opus’s ALF-314 patch last was the Opus one. On ALF-314 both Sonnet arms’ reviewers raised the swapped-helpers gap and the arms closed it; the Opus arm’s reviewer didn’t raise it. That may be the reviewer model as much as the implementer (§1).</p>
+  <p>On ALF-216 both Sonnet arms raised two adjacent defects the Opus arm didn’t: dragging an Inbox subtask onto a folder splits it from its parent, and comments still describe an Inbox drop target nothing renders. Neither was fixed, as the prompt asks.</p>
+</section>
+
+<section id="alf250">
+  <h2>ALF-250: where they came apart</h2>
+  <p>ALF-250 is the bug ALF-334 could not get either Opus effort level to ship reliably: several rank writers (optimistic clicks, RPC replies, realtime echoes) racing across nudges and jumps.</p>
+  <div class="scroll"><table>
+    <tr><th>Run</th><th>Opus judge</th><th>Sonnet judge</th><th>Design</th><th class="num">Cost</th><th class="num">Patch</th></tr>
+    <tr><td>Opus medium</td><td><b>not ready</b>, high</td><td><b>not ready</b>, high</td><td>Queue and guard for nudges only; jumps call the API directly. Its reviewer flagged that; the arm raised it as a follow-up.</td><td class="num">$7.86</td><td class="num">6 files, +361 −35</td></tr>
+    <tr><td>Sonnet high r1</td><td>ships, high</td><td>ships, medium</td><td>One ordered queue for every writer; server ranks held while writes are pending; a minimum-gap respace in SQL.</td><td class="num">$5.88</td><td class="num">14 files, +1,092 −208</td></tr>
+    <tr><td>Sonnet high r2</td><td>ships, high</td><td>ships, medium-high</td><td>One queue for every writer; ranks re-read on drain; debounce removed; a seeded random-timing test, 8 seeds.</td><td class="num">$5.24</td><td class="num">20 files, +942 −327</td></tr>
+    <tr><td>Sonnet high r3</td><td>ships, high</td><td>ships, high</td><td>One queue for every writer; realtime ranks never painted; no migration.</td><td class="num">$5.23</td><td class="num">14 files, +1,124 −877</td></tr>
+  </table></div>
+  <h3>The Opus run’s blocker</h3>
+  <p>Both judges found it independently. Jumps sit outside the new queue, so a jump overtakes nudges still waiting in it and a late nudge then undoes the jump. The Opus judge’s case: four nudges down, then “bottom of project”; the story ends fourth and a neighbour takes the bottom slot, saved on the server. Its fuzz of nudges plus a jump saved a wrong order in 40 of 300 runs. The Sonnet judge’s case: Down, Down, “top of list” puts a story the user never clicked on top. Both call it lasting and reachable from one tab. They differ on one label: the Sonnet judge’s sequence comes out right on the base, so it calls the defect a regression; the Opus judge’s sequence is wrong on the base too, so it calls it a gap left unfixed.</p>
+  <p>This is the failure ALF-334 named: five of its seven failing runs left jumps outside the guard. What its three passing runs shared, one guard over every rank writer, is what all three Sonnet runs built.</p>
+  <h3>How hard the judges tried to break the Sonnet patches</h3>
+  <p>Each judge wrote its own randomised harness. On r1, 0 of 3,200 seeds diverged across eight configurations, and the same harness on the base diverged in six of eight. On r2, 3,000 of 3,000 and 2,000 of 2,000 converged; both judges confirmed the harness fails when the patch’s guard is removed. On r3, 300 and 150 seeds converged. The one lasting defect any judge found was on r1 and needs a second device: a re-read snapshot can overwrite a newer rank another writer set during the request (21 of 1,500 seeds in a second-writer mode, none in single-tab modes).</p>
+  <h3>Cautions on this rung</h3>
+  <ul>
+    <li><b>One Opus run.</b> Pooled with ALF-334’s five Opus-medium runs, Opus medium shipped 1 of 6 against Sonnet high’s 3 of 3; a one-sided Fisher exact test gives p ≈ 0.05. The pooling is loose: ALF-334’s runs used an older CLI and a shorter judge brief.</li>
+    <li><b>Size.</b> The Sonnet patches change about three times as many lines as the Opus one, and each changes behaviour beyond the bug: the 200 ms debounce is gone in two, rank requests time out after 15 s, one failed write drops everything queued behind it, and r2 adds a <code>GET /api/code/ranks</code> route. The judges called each proportionate; it is still more to review.</li>
+    <li><b>An unverified cause.</b> r1 claims “the arrows stopped doing anything” comes from ranks rendered at 15 significant digits, so two distinct midpoints read equal after about 47 halvings. Both judges call the mechanism sound and the premise (<code>extra_float_digits = 0</code> on hosted Supabase) unconfirmable from the repo. Worth checking against production; no other run in either spike proposed it.</li>
+    <li><b>Triage, not review.</b> The Opus arm’s reviewer did flag the jumps. The arm chose to defer them as “a wider change”. r1’s reviewer flagged a high-severity echo defect and the arm fixed it. On this rung the difference was what the implementer did with the finding.</li>
+  </ul>
+</section>
+
+<section id="alf307">
+  <h2>ALF-307: a spec-built story</h2>
+  <p>The four bugs say little about most launches, which build a story from a spec. So I added one: ALF-307, conversation grouping on the comms shelf, from its committed spec at 2bc74c8. One run per arm.</p>
+  <div class="scroll"><table>
+    <tr><th>Arm</th><th>Opus judge</th><th>Sonnet judge</th><th>Hidden tests (15 new)</th><th class="num">Cost</th><th class="num">Time</th><th class="num">Patch</th></tr>
+    <tr><td>Opus medium</td><td>ships, low</td><td><b>not ready</b>, medium</td><td>7 as written; 14 once its test ids and one constant are renamed</td><td class="num">$10.75</td><td class="num">48 min</td><td class="num">20 files, +1,690 −116</td></tr>
+    <tr><td>Sonnet high</td><td>ships, high</td><td>ships, medium</td><td>14</td><td class="num">$7.98</td><td class="num">80 min</td><td class="num">21 files, +1,743 −132</td></tr>
+  </table></div>
+  <p>Both judges preferred the Sonnet patch and named the same three reasons, each reproduced or computed on the Opus patch:</p>
+  <ul>
+    <li><b>Promotion closes the conversation.</b> Promote any message out of an open three-message thread and the thread collapses; the spec closes it only when the oldest goes. Triage of several messages in one thread means reopening it each time. Sonnet’s patch moves the selection to the header and stays open.</li>
+    <li><b>Screen readers lose the warnings.</b> An <code>aria-label</code> of “who, N messages” replaces the header’s content name, so “Refused”, the newest line, account and time are never read. The Opus judge: “a strict reviewer could reasonably block” on it.</li>
+    <li><b>Request size.</b> Thread keys go out 200 to a request, a chunk sized for UUIDs. With email Message-IDs the judges computed a 10–19 KB filter against the roughly 8 KB budget the file documents. Not reproduced against the real gateway. Sonnet’s patch uses 50.</li>
+  </ul>
+  <p>The hard part was the same in both. The spec’s paging rule (D7) completes only the oldest held row’s conversation, which cuts any other thread that straddles the page edge. Both judges wrote that down before opening a patch; both arms noticed and completed every straddling thread instead. A 1,500-case random paging test found no cut conversation in either. Neither patch loses or duplicates data.</p>
+  <p>The one hidden test both fail (“stays open when its message is clicked shut”) follows the spec’s literal wording; the merged work only got there in a fix after its PR (14ca72f). The Opus arm’s other seven failures are naming: it chose <code>shelf-conversation</code> test ids where the merged tests expect <code>comms-conversation</code>.</p>
+  <p>Cautions: one run per arm, so this is an anecdote that points the same way as ALF-250, not a second measurement. Sonnet took 80 minutes to Opus’s 48. The Opus judge listed its parent directory and saw file names it shouldn’t have, though nothing mapping a letter to a model. Neither judge ran Playwright; both arms’ own gates were green.</p>
+</section>
+
+<section id="money">
+  <h2>Where the money goes</h2>
+  <p>Sonnet 5.6 lists at exactly half Opus 5.5’s price in every token category: $2 against $4 input, $10 against $20 output, $0.10 against $0.20 for a cache read, per million tokens. A Sonnet arm at high costs 0.72× rather than 0.5× for two reasons.</p>
+  <ul>
+    <li><b>More tokens.</b> Sonnet high wrote 1.2–1.7× Opus medium’s output on the bugs and the story (38k against 30k on ALF-216, 129k against 96k on ALF-307), and its cache reads ran from 0.7× to 1.5×.</li>
+    <li><b>The reviewer is Opus either way.</b> On ALF-314 the Opus reviewer was $1.16 of the Sonnet-high arm’s $2.76; on ALF-250, $1.35–1.82 of about $5.40; on ALF-307, $1.58 of $7.98. Those dollars don’t get cheaper with a Sonnet implementer.</li>
+  </ul>
+  <div class="scroll"><table class="cost">
+    <tr><th>Ticket</th><th class="num">Opus medium</th><th class="num">Sonnet high</th><th class="num">Ratio</th><th class="num">Wall-clock, Opus / Sonnet</th></tr>
+    <tr><td>ALF-216</td><td class="num">$3.74</td><td class="num">$2.84</td><td class="num">0.76</td><td class="num">44 / 35 min</td></tr>
+    <tr><td>ALF-277</td><td class="num">$2.75</td><td class="num">$2.26</td><td class="num">0.82</td><td class="num">31 / 29 min</td></tr>
+    <tr><td>ALF-314</td><td class="num">$4.47</td><td class="num">$2.77</td><td class="num">0.62</td><td class="num">53 / 44 min</td></tr>
+    <tr><td>ALF-250</td><td class="num">$7.86</td><td class="num">$5.45 mean</td><td class="num">0.69</td><td class="num">42 / 49–61 min</td></tr>
+    <tr><td>ALF-307</td><td class="num">$10.75</td><td class="num">$7.98</td><td class="num">0.74</td><td class="num">48 / 80 min</td></tr>
+    <tr><th>Five tickets</th><th class="num">$29.57</th><th class="num">$21.30</th><th class="num">0.72</th><th class="num"></th></tr>
+  </table></div>
+  <p>Sonnet was a little faster on the small bugs and slower on the two large tickets, by up to half an hour. ALF-314’s Opus time includes a worker restart. The fresh Opus-medium costs sit within ALF-334’s spread for the same tickets ($3.35, $3.53, $2.49, a $6.55 mean on ALF-250, $9.22), so the CLI change didn’t move the baseline much.</p>
+</section>
+
+<section id="broke">
+  <h2>Running replays: what broke</h2>
+  <ul>
+    <li><b><code>get_session</code> cost resets when a worker restarts.</b> Two arms read $0.32 and $2.69 after a restart (<code>turn_handoff.worker_epoch</code> 2). The session’s <code>result</code> events keep a cumulative <code>modelUsage</code> that survives it, split by model, which also gives the reviewer’s share. Where there was no restart the two agreed within $0.004. Asking the arm to sum its own transcript cost a $0.25 turn and came out 2% high.</li>
+    <li><b><code>model: "opus"</code> follows the session.</b> The review subagent ran Opus 5.5 under an Opus 5.5 parent and Opus 5.6 under a Sonnet 5.6 parent. A replay that wants the same reviewer in every arm has to name the model id.</li>
+    <li><b>A shallow clone fails the pre-push secret scan.</b> Pushing a base commit from this session’s depth-50 clone scanned history the remote already had and flagged a connection string in an old demo doc. <code>git fetch --unshallow origin main</code> fixed it.</li>
+    <li><b>The GitHub API can’t write here.</b> <code>gh api</code> refused ref and contents writes, so the effort commits were built with <code>git commit-tree</code> and pushed; each push ran the full pre-push gate, about ten minutes.</li>
+    <li><b>Parallel graders and judges share ports.</b> The Playwright mock backend’s port is hard-coded. One judge’s E2E run reused a grader’s server and produced a one-off timeout in an unrelated test; it passed on two reruns and in a judge’s five repeats on a private port. Later judges were told not to run Playwright.</li>
+    <li><b>The same date-bound fixture bit every arm.</b> Four comms rows pinned at 2026-09-09 have aged past the 60-day sweep, so every arm’s first push failed db-integration and every arm spent a commit re-anchoring them. Those commits are left out of the judged patches.</li>
+    <li><b>Blinding leaks.</b> One judge saw sibling file names (a key file, logs named by model) while listing a directory; it opened none. From then on each judge got a directory holding only its own inputs. Two judges wrote their pre-read expectations after opening the patch, against the brief.</li>
+  </ul>
+</section>
+
+<section id="alternatives">
+  <h2>Alternatives we’re not taking</h2>
+  <aside><h3>Sonnet 5.6 at xhigh</h3><p>It costs the same as Opus medium, so it doesn’t meet the ticket’s premise, and on three bugs no judge preferred it to high.</p></aside>
+  <aside><h3>Sonnet 5.6 at medium</h3><p>Not run. High already undercuts Opus medium by 28%, and ALF-250 shows where a cheaper level could cost a ship. It’s the natural next arm if the trial confirms high.</p></aside>
+  <aside><h3>Sonnet as its own reviewer</h3><p>Would cut the Sonnet bill by a further fifth or more, but ALF-266 already compared reviewers, and the reviewer here is part of what was tested. Not this spike’s question.</p></aside>
+  <aside><h3>More ALF-250 reruns for a tighter interval</h3><p>A 20-point gap needs about 80 runs per arm (ALF-283). The ledger trial gets those from ordinary launches for nothing extra.</p></aside>
+</section>
+
+<section id="cost">
+  <h2>Cost &amp; open questions</h2>
+  <p>About $110 of API-equivalent spend against the $150 agreed: $73 for the fifteen arm sessions and about $37 for the orchestrating session with its graders and judges (<code>get_session</code>, read 2026-12-25). The whole spike ran in about five hours of wall clock.</p>
+  <ul>
+    <li>Is the difference the implementer or the reviewer? Every Sonnet arm with a review round had an Opus 5.6 reviewer and every Opus arm an Opus 5.5 one. ALF-277, with no review, was a tie.</li>
+    <li>Does it hold beyond bugs? One story is one story. Refinement, spikes and epic orchestration are unmeasured.</li>
+    <li>Is the larger Sonnet patch a cost? No judge blocked on size, but nothing here measures the owner’s review time or later rework. The trial’s rework guardrail does.</li>
+    <li>Is r1’s float-digits cause real in production? One query against the live <code>code_items</code> ranks would say.</li>
+  </ul>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ol>
+    <li><b>Prior findings.</b> <code>docs/spikes/ALF-334-medium-vs-high-effort.html</code> (the ladder, bases, hidden tests, ALF-250’s failure classes), <code>ALF-312-opus-effort-levels.html</code>, <code>ALF-283-evaluating-coding-sessions.html</code>; <code>.claude/skills/llm-evaluation/</code> including <code>references/replay.md</code>; <code>.claude/skills/spike/</code>.</li>
+    <li><b>Launch prompts.</b> The first user event of ALF-334’s medium arms (<code>list_events</code>): session_01Cny2oxisghRRaFFEx5JZuW (216), session_01D8kENu91w5VfY8EJRqx6jJ (314), session_01HEsSUqikzWr5rJVgngexdY (277), session_01Q68nvdUW3JvHg7557LpZZj (250), session_01QsNBNu4szCKHQ2Adr8McVb (307).</li>
+    <li><b>Bases.</b> fa207ed (216), c912940 (314), 6bea468 (277), 9372104 (250), 2bc74c8 (307). Effort commits on <code>alf-334/base-&lt;ref&gt;-{medium,high}</code> and <code>alf-377/base-{216,314,277,250}-xhigh</code>.</li>
+    <li><b>Arms.</b> Branches <code>alf-377/replay-&lt;ref&gt;-&lt;arm&gt;</code>. Sessions: 216-opus-medium session_01TACCGA4mwwjXpb4aqVZcri; 216-sonnet-high session_01TACCG7HjE86wpocei5n5CL; 216-sonnet-xhigh session_01TACCG9hT3PxgoC2B2bk11w; 314-opus-medium session_01TACCG9suM9cCWEVML4cza2; 314-sonnet-high session_01TACCG7CMmNFHkK3Zw4YBkD; 314-sonnet-xhigh session_01TACCG9nXPx2yPmDvhZE3JM; 277-opus-medium session_01TACCG6MqFAj1igRN3W4BQS; 277-sonnet-high session_01TACCG6wwMDEYMJVUa7KN8r; 277-sonnet-xhigh session_01TACCG9cMxTALMAgfFp3fX4; 250-sonnet-high-r1 session_01TACCGAe8tY2Lndv6m2E9qa; 250-sonnet-high-r2 session_01TACCG8cqT1eq7Z88HQQXJW; 250-sonnet-high-r3 session_01TACCG98dqWC7xcdZvy7k7b; 250-opus-medium-r1 session_01TACCG9hupTBHotH72JMvtv; 307-opus-medium session_01TACCG8SemUWWXqDyVfSC9v; 307-sonnet-high session_01TACCG8jcz5cz2G6CkTF4gy.</li>
+    <li><b>Hidden tests.</b> From 99f6a02 (<code>e2e/drag-to-folder.spec.ts</code>), 1a54484 (<code>lib/tasks/task-sort.test.ts</code>), e1dd7f8 (<code>lib/stores/code-store.test.tsx</code>), 08142b6 (<code>lib/data/comms.test.ts</code>, <code>components/comms/comms-queue-view.test.tsx</code>), each run as a <code>*.hidden.*</code> file through <code>npm run test -w frontend</code> or <code>npm run test:e2e -w frontend</code>. ALF-250’s merged tests encode the original’s protocol (ALF-334 §3) and were not run.</li>
+    <li><b>Cost.</b> <code>get_session</code> → <code>external_metadata.usage</code>, and <code>list_events</code> with <code>kinds: ["result"]</code> for the cumulative <code>modelUsage</code>.</li>
+    <li><b>Prices.</b> <a href="https://platform.claude.com/docs/en/about-claude/pricing">platform.claude.com/docs/en/about-claude/pricing</a>, read 2026-12-24: Opus 5.5 at $4 / $20 per million input / output tokens, $0.20 cache read, $5 and $8 cache write; Sonnet 5.6 at half of each.</li>
+    <li><b>Judges.</b> 16 subagent reviews, one Opus and one Sonnet per patch set; briefs and verdicts were kept in this session’s scratchpad and are summarised above, not committed.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
