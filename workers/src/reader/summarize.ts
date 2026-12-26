@@ -32,9 +32,9 @@ export const READER_MAX_TOKENS = 4096;
  *
  * The classifier's 10 s fits a ~100-token verdict; ~1 500 output tokens from Sonnet takes
  * 15–40 s, so 10 s here would time out routinely and file every post as a transport failure. 60 s
- * is sized against the tick instead: the worst post costs 60 s × 2 attempts, six of them plus the
- * Gmail reads is ~12.5 minutes against a 15-minute wall clock, which is why the tick carries its
- * own eight-minute budget on top. The SDK's timeout is MILLISECONDS in TypeScript.
+ * is sized against the tick instead: the worst post costs 60 s × 2 attempts after a 10 s × 2 pick of
+ * its kind, and four of them plus the Gmail reads is ~9.5 minutes against a 15-minute wall clock,
+ * with the tick's own eight-minute budget on top. The SDK's timeout is MILLISECONDS in TypeScript.
  */
 export const READER_REQUEST_TIMEOUT_MS = 60_000;
 export const READER_MAX_RETRIES = 1;
@@ -124,7 +124,7 @@ export async function summarizePost(
     });
   } catch (error) {
     // A missing or rejected credential is the deploy's fault, not the post's: the tick ends on
-    // this rather than spending the daily ceiling discovering the same 401 six times.
+    // this rather than spending the daily ceiling discovering the same 401 on every post.
     if (
       error instanceof Anthropic.AuthenticationError ||
       error instanceof Anthropic.PermissionDeniedError

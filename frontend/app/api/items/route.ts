@@ -4,6 +4,9 @@ import { jsonError, jsonOk } from '@/lib/api/responses';
 import { createItemSchema, listItemsQuerySchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { getItems } from '@/lib/data/items';
+import { getInstapaperConfig } from '@/lib/instapaper/config';
+import { isBareLink } from '@/lib/tasks/article-link';
+import type { ItemType } from '@/lib/types';
 
 // ---------------------------------------------------------------------------
 // GET /api/items
@@ -25,6 +28,17 @@ export const GET = withSession(async (_session, request) => {
 // ---------------------------------------------------------------------------
 // POST /api/items
 // ---------------------------------------------------------------------------
+
+/**
+ * The type of a top-level capture that names none: an article when all it holds is a link and it
+ * isn't being filed, so a link shared from Siri is ready to dispatch without a model call. Only
+ * where Instapaper is configured — anywhere else an article could never leave the Inbox. The tasks
+ * store's `addTask` applies the same rule, so the optimistic row agrees.
+ */
+function defaultItemType(title: string, folderId: string | null | undefined): ItemType {
+  const isArticle = folderId == null && isBareLink(title) && getInstapaperConfig() !== null;
+  return isArticle ? 'article' : 'unclassified';
+}
 
 export async function POST(request: Request): Promise<Response> {
   const clientResult = await resolveIngestClient(request);
@@ -53,7 +67,7 @@ export async function POST(request: Request): Promise<Response> {
       // family-mixing this doesn't (a code child under a task, or vice versa).
       item_type:
         input.parent_id == null
-          ? (input.item_type ?? 'unclassified')
+          ? (input.item_type ?? defaultItemType(resolvedTitle, input.folder_id))
           : input.item_type === 'code'
             ? 'code'
             : 'task',

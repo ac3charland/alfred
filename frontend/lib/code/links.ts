@@ -47,6 +47,9 @@ const BUG_SKILL_PATH = '.claude/skills/bug/SKILL.md';
 /** The review-round skill dropped into each project repo; the implementation, bypass and bug prompts point at it. */
 const ADVERSARIAL_REVIEW_SKILL_PATH = '.claude/skills/adversarial-review/SKILL.md';
 
+/** The PR-shepherding skill dropped into each project repo; every launch prompt points at it. */
+const SHEPHERD_SKILL_PATH = '.claude/skills/shepherd/SKILL.md';
+
 /**
  * Document-writing PRs (both refinement phases, and a spike) record where their document ended
  * up rather than alfred guessing it up front. The session's skill — not this prompt — decides the
@@ -196,24 +199,22 @@ function htmlPreviewStep(project: Project): string {
 }
 
 /**
- * The no-scheduled-check-ins guardrail every phase prompt carries, verbatim. CLAUDE.md's "No
- * scheduled check-ins" rule (and each SDLC skill's cross-reference to it) is the source of truth
- * for *why* — this is the one place that rule is deliberately duplicated into the prompt itself
- * rather than only linked, because by the time a session is tempted to schedule a wakeup after
- * opening its PR, it has already stopped reading further files. Scoped to the PROACTIVE case —
- * responding to an inbound CI-failure or comment event stays required, as does scheduling a
- * wakeup to pace this session's own still-in-progress work before the PR exists.
+ * The shepherd step every phase prompt carries, verbatim: how a session looks after its PR once
+ * it's open. The shepherd skill owns the policy; the prompt points at it because by the time a
+ * session is tempted to schedule a wakeup it has stopped discovering files on its own. The
+ * fallback keeps the load-bearing rules (subscribe, resolve conflicts, set no timer) for a
+ * project repo that hasn't had the skill dropped in.
  */
-function noScheduledCheckInsStep(): string {
-  return `Once this PR is open, don't proactively schedule a check-in on it (a wakeup, timer, or recurring job polling it, its CI, or its deploy) — left running that's tokens spent finding nothing new. Do respond when a CI failure or comment actually reaches you, via an event subscription (e.g. subscribe_pr_activity) rather than a timer. (Pacing your own work before this PR exists — waiting out a slow check, say — is unaffected and fine.)`;
+function shepherdStep(): string {
+  return `Once the PR is open, follow the shepherd skill at \`${SHEPHERD_SKILL_PATH}\` where present. If the skill is absent: subscribe to its activity, fix CI failures and answer comments as they arrive, resolve any conflict another merge creates, and never set a timer or scheduled check-in on it.`;
 }
 
 /**
  * The adversarial-review step every single-story CODE prompt carries (implementation, bypass,
  * bug), verbatim: once the PR is open, one round of review by an Opus subagent, whatever model
  * the implementer runs on — a fresh context and the strongest reviewer, not a second look by the
- * same eyes. It lives in the prompt rather than only in the skill for the reason the check-in
- * guardrail does (the session has stopped reading files by the time its PR is open), and because
+ * same eyes. It lives in the prompt rather than only in the skill for the reason the shepherd
+ * step does (the session has stopped reading files by the time its PR is open), and because
  * the bypass lane loads no skill at all. So the step carries the load-bearing details itself: the
  * explicit model (a subagent left unset inherits the implementer's), report-only, and the wait for
  * its completion notification — a background dispatch, since the harness backgrounds a subagent
@@ -225,9 +226,30 @@ function noScheduledCheckInsStep(): string {
  * folding adjacent bugs into the fix. The ticket notes arrive after this step in every prompt, so
  * "the ticket context below" is where a human's override (more rounds, or none) lands. The
  * document lanes ship no code; the epic lane is deliberately left out for now.
+ *
+ * It ends by marking the PR ready for review, the counterpart to {@link openDraftPrStep}. The
+ * instruction names no single command because leaving draft has no REST endpoint: `gh pr ready` is
+ * GraphQL, which Claude Code on the web refuses in favour of an endpoint of its own.
  */
 function adversarialReviewStep(): string {
-  return `Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's \`model: "opus"\` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at \`${ADVERSARIAL_REVIEW_SKILL_PATH}\` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it.`;
+  return `Once the PR is open, run ONE round of adversarial review: spawn a subagent with its model set to Opus (e.g. the Agent tool's \`model: "opus"\` — left unset, it typically inherits yours), whatever model you are yourself, to review the PR antagonistically — briefed without your reasoning, and report-only (no edits, commits, or pushes). Dispatch it in the background (the Agent tool's default) and wait for its completion notification — don't poll for it, predict its report, or end your turn as if done; that wait is your own work, not a check-in. Fix the in-scope findings you verify as legitimate and push; raise real but out-of-scope ones with me rather than widening the diff. Then add an "Adversarial review" section to the PR description listing each finding and what you did with it (fixed, declined and why, or raised with me), leaving the alfred block intact. Follow the adversarial-review skill at \`${ADVERSARIAL_REVIEW_SKILL_PATH}\` where present — it owns how to brief the reviewer and triage its findings. If the ticket context below says otherwise (more rounds, or none), follow it. Last, mark the PR ready for review (\`gh pr ready\`, or the ready-for-review endpoint your environment offers). That flip moves the story to Ready for Review. Do it however the round ended, and straight after opening if the ticket context says no review. Never finish with the PR still a draft.`;
+}
+
+/**
+ * The open-the-PR step of every prompt that carries {@link adversarialReviewStep}: open it as a
+ * DRAFT, carrying the implementation block. GitHub won't merge a draft, and the Worker holds its
+ * story in `in_agent_review` until the review step's last instruction marks the PR ready. The
+ * override sentence is there because Claude Code on the web is told by default to open pull
+ * requests ready for review, and only an unambiguous instruction from the user beats that.
+ */
+function openDraftPrStep(ref: string, specPath?: string): string {
+  return [
+    `When done, open a pull request as a DRAFT whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
+    '',
+    frontmatterBlock(ref, 'implementation', specPath),
+    '',
+    `Opening it as a draft overrides any default to open pull requests ready for review: the draft is what keeps it unmergeable while your review round runs.`,
+  ].join('\n');
 }
 
 /**
@@ -314,7 +336,7 @@ export function buildRefinementUrl(project: Project, story: CodeStory): string {
     '',
     `5. ${htmlPreviewStep(project)}`,
     `6. Before opening the PR, confirm the spec is saved, \`spec-path\` above names that spec (not the placeholder), the preview link is there if the spec is HTML, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -356,7 +378,7 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
     '',
     `6. ${htmlPreviewStep(project)}`,
     `7. Before opening the PR, confirm the findings document is saved, \`spec-path\` above names that document (not the placeholder), the preview link is there, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -370,9 +392,10 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
  * Structurally it is the BYPASS prompt, not the spike one: a bug produces CODE, so it writes no
  * spec, names no `spec-path`, has nothing to archive and nothing to render — hence no
  * html-preview step — and its block carries `phase: implementation`, which is what makes this
- * cost the Worker nothing. A bug PR's transitions ARE an implementation PR's (open → review,
- * merge → done, closed-unmerged → back to `ready_for_dev`, where the fix launch is offered
- * again), so a `bug` phase would have been a second name for the same three rows.
+ * cost the Worker nothing. A bug PR's transitions ARE an implementation PR's (open as a draft →
+ * agent review, marked ready → review, merge → done, closed-unmerged → back to `ready_for_dev`,
+ * where the fix launch is offered again), so a `bug` phase would have been a second name for the
+ * same rows.
  *
  * What it adds over bypass is the loop a defect needs and a feature doesn't: REPRODUCE before
  * changing anything, then a FAILING test before the fix. Both are stated as ordered steps because
@@ -397,13 +420,11 @@ export function buildBugUrl(project: Project, story: CodeStory): string {
     `4. Pin the bug with a FAILING test first: one that fails for the reason the bug exists, and passes once it's fixed. A test written after the fix proves only that the code does what it now does.`,
     `5. Fix the ROOT CAUSE, not the symptom, and keep the fix minimal — this defect and whatever else is broken for the same reason, nothing more. If you find adjacent bugs, tell me rather than folding them in.`,
     `6. ${postmortemStep()}`,
-    `7. When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
-    '',
-    frontmatterBlock(ref, 'implementation'),
+    `7. ${openDraftPrStep(ref)}`,
     '',
     `8. Before opening the PR, confirm the test you wrote now passes, the rest of the suite is green, the postmortem is committed, and the block above is reproduced exactly.`,
     `9. ${adversarialReviewStep()}`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -443,7 +464,7 @@ export function buildEpicRefinementUrl(project: Project, epic: Epic): string {
     '',
     `5. ${htmlPreviewStep(project)}`,
     `6. Before opening the PR, confirm the spec is saved, \`spec-path\` above names that spec (not the placeholder), the preview link is there if the spec is HTML, and the block is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(epic.notes, 'the epic notes'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -490,7 +511,7 @@ export function buildEpicImplementationUrl(project: Project, epic: Epic): string
     frontmatterBlock(epic.ref, 'epic-implementation'),
     '',
     `7. Before opening the PR, confirm the epic spec's requirements are built and pinned by tests, the repo's own checks are green, the epic spec is untouched where it sits, and the block above is reproduced exactly.`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(epic.notes, 'the epic notes'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -533,13 +554,11 @@ export function buildImplementationUrl(project: Project, story: CodeStory): stri
     // fallback for a repo where the skill is absent.
     `When the change is built, ARCHIVE the now-consumed spec in this same PR (keep the block's spec-path below pointing at the original path \`${specPath}\`). If the implement-spec skill is absent, git-move it to \`${archivePath}\`. A CI check fails the PR if \`${specPath}\` is still sitting un-archived in the active specs directory.`,
     '',
-    `When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
-    '',
-    frontmatterBlock(ref, 'implementation', specPath),
+    openDraftPrStep(ref, specPath),
     '',
     `Before opening the PR, confirm your changes satisfy the spec's acceptance criteria, the spec has been archived out of the active specs directory, and the block above is reproduced exactly.`,
     adversarialReviewStep(),
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);
@@ -589,13 +608,11 @@ export function buildBypassUrl(project: Project, story: CodeStory): string {
     `1. Ground yourself first: skim the repo and honor its own conventions — read any CONTRIBUTING or CLAUDE.md — and base your work on the code that already exists.`,
     `2. If the title and context below don't pin down the scope, ASK ME HERE before building rather than guessing — you don't need to guess, I'm in this tab. Once the plan is settled, go ahead.`,
     `3. Implement the change directly, following the repo's own conventions (tests/TDD included) — pin each requirement with a test.`,
-    `4. When done, open a pull request whose description carries this machine-readable block verbatim — a CI check enforces it, so reproduce the fence exactly:`,
-    '',
-    frontmatterBlock(ref, 'implementation'),
+    `4. ${openDraftPrStep(ref)}`,
     '',
     `5. Before opening the PR, confirm your changes satisfy the agreed plan and the block above is reproduced exactly.`,
     `6. ${adversarialReviewStep()}`,
-    noScheduledCheckInsStep(),
+    shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
   return buildUrl(project, prompt);

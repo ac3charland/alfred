@@ -3,6 +3,7 @@ import * as React from 'react';
 import { AccountMenu } from '@/components/shell/account-menu';
 import { ActiveModuleLabel } from '@/components/shell/active-module-label';
 import { CommandPalette } from '@/components/shell/command-palette';
+import { DeploymentWatch } from '@/components/shell/deployment-watch';
 import { MobileSearch } from '@/components/shell/mobile-search';
 import { SearchBox } from '@/components/shell/search-box';
 import { ShellMobileNav } from '@/components/shell/shell-mobile-nav';
@@ -110,6 +111,7 @@ export function AppShell({
         </div>
       </div>
       <CommandPalette />
+      <DeploymentWatch />
       <ToastViewport />
     </>
   );

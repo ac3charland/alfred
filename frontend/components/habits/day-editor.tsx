@@ -268,6 +268,9 @@ function MeasuredField({
   // empty field would log an empty day, and just LOOKING at an unlogged day would mark it
   // missed.
   const committedRef = React.useRef(initialText);
+  // The same value for rendering: the field stays open after a commit, so it says itself when a
+  // reload for a new deployment would lose something (lib/deployment).
+  const [committed, setCommitted] = React.useState(initialText);
   const onCommitRef = React.useRef(onCommit);
   React.useEffect(() => {
     onCommitRef.current = onCommit;
@@ -276,6 +279,7 @@ function MeasuredField({
   const take = React.useCallback((): FieldDraft | undefined => {
     if (textRef.current === committedRef.current) return undefined;
     committedRef.current = textRef.current;
+    setCommitted(textRef.current);
     return { value: parseMeasured(kind, textRef.current) };
   }, [kind]);
 
@@ -301,6 +305,7 @@ function MeasuredField({
       // The value stored for a duration is bare minutes; nothing else on this row says so.
       unit={criterion.kind === 'duration' ? DURATION_UNIT : undefined}
       aria-label={criterion.label}
+      data-unsaved={text !== committed}
       value={text}
       onChange={(event_) => {
         textRef.current = event_.target.value;

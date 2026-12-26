@@ -1,7 +1,8 @@
 /**
  * The notify tick: once a minute, claim what just became true — a comms message the model judged
- * ASAP, a timed task whose due minute arrived, the day's morning digest once its time comes — and
- * send each claim to the owner's Telegram chat.
+ * ASAP or left unanswered for an hour since, a timed task whose due minute arrived, the day's
+ * morning digest or evening round-up once its time comes — and send each claim to the owner's
+ * Telegram chat.
  *
  * A tick is one RPC (`claimNotifications`, which also decides eligibility and abandons dead
  * retries), then per claim one send and one PATCH recording the outcome. Sends go one at a time,
@@ -29,9 +30,11 @@
  */
 import { DIGEST_BUILD_REQUESTS, type DigestEnv, composeDigest } from '../digest/compose';
 import { type TelegramEnv, sendTelegram } from '../telegram';
-import { type PingText, buildCommsAsap, buildTaskDue } from './format';
+import { type PingText, buildCommsAsap, buildCommsAsapOverdue, buildTaskDue } from './format';
+import { composeTodayOverdue } from './round-up';
 import {
   type NotificationClaim,
+  abandonClaim,
   claimNotifications,
   markSent,
   recordFailedAttempt,
@@ -49,18 +52,22 @@ export const MAX_ATTEMPTS = 3;
  * Outbound fetches one invocation may make on the Workers Free plan. A tick spends 1 on the claim,
  * then 2 per claim (send + PATCH), plus 1 more for each plain-text resend: 1 + 2 × 20 = 41 when
  * nothing is resent. A digest also reads its facts and asks the model (once, plus the SDK's one
- * retry) before its send. A claim only starts when its own worst case — 3, or 6 for a digest —
- * still fits, so a run of resends leaves the rest for the next tick instead of throwing "Too many
- * subrequests" part-way.
+ * retry) before its send, and a round-up reads its queue. A claim only starts when its own worst
+ * case — 3, 6 for a digest, 4 for a round-up — still fits, so a run of resends leaves the rest for
+ * the next tick instead of throwing "Too many subrequests" part-way.
  */
 export const SUBREQUEST_CEILING = 50;
 const WORST_CASE_PER_CLAIM = 3;
 export const WORST_CASE_PER_DIGEST = WORST_CASE_PER_CLAIM + DIGEST_BUILD_REQUESTS;
+export const WORST_CASE_PER_ROUND_UP = WORST_CASE_PER_CLAIM + 1;
 /** Held back from every claim's budget for the one PATCH that releases what the tick left. */
 const RELEASE_RESERVE = 1;
 
 /** Logged when DIGEST_TIME is set to something other than `HH:MM`; the other pings carry on. */
 export const DIGEST_TIME_INVALID = 'notify: DIGEST_TIME invalid — digest off';
+
+/** The same for TODAY_ALERT_TIME and the evening round-up. */
+export const TODAY_ALERT_TIME_INVALID = 'notify: TODAY_ALERT_TIME invalid — evening round-up off';
 
 /** Logged when a secret or the app URL is missing: the tick claims nothing while it is off. */
 export const UNCONFIGURED = 'notify: telegram unconfigured';
@@ -82,13 +89,15 @@ export interface NotifyEnv extends DigestEnv {
   CLASSIFIER_TIMEZONE?: string;
   /** When the morning digest goes out, `HH:MM` in that zone. A `[vars]` entry; blank = off. */
   DIGEST_TIME?: string;
+  /** When the unanswered-Today round-up goes out, in the same form. */
+  TODAY_ALERT_TIME?: string;
 }
 
-/** What DIGEST_TIME comes to: the time to claim at, off, or off because it is malformed. */
-export type DigestSchedule = { time: string } | { off: 'unset' | 'invalid' };
+/** What a daily time var comes to: the time to claim at, off, or off because it is malformed. */
+export type DailySchedule = { time: string } | { off: 'unset' | 'invalid' };
 
-/** Read DIGEST_TIME: `HH:MM` on a 24-hour clock (`07:00`), else off. */
-export function digestSchedule(raw?: string): DigestSchedule {
+/** Read DIGEST_TIME or TODAY_ALERT_TIME: `HH:MM` on a 24-hour clock (`07:00`), else off. */
+export function dailySchedule(raw?: string): DailySchedule {
   const value = raw?.trim() ?? '';
   if (value === '') return { off: 'unset' };
   return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? { time: value } : { off: 'invalid' };
@@ -106,6 +115,12 @@ export interface NotifyTickSummary {
   abandoned: number;
   aborted: boolean;
   failures: string[];
+  /**
+   * The outbound fetches the tick made, so whatever shares the invocation knows what is left of
+   * {@link SUBREQUEST_CEILING}. A digest's build counts at its worst case, so this can overstate
+   * (a model call skipped, or answered first time) and never understates.
+   */
+  subrequests: number;
 }
 
 /** The Telegram bindings and the app URL, or `undefined` when any of the three is missing. */
@@ -120,14 +135,29 @@ export function telegramConfig(
 
 /** A ping claim's text, or `undefined` when the RPC handed back a row missing its fields. */
 function textFor(claim: NotificationClaim, appUrl: string): PingText | undefined {
-  if (claim.kind === 'comms_asap') {
+  if (claim.kind === 'comms_asap' || claim.kind === 'comms_asap_overdue') {
     const { sender, account, ask } = claim;
     if (sender === null || account === null || ask === null) return undefined;
-    return buildCommsAsap({ sender, account, ask }, appUrl);
+    const build = claim.kind === 'comms_asap' ? buildCommsAsap : buildCommsAsapOverdue;
+    return build({ sender, account, ask }, appUrl);
   }
   const { title, due_time: dueTime } = claim;
   if (title === null || dueTime === null) return undefined;
   return buildTaskDue({ title, dueTime }, appUrl);
+}
+
+/** The most subrequests one claim can cost, from building its text to recording it. */
+function worstCase(kind: NotificationClaim['kind']): number {
+  if (kind === 'morning_digest') return WORST_CASE_PER_DIGEST;
+  return kind === 'comms_today_overdue' ? WORST_CASE_PER_ROUND_UP : WORST_CASE_PER_CLAIM;
+}
+
+/** A daily time var's value, or `undefined` when it is off; a malformed one logs `invalid`. */
+function dailyTime(raw: string | undefined, invalid: string): string | undefined {
+  const schedule = dailySchedule(raw);
+  if ('time' in schedule) return schedule.time;
+  if (schedule.off === 'invalid') console.error(invalid);
+  return undefined;
 }
 
 const summary = (aborted: boolean): NotifyTickSummary => ({
@@ -137,6 +167,7 @@ const summary = (aborted: boolean): NotifyTickSummary => ({
   abandoned: 0,
   aborted,
   failures: [],
+  subrequests: 0,
 });
 
 /** Run one tick. Resolves only when every send it started has been recorded. */
@@ -155,22 +186,24 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
     return summary(true);
   }
 
-  // A bad DIGEST_TIME costs the digest, never the other pings.
-  const schedule = digestSchedule(env.DIGEST_TIME);
-  if ('off' in schedule && schedule.off === 'invalid') console.error(DIGEST_TIME_INVALID);
-  const digestTime = 'time' in schedule ? schedule.time : undefined;
+  // A bad time costs its own message, never the other pings.
+  const digestTime = dailyTime(env.DIGEST_TIME, DIGEST_TIME_INVALID);
+  const todayAlertTime = dailyTime(env.TODAY_ALERT_TIME, TODAY_ALERT_TIME_INVALID);
 
   const result = summary(false);
   let claims: NotificationClaim[];
+  result.subrequests += 1;
   try {
-    claims = await claimNotifications(env, now, zone, NOTIFY_LIMIT, digestTime);
+    claims = await claimNotifications(env, now, zone, NOTIFY_LIMIT, {
+      digest: digestTime,
+      todayAlert: todayAlertTime,
+    });
   } catch (error) {
     result.aborted = true;
     result.failures.push(`claim failed: ${message(error)}`);
     return result;
   }
   result.claimed = claims.length;
-  let spent = 1;
   /** Claims whose outcome is recorded: sent, or a counted (and released) failure. */
   const settled = new Set<string>();
   /** Claims that may have been shown: left leased, so they are abandoned rather than resent. */
@@ -178,37 +211,52 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
   try {
     for (const claim of claims) {
-      const isDigest = claim.kind === 'morning_digest';
-      const worst = isDigest ? WORST_CASE_PER_DIGEST : WORST_CASE_PER_CLAIM;
-      if (spent + worst + RELEASE_RESERVE > SUBREQUEST_CEILING) break;
+      if (result.subrequests + worstCase(claim.kind) + RELEASE_RESERVE > SUBREQUEST_CEILING) break;
 
       let text: PingText | undefined;
-      if (isDigest) {
+      if (claim.kind === 'morning_digest') {
         // Rebuilt on every attempt, opener included: `text` records only what was sent.
         try {
           text = await composeDigest(env, now, zone, config.appUrl);
         } catch (error) {
-          spent += 2;
+          result.subrequests += 2;
           await countFailure(env, claim, `digest facts failed: ${message(error)}`, result);
           settled.add(claim.id);
           continue;
         }
-        spent += DIGEST_BUILD_REQUESTS;
+        result.subrequests += DIGEST_BUILD_REQUESTS;
+      } else if (claim.kind === 'comms_today_overdue' && todayAlertTime !== undefined) {
+        try {
+          text = await composeTodayOverdue(env, now, zone, todayAlertTime, config.appUrl);
+        } catch (error) {
+          result.subrequests += 2;
+          await countFailure(env, claim, `round-up read failed: ${message(error)}`, result);
+          settled.add(claim.id);
+          continue;
+        }
+        result.subrequests += 1;
+        if (text === undefined) {
+          // Every thread was answered since the claim, or an ASAP message leads it.
+          result.subrequests += 1;
+          await abandonClaim(env, claim.id, now);
+          settled.add(claim.id);
+          continue;
+        }
       } else {
         text = textFor(claim, config.appUrl);
       }
       if (text === undefined) {
-        spent += 1;
+        result.subrequests += 1;
         await countFailure(env, claim, 'claim is missing its message fields', result);
         settled.add(claim.id);
         continue;
       }
 
       const { outcome, requests } = await sendTelegram(config, text.html, text.plain);
-      spent += requests;
+      result.subrequests += requests;
 
       if (outcome.kind === 'sent') {
-        spent += 1;
+        result.subrequests += 1;
         maybeShown.add(claim.id);
         await markSent(env, claim.id, {
           at: new Date(),
@@ -232,7 +280,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
         result.failures.push(`systemic: ${outcome.error}`);
         break;
       }
-      spent += 1;
+      result.subrequests += 1;
       if (outcome.kind === 'uncertain') {
         maybeShown.add(claim.id);
         await recordUncertainAttempt(env, claim.id, claim.attempts, outcome.error);
@@ -255,6 +303,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
   const unsent = claims.filter((claim) => !settled.has(claim.id) && !maybeShown.has(claim.id));
   if (unsent.length > 0) {
+    result.subrequests += 1;
     try {
       await releaseClaims(
         env,

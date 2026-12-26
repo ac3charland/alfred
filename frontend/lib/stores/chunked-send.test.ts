@@ -63,6 +63,21 @@ describe('chunkedSend', () => {
     ]);
   });
 
+  it('lets each unit check the shared answer for itself, failing only the units it throws for', async () => {
+    const send = jest.fn((_ids: string[]) => Promise.resolve({ refused: ['b'] }));
+    const sender = chunkedSend(3, send);
+    const requests = ['a', 'b', 'c'].map((id) =>
+      sender.add(id, ({ refused }) => {
+        if (refused.includes(id)) throw new Error(`${id} refused`);
+      }),
+    );
+
+    const results = await Promise.allSettled(requests.map((request) => request()));
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+  });
+
   it('resolves each unit with no rows to reconcile', async () => {
     const sender = chunkedSend(2, () => Promise.resolve());
 

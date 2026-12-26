@@ -134,3 +134,9 @@ verdict, then one line per finding with its disposition — *fixed* (the commit)
 *answered*, or *raised with the human*. No findings is still a line. The human audits your declines
 here, so a decline without a reason is a bug. Leave the `alfred` block exactly as it was; the CI
 check re-reads it on every edit.
+
+**Last, mark the PR ready for review** — `gh pr ready`, or the ready-for-review endpoint your
+environment offers. It opened as a draft so nobody could merge code you were still changing; the
+flip is what hands it to the human. Do it however the round ended — findings or none, no reviewer
+available — and straight after opening if the ticket asked for no review. Never finish with the PR
+still a draft.

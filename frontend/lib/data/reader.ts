@@ -71,6 +71,7 @@ export const READER_POST_LIST_COLUMNS = [
   'summarized_at',
   'summarizing_since',
   'summary_kind',
+  'summary_kind_pick',
   'summary_state',
   'text_swept_at',
   'title',
