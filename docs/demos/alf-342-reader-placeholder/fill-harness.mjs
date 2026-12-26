@@ -45,6 +45,7 @@ const ENV = {
   GMAIL_PERSONAL_REFRESH_TOKEN: 'stand-in',
   ANTHROPIC_API_KEY: 'stand-in',
   READER_MODEL: 'claude-sonnet-5',
+  CLASSIFIER_MODEL: 'claude-haiku-4-5',
   READER_DAILY_CAP: '30',
   INSTAPAPER_CONSUMER_KEY: 'stand-in',
   INSTAPAPER_CONSUMER_SECRET: 'stand-in',
@@ -115,13 +116,15 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (url.hostname === 'oauth2.googleapis.com') return json({ access_token: 'x', expires_in: 3600 });
   if (url.hostname === 'api.anthropic.com') {
-    calls.push('model call');
+    const { model } = JSON.parse(init.body);
+    const picking = model === ENV.CLASSIFIER_MODEL;
+    calls.push(picking ? 'model call (essay or roundup?)' : 'model call (the summary)');
     return json({
       id: 'msg',
       type: 'message',
       role: 'assistant',
-      model: 'claude-sonnet-5',
-      content: [{ type: 'text', text: JSON.stringify(SUMMARY) }],
+      model,
+      content: [{ type: 'text', text: JSON.stringify(picking ? { kind: 'essay' } : SUMMARY) }],
       stop_reason: 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: 1, output_tokens: 1 },

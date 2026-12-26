@@ -73,12 +73,14 @@ the tick
   Instapaper bookmarks/get_text #11
   UPDATE post-on-list (the article)
   Instapaper bookmarks/archive #11
-  model call
+  model call (essay or roundup?)
+  model call (the summary)
   UPDATE post-on-list (the summary)
   Instapaper bookmarks/get_text #12
   Instapaper bookmarks/archive #12
   UPDATE post-archived (the article)
-  model call
+  model call (essay or roundup?)
+  model call (the summary)
   UPDATE post-archived (the summary)
 after the tick
   post-on-list: done, 5 words, on the list, received 15:01
@@ -102,7 +104,8 @@ first tick
   Instapaper bookmarks/get_text #11
   UPDATE post-on-list (the article)
   Instapaper bookmarks/archive #11
-  model call
+  model call (essay or roundup?)
+  model call (the summary)
   UPDATE post-on-list (the summary)
   Instapaper bookmarks/get_text #12
   Instapaper bookmarks/archive #12
@@ -115,7 +118,8 @@ second tick
   Instapaper bookmarks/get_text #12
   Instapaper bookmarks/archive #12
   UPDATE post-archived (the article)
-  model call
+  model call (essay or roundup?)
+  model call (the summary)
   UPDATE post-archived (the summary)
 after the second tick
   post-on-list: done, 5 words, on the list, received 15:01
