@@ -732,7 +732,11 @@ describe('runNotifyTick — a send Telegram may have delivered', () => {
     const result = await runNotifyTick(env, NOW);
 
     expect(result.aborted).toBe(true);
-    expect(result.failures[0]).toContain('record failed');
+    // Why the send failed is logged even though the row could not take it.
+    expect(result.failures).toEqual([
+      expect.stringContaining('not resent, Telegram may have it — TimeoutError') as unknown,
+      expect.stringContaining('record failed') as unknown,
+    ]);
     expect(released).toEqual([expect.stringContaining('id=in.(n2)')]);
   });
 });

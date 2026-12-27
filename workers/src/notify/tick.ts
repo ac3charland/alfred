@@ -224,12 +224,13 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
         spent += 1;
         // Before the PATCH: if it fails, the claim must still not be released.
         maybeDelivered = claim.id;
-        await abandonUnconfirmed(env, claim.id, claim.attempts, outcome.error, new Date());
+        // Reported first, so the send's own error survives that failure too.
         result.failed += 1;
         result.abandoned += 1;
         result.failures.push(
           `${claim.kind} ${claim.id}: not resent, Telegram may have it — ${outcome.error}`,
         );
+        await abandonUnconfirmed(env, claim.id, claim.attempts, outcome.error, new Date());
         break;
       }
       if (outcome.kind === 'rate_limited') {
