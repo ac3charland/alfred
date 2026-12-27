@@ -1,7 +1,8 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 import {
   FURTHER_READING_FIXTURE,
+  MOCK_URL,
   makeReaderOverview,
   makeReaderPost,
   makeReaderPublication,
@@ -9,10 +10,9 @@ import {
 import { expect, test } from './support/fixtures';
 
 /**
- * A post's Further reading, end to end in the browser: expand the row, tick two links, Send to
- * Reader, and see them marked. The send route is stubbed at the browser with `page.route()` — the
- * route itself (the folder lookup, the saves, the append) is covered by its own suite, and the
- * stand-in Instapaper has no folders endpoint to answer it.
+ * A post's Further reading, end to end: expand the row, tick links, send them, and see them
+ * marked — through the real route on the Next server, the stand-in Instapaper in the mock process
+ * (its `folders/list` answers one "To Reader" folder, id 77) and the mock's append RPC.
  */
 
 const PUBLICATION = makeReaderPublication('Import AI', {
@@ -36,26 +36,26 @@ function seededPost() {
   });
 }
 
+/** The saves the stand-in Instapaper recorded, as the forms it was sent. */
+async function savedForms(request: APIRequestContext): Promise<Record<string, string>[]> {
+  const response = await request.get(`${MOCK_URL}/__mock__/state`);
+  const state = (await response.json()) as {
+    instapaperRequests: { params: Record<string, string> }[];
+  };
+  return state.instapaperRequests.map((sent) => sent.params);
+}
+
 function row(page: Page) {
   return page.getByTestId('reader-row').filter({ hasText: TITLE });
 }
 
 test.describe('sending Further reading', () => {
-  test('ticks two links, sends them to the Reader, and shows them marked', async ({
+  test('ticks two links, sends them to the Reader, and shows them marked after a reload', async ({
     page,
     seed,
+    request,
   }) => {
-    const post = seededPost();
-    await seed({ readerPublications: [PUBLICATION], readerPosts: [post] });
-
-    const sent: unknown[] = [];
-    await page.route(`**/api/reader/posts/${POST_ID}/further-reading`, async (route) => {
-      sent.push(route.request().postDataJSON());
-      const { text: _text, html: _html, ...listRow } = post;
-      await route.fulfill({
-        json: { post: { ...listRow, further_sent_reader: [PAPER, NOTES] }, unsent: [] },
-      });
-    });
+    await seed({ readerPublications: [PUBLICATION], readerPosts: [seededPost()] });
 
     await page.goto('/reader');
     await row(page).getByRole('button', { name: 'Overview' }).click();
@@ -69,9 +69,43 @@ test.describe('sending Further reading', () => {
 
     await expect(section.getByText('In Reader')).toHaveCount(2);
     await expect(section.getByRole('checkbox')).toHaveCount(2);
-    expect(sent).toEqual([{ destination: 'reader', urls: [PAPER, NOTES] }]);
+    // Each saved by URL into the To Reader folder, with the summariser's title and note.
+    expect(await savedForms(request)).toEqual([
+      {
+        url: PAPER,
+        title: 'The sim-to-real gap in dexterous manipulation',
+        description: 'The paper behind the lead item — per-task numbers for the folding benchmark.',
+        folder_id: '77',
+      },
+      {
+        url: NOTES,
+        title: 'FoldBench v2 release notes',
+        description: 'The eval itself; skim it for the task list.',
+        folder_id: '77',
+      },
+    ]);
     await expect(
       section.getByRole('link', { name: 'Open The sim-to-real gap in dexterous manipulation' }),
     ).toHaveAttribute('href', PAPER ?? '');
+
+    // The marks were written, not just drawn.
+    await page.reload();
+    await row(page).getByRole('button', { name: 'Overview' }).click();
+    await expect(row(page).getByTestId('further-reading').getByText('In Reader')).toHaveCount(2);
+  });
+
+  test('Send to Instapaper saves to Unread, with no folder', async ({ page, seed, request }) => {
+    await seed({ readerPublications: [PUBLICATION], readerPosts: [seededPost()] });
+
+    await page.goto('/reader');
+    await row(page).getByRole('button', { name: 'Overview' }).click();
+    const section = row(page).getByTestId('further-reading');
+    await section.getByRole('checkbox', { name: /Why most robotics/ }).click();
+    await section.getByRole('button', { name: 'Send to Instapaper' }).click();
+
+    await expect(section.getByText('In Instapaper')).toHaveCount(1);
+    const forms = await savedForms(request);
+    expect(forms).toHaveLength(1);
+    expect(forms[0]).not.toHaveProperty('folder_id');
   });
 });

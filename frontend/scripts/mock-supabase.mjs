@@ -36,7 +36,7 @@
  *                        comm_create_inbox_item}
  *                                                             → Comms RPCs
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
- *                        search_wiki_pages}
+ *                        search_wiki_pages,append_further_reading_sent}
  *                                                             → Wiki RPCs
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
  *     GET  …/git/ref/heads/main   GET …/git/commits/{sha}   GET …/git/trees/{sha}
@@ -44,6 +44,7 @@
  *   Instapaper (not part of Supabase — the Reader's Send route calls it from the Next server,
  *   where page.route() can't reach, so INSTAPAPER_API_URL points it here):
  *     POST /api/1/bookmarks/add                               → a bookmark, or a seeded error
+ *     POST /api/1.1/folders/list                              → one folder, "To Reader" (id 77)
  *     POST /api/1/bookmarks/unarchive                         → the same bookmark, or the error
  *   Test control (not part of Supabase):
  *     GET  /__mock__/health   POST /__mock__/reset   POST /__mock__/seed   GET /__mock__/state
@@ -755,6 +756,8 @@ function newReaderPost(input) {
     html: input.html ?? null,
     instapaper_sent_at: input.instapaper_sent_at ?? null,
     instapaper_bookmark_id: input.instapaper_bookmark_id ?? null,
+    further_sent_reader: input.further_sent_reader ?? [],
+    further_sent_instapaper: input.further_sent_instapaper ?? [],
     // The exact text of every Novel-ideas bullet already sent to the wiki (migration 0038).
     wiki_sent_ideas: Array.isArray(input.wiki_sent_ideas) ? [...input.wiki_sent_ideas] : [],
     // The same for Evidence bullets (migration 0040).
@@ -1579,8 +1582,11 @@ function handleRpc(req, res, fn, body) {
   // asks for the list columns back (`?select=…` + a single-object Accept), which the RPC path
   // honours the way a table read does. `append_wiki_sent_picks` (migration 0040) appends to both
   // sections' columns, each against its own; `append_wiki_sent_ideas` is the ideas-only original.
+  // `append_further_reading_sent` (migration 0046) appends to the destination's column alone.
   if (
-    (fn === 'append_wiki_sent_ideas' || fn === 'append_wiki_sent_picks') &&
+    ['append_wiki_sent_ideas', 'append_wiki_sent_picks', 'append_further_reading_sent'].includes(
+      fn,
+    ) &&
     req.method === 'POST'
   ) {
     const post = readerPosts.find((row) => String(row.id) === String(body?.p_post));
@@ -1607,8 +1613,14 @@ function handleRpc(req, res, fn, body) {
         }
       }
     };
-    append('wiki_sent_ideas', body?.p_ideas);
-    if (fn === 'append_wiki_sent_picks') append('wiki_sent_evidence', body?.p_evidence);
+    if (fn === 'append_further_reading_sent') {
+      const column =
+        body?.p_destination === 'reader' ? 'further_sent_reader' : 'further_sent_instapaper';
+      append(column, body?.p_urls);
+    } else {
+      append('wiki_sent_ideas', body?.p_ideas);
+      if (fn === 'append_wiki_sent_picks') append('wiki_sent_evidence', body?.p_evidence);
+    }
     const rows = applySelect([post], url.searchParams);
     sendJson(res, 200, wantsObject(req) ? (rows[0] ?? null) : rows);
     return;
@@ -2403,6 +2415,12 @@ function handleControl(req, res, url, body) {
 function handleInstapaper(req, res, url, raw) {
   const add = url.pathname === '/api/1/bookmarks/add';
   const unarchive = url.pathname === '/api/1/bookmarks/unarchive';
+  // The Further reading send looks up the "To Reader" folder before saving into it. Not recorded:
+  // `instapaperRequests` counts saves.
+  if (url.pathname === '/api/1.1/folders/list' && req.method === 'POST') {
+    sendJson(res, 200, [{ type: 'folder', folder_id: 77, title: 'To Reader' }]);
+    return;
+  }
   if ((!add && !unarchive) || req.method !== 'POST') {
     sendJson(res, 404, { message: `No Instapaper route: ${req.method} ${url.pathname}` });
     return;
@@ -2448,7 +2466,7 @@ const server = createServer((req, res) => {
         handleAuth(req, res, url, body);
       } else if (url.pathname.startsWith('/rest/v1/')) {
         handleRest(req, res, url, body);
-      } else if (url.pathname.startsWith('/api/1/')) {
+      } else if (url.pathname.startsWith('/api/1/') || url.pathname.startsWith('/api/1.1/')) {
         handleInstapaper(req, res, url, raw);
       } else {
         sendJson(res, 404, { message: `Not found: ${req.method} ${url.pathname}` });
