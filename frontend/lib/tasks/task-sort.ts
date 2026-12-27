@@ -1,8 +1,7 @@
 import { CalendarClock, ListOrdered, type LucideIcon } from 'lucide-react';
 
-import { type PriorityKey, compareKey, compareKeyByDue, ownKey } from '@/lib/priority';
-import { stableSorted } from '@/lib/sort';
-import type { Item } from '@/lib/types';
+import { type KeyComparator, compareKey, compareKeyByDue, sortByRank } from '@/lib/priority';
+import type { ItemNode } from '@/lib/tree';
 
 /**
  * How a folder orders its top-level tasks: by **priority** (importance first) or by **due date**
@@ -37,29 +36,16 @@ export function taskSortOption(mode: TaskSortMode): TaskSortOption {
   return OPTIONS[mode];
 }
 
-const COMPARATORS: Record<TaskSortMode, (a: PriorityKey, b: PriorityKey) => number> = {
+const COMPARATORS: Record<TaskSortMode, KeyComparator> = {
   priority: compareKey,
   due: compareKeyByDue,
 };
 
 /**
- * Order the **top-level** nodes it's handed by `mode`, returning a new array. Each node is ranked
- * by its **own** key — no rollup from its subtree — with `created_at` (oldest first) as the final
- * stable tiebreak. Children are left **exactly as received**: a subtask group keeps the
- * `sort_order` order `buildTree` applied (creation order by default, the manual order once
- * dragged), so neither mode reorders a subtask list.
- *
- * Pure and framework-free, so the Folder view's selector and a test can share one ordering.
+ * Order the **top-level** nodes it's handed by `mode`, returning a new array. See `sortByRank`:
+ * each node ranks by the best of its subtree, and subtask groups keep the `sort_order` order
+ * `buildTree` applied, so neither mode reorders a subtask list.
  */
-export function sortNodesBy<T extends Item & { children: T[] }>(
-  nodes: readonly T[],
-  mode: TaskSortMode,
-): T[] {
-  const compare = COMPARATORS[mode];
-  return stableSorted(
-    nodes,
-    (a, b) =>
-      compare(ownKey(a), ownKey(b)) ||
-      (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0),
-  );
+export function sortNodesBy(nodes: readonly ItemNode[], mode: TaskSortMode): ItemNode[] {
+  return sortByRank(nodes, COMPARATORS[mode]);
 }

@@ -34,6 +34,29 @@ test('a folder opens ranked by priority', async ({ page, seed }) => {
   await expect(rows.nth(2)).toContainText('Renew the domain');
 });
 
+test('a parent ranks by its highest-priority subtask', async ({ page, seed }) => {
+  const state = seedState();
+  await seed({
+    ...state,
+    items: [
+      ...state.items,
+      task('Ship the release', { id: 'release', folder_id: 'work' }),
+      task('Fix the blocker', {
+        folder_id: 'work',
+        parent_id: 'release',
+        priority: 'high',
+        due_date: '2026-01-01',
+      }),
+    ],
+  });
+  await page.goto('/folders/work');
+
+  // Unprioritised itself, but its High subtask is due before the other High task.
+  const rows = page.getByRole('list', { name: 'Tasks' }).getByRole('listitem');
+  await expect(rows.nth(0)).toContainText('Ship the release');
+  await expect(rows.nth(1)).toContainText('Draft the board deck');
+});
+
 test('sorting by due date puts the soonest deadline first and the undated task last', async ({
   page,
   seed,

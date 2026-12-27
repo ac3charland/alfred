@@ -1,6 +1,5 @@
 import {
   type TaskPriority,
-  bestKey,
   compareKey,
   isPriorityLevel,
   ownKey,
@@ -9,6 +8,7 @@ import {
   rankByPriority,
 } from '@/lib/priority';
 import { stableSorted } from '@/lib/sort';
+import { buildTree } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
 /** A minimal item carrying only the fields the priority key reads. */
@@ -96,22 +96,6 @@ describe('ownKey', () => {
   });
 });
 
-describe('bestKey', () => {
-  it('picks the higher priority level regardless of due date', () => {
-    const high = ownKey(item('high', null)); // no due date
-    const low = ownKey(item('low', '2026-01-01')); // earlier due, lower level
-    expect(bestKey(high, low)).toBe(high);
-    expect(bestKey(low, high)).toBe(high);
-  });
-
-  it('within the same level, picks the earlier due date', () => {
-    const earlier = ownKey(item('medium', '2026-06-01'));
-    const later = ownKey(item('medium', '2026-06-30'));
-    expect(bestKey(earlier, later)).toBe(earlier);
-    expect(bestKey(later, earlier)).toBe(earlier);
-  });
-});
-
 describe('compareKey', () => {
   it('orders by level first (high → medium → low → unprioritised)', () => {
     const keys = [
@@ -151,13 +135,13 @@ function task(id: string, overrides: Partial<Item> = {}): Item {
 describe('rankByPriority', () => {
   it('lists top-level tasks only, ordered High → Medium → Low → unprioritised', () => {
     const ranked = rankByPriority(
-      [
+      buildTree([
         task('none'),
         task('low', { priority: 'low' }),
         task('high', { priority: 'high' }),
         task('medium', { priority: 'medium' }),
         task('sub', { priority: 'low', parent_id: 'high' }), // a subtask, not its own row
-      ],
+      ]),
       false,
     );
     expect(ranked.map((t) => t.id)).toStrictEqual(['high', 'medium', 'low', 'none']);
@@ -165,11 +149,11 @@ describe('rankByPriority', () => {
 
   it('rolls a High/overdue ACTIVE subtask up so its Low parent outranks a Medium task', () => {
     const ranked = rankByPriority(
-      [
+      buildTree([
         task('medium', { priority: 'medium' }),
         task('lowParent', { priority: 'low' }),
         task('urgentChild', { priority: 'high', due_date: '2026-06-01', parent_id: 'lowParent' }),
-      ],
+      ]),
       false,
     );
     expect(ranked.map((t) => t.id)).toStrictEqual(['lowParent', 'medium']);
@@ -177,11 +161,11 @@ describe('rankByPriority', () => {
 
   it('does NOT let a completed subtask lift its parent', () => {
     const ranked = rankByPriority(
-      [
+      buildTree([
         task('medium', { priority: 'medium' }),
         task('lowParent', { priority: 'low' }),
         task('doneChild', { priority: 'high', status: 'completed', parent_id: 'lowParent' }),
-      ],
+      ]),
       false,
     );
     expect(ranked.map((t) => t.id)).toStrictEqual(['medium', 'lowParent']);
@@ -192,7 +176,10 @@ describe('rankByPriority', () => {
       task('active', { priority: 'high' }),
       task('done', { priority: 'high', status: 'completed' }),
     ];
-    expect(rankByPriority(items, false).map((t) => t.id)).toStrictEqual(['active']);
-    expect(rankByPriority(items, true).map((t) => t.id)).toStrictEqual(['active', 'done']);
+    expect(rankByPriority(buildTree(items), false).map((t) => t.id)).toStrictEqual(['active']);
+    expect(rankByPriority(buildTree(items), true).map((t) => t.id)).toStrictEqual([
+      'active',
+      'done',
+    ]);
   });
 });
