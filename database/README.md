@@ -185,6 +185,22 @@ and summarised by the Worker's Reader tick.
 - **`reader_health.instapaper_last_success_at` / `_last_error` / `_last_error_at`** — the To Reader
   leg's own health, apart from the summariser's, read by the Reader header's Instapaper dot.
 
+### `0046_reader_further_reading.sql` — sending a post's Further reading (ALF-289)
+
+The summariser stores the links a post makes that are worth reading in full as
+`overview.further_reading` (`url`, `title`, `note`) inside the existing jsonb — no column holds the
+list, and the retention sweep never touches it.
+
+- **`reader_posts.further_sent_reader` / `further_sent_instapaper`** — the exact URL of every
+  further-reading link already sent to Instapaper's "To Reader" folder (which the To Reader leg
+  summarises) or to Unread. A re-summarise that keeps a link keeps its mark.
+- **`append_further_reading_sent(p_post, p_destination, p_urls)`** — one atomic UPDATE appending to
+  the destination's column (`reader` or `instapaper`, anything else raises), with
+  `append_wiki_sent_picks`'s rules: only URLs not already present, duplicates collapsed,
+  first-occurrence order.
+- **`reader_posts.html`** — can now also hold an Instapaper article's `get_text` HTML, under the
+  same ceiling, so the summariser can number an article's links.
+
 ## Applying on merge (the default path)
 
 **Merging a migration to `main` applies it.** `.github/workflows/migrate.yml` runs
