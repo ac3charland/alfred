@@ -10,6 +10,7 @@ import { SpecDocument } from '@/components/code/spec-view';
 import * as api from '@/lib/api-client';
 import { type DocEntry, docGithubUrl, docTitle, isUnread } from '@/lib/reader/docs';
 import { useReaderDocsActions } from '@/lib/stores/reader-docs-store';
+import type { ProjectDocBody } from '@/lib/types';
 
 import { SpecVerb } from './doc-verbs';
 
@@ -17,13 +18,13 @@ type Load =
   | { status: 'loading' }
   | { status: 'failed' }
   /** `version` counts the texts shown, so a new one starts from its top. */
-  | { status: 'ready'; text: string; version: number };
+  | { status: 'ready'; text: string; path: string; version: number };
 
-function loaded(current: Load, text: string): Load {
-  if (current.status !== 'ready') return { status: 'ready', text, version: 0 };
+function loaded(current: Load, { markdown: text, path }: ProjectDocBody): Load {
+  if (current.status !== 'ready') return { status: 'ready', text, path, version: 0 };
   // The same text again (the row caught up with what was already on screen) must not scroll.
   if (current.text === text) return current;
-  return { status: 'ready', text, version: current.version + 1 };
+  return { status: 'ready', text, path, version: current.version + 1 };
 }
 
 /**
@@ -61,8 +62,8 @@ export function DocViewer({
     let current = true;
     markSeen(id);
     api.fetchReaderDocBody(id).then(
-      ({ markdown }) => {
-        if (current) setLoad((previous) => loaded(previous, markdown));
+      (body) => {
+        if (current) setLoad((previous) => loaded(previous, body));
       },
       () => {
         // A newer version that won't load leaves the one being read alone.
@@ -137,7 +138,7 @@ export function DocViewer({
         <SpecDocument
           key={load.version}
           spec={load.text}
-          path={doc.path}
+          path={load.path}
           heading={doc.kind === 'spec' ? 'Spec' : 'Findings'}
           fill
         />

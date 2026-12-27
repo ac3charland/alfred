@@ -397,6 +397,20 @@ describe('the viewer', () => {
     expect(screen.queryByTestId('spec-markdown')).not.toBeInTheDocument();
   });
 
+  it('goes by the name that came with the text when the row’s is behind', async () => {
+    // Renamed from markdown after the list was read.
+    const html = '<meta charset="utf-8">\n<h1>Findings</h1>';
+    mockApi.fetchReaderDocBody.mockResolvedValue({
+      markdown: html,
+      path: 'docs/spikes/ALF-351.html',
+    });
+    const user = userEvent.setup();
+    renderDocs([spike({ path: 'docs/spikes/ALF-351.md' })]);
+    await user.click(within_(SPIKE_TITLE).getByRole('button', { name: 'Read' }));
+
+    expect(await screen.findByTestId('spec-html')).toHaveAttribute('srcdoc', html);
+  });
+
   it('closes on Implement and launches', async () => {
     mockApi.updateCodeState.mockResolvedValue({ item_id: 'item-spec' } as unknown as CodeItem);
     const user = userEvent.setup();
