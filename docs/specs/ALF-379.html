@@ -153,9 +153,6 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 .switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
 .switch legend{float:left;padding:0;color:var(--ink)}
 .switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
-#p1:has([value=a]:checked) .only-b,#p1:has([value=b]:checked) .only-a{display:none}
-#p1:has([value=b]:checked) .grp{display:contents}
-#p1:has([value=b]:checked) .grp>.rw{order:var(--o)}
 #p2:has([value=a]:checked) [data-opt]:not([data-opt=a]),#p2:has([value=b]:checked) [data-opt]:not([data-opt=b]),
 #p2:has([value=c]:checked) [data-opt]:not([data-opt=c]),#p2:has([value=d]:checked) [data-opt]:not([data-opt=d]),
 #p2:has([value=e]:checked) [data-opt]:not([data-opt=e]),#p2:has([value=f]:checked) [data-opt]:not([data-opt=f]),
@@ -309,37 +306,30 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </div>
   <h1><span class="ref"><small>ALF<span class="hy">-</span></small>379</span><span class="sep"> — </span><span class="ttl">Unread specs and spikes, listed in the Reader</span></h1>
   <p class="change" id="change">The Reader gains a Specs &amp; spikes list: every unread spec and findings document from your code projects, readable in alfred, with Implement, action items for the Inbox, and Mark read.</p>
+  <p class="revised" id="revised">Revised 2026-12-27: D1 to D4 settled as proposed (your review); Plate I keeps only the two-group layout; the menu label is confirmed.</p>
 </header>
 
 <section class="sec" id="decisions">
   <h2 class="side">Decisions</h2>
   <ol class="list">
-    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>How is the list arranged?</h3>
-      <p class="pick">Two groups, Specs to build then Spikes to read; newest first in each.</p>
-      <p class="why">You act on them differently: a spec gets built, a spike gets mined for follow-ups.</p></li>
-    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>How do spike PRs merge themselves?</h3>
-      <p class="pick">The session turns on auto-merge; a workflow keeps waiting branches current with main.</p>
-      <p class="why">GitHub has no setting for the second half. Needs one key from you.</p></li>
-    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>What clears a spec from Unread?</h3>
-      <p class="pick">Starting its implementation, from here or the board. Mark read works too.</p>
-      <p class="why">Once it’s being built, there’s nothing left to decide by reading it.</p></li>
-    <li data-state="proposed"><h3><a class="tag" href="#d4">D4</a>Where do a spike’s action items go?</h3>
-      <p class="pick">The ones you tick go to the Inbox, with the project already set.</p>
-      <p class="why">Nothing an agent wrote reaches the board before you’ve triaged it.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d1">D1</a>How is the list arranged?</h3>
+      <p class="pick">Two groups, Specs to build then Spikes to read; newest first in each.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d2">D2</a>How do spike PRs merge themselves?</h3>
+      <p class="pick">The session turns on auto-merge; a workflow keeps waiting branches current with main.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d3">D3</a>What clears a spec from Unread?</h3>
+      <p class="pick">Starting its implementation, from here or the board. Mark read works too.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d4">D4</a>Where do a spike’s action items go?</h3>
+      <p class="pick">The ones you tick go to the Inbox, with the project already set.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d5">D5</a>When does a document appear?</h3>
       <p class="pick">When its PR merges. Spike PRs merge themselves once CI is green.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d6">D6</a>Where do you read and mark it?</h3>
       <p class="pick">Full screen in alfred. Marking read commits nothing to the project’s repo.</p></li>
   </ol>
-  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+  <p class="legend"><span class="m-set">✓ settled</span>: you decided.</p>
 </section>
 
 <section id="plates" aria-label="What you’ll see">
   <figure class="plate" id="p1">
-    <fieldset class="switch"><legend>D1</legend>
-      <label><input type="radio" name="p1" value="a" checked>A · two groups ★</label>
-      <label><input type="radio" name="p1" value="b">B · one list, newest first</label>
-    </fieldset>
     <div class="mount">
       <div class="app" role="img" aria-label="The Specs and spikes view beside the Reader's navigation: two specs with Implement buttons, then three spikes with action-item counts">
 <div class="shell">
@@ -347,35 +337,35 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 <div class="mn">
 <div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">5 to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
 <div class="flow">
-<div class="grp"><p class="gh only-a">Specs to build · 2</p>
-<div class="rw" style="--o:2">
-  <div class="eb"><span class="rf">ALF-211</span><span class="bg m only-b">Spec</span><span>Dec 22</span></div>
+<div class="grp"><p class="gh">Specs to build · 2</p>
+<div class="rw">
+  <div class="eb"><span class="rf">ALF-211</span><span>Dec 22</span></div>
   <p class="hd">Inbox LLM triages code items for refinement</p>
   <p class="gi">The Inbox classifier also guesses whether a code capture needs a spec; the guess shows as an editable badge on the row, and Dispatch lands the story in the lane it names.</p>
   <div class="vb"><span class="bt o">Read</span><span class="bt t">Implement</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
-<div class="rw" style="--o:4">
-  <div class="eb"><span class="rf am">HBR-42</span><span class="bg m only-b">Spec</span><span>Dec 19</span></div>
+<div class="rw">
+  <div class="eb"><span class="rf am">HBR-42</span><span>Dec 19</span></div>
   <p class="hd">Export a month of readings as CSV</p>
   <p class="gi">A Download button on the month view saves that month’s readings as a CSV, one row per reading, in your time zone.</p>
   <div class="vb"><span class="bt o">Read</span><span class="bt t">Implement</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
 </div>
-<div class="grp"><p class="gh only-a">Spikes to read · 3</p>
-<div class="rw" style="--o:1">
-  <div class="eb"><span class="rf">ALF-351</span><span class="bg m only-b">Spike</span><span>Dec 24</span></div>
+<div class="grp"><p class="gh">Spikes to read · 3</p>
+<div class="rw">
+  <div class="eb"><span class="rf">ALF-351</span><span>Dec 24</span></div>
   <p class="hd">Consolidate Cloudflare cron triggers to one every-minute trigger</p>
   <p class="gi">One every-minute trigger can replace all five, but only as a thin dispatcher that starts each due job as its own run: merged into one run they would exceed the 50-request budget. Test first that a Worker can call itself.</p>
   <div class="vb"><span class="bt o">Read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Action items · 2</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Spike session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
-<div class="rw" style="--o:3">
-  <div class="eb"><span class="rf">ALF-312</span><span class="bg m only-b">Spike</span><span>Dec 20</span></div>
+<div class="rw">
+  <div class="eb"><span class="rf">ALF-312</span><span>Dec 20</span></div>
   <p class="hd">Would medium have done the stories I ran at Extra?</p>
   <p class="gi">Yes. Both stories replayed at medium came out correct, for 42% and 63% of Extra’s cost. Launch at medium, and pick Extra only for a reason you can name.</p>
   <div class="vb"><span class="bt o">Read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Action items · 3</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Spike session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
-<div class="rw" style="--o:5">
-  <div class="eb"><span class="pj">alfred</span><span class="bg m only-b">Spike</span><span>Sep 23</span></div>
+<div class="rw">
+  <div class="eb"><span class="pj">alfred</span><span>Sep 23</span></div>
   <p class="hd">LLM wiki: architecture and location</p>
   <p class="gi">Keep the wiki in its own private repo of plain markdown, written by Claude sessions. alfred feeds it and shows it read-only; it never becomes rows in alfred’s database.</p>
   <div class="vb"><span class="bt o">Read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-list-checks"/></svg>Action items · 1</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span></div>
@@ -591,34 +581,27 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <h2>Decision records</h2>
 
   <section class="rec" id="d1">
-    <h3><span class="tag">D1</span>How is the list arranged? · proposed</h3>
-    <p>A spec’s next step is a launch; a spike’s is picking follow-ups. Grouping puts the short, urgent pile (three specs today) above the long one (17 spikes). An empty group draws no heading. The Read tab uses the same two groups.</p>
-    <p><b>Considered:</b> one mixed list, newest first, with a Spec or Spike badge per row (option B in Plate I); two separate nav entries, which doubles the navigation for one habit; putting documents in the Reading list itself, which the ticket rules out (“in separate list”).</p>
+    <h3><span class="tag">D1</span>How is the list arranged? · settled</h3>
+    <p>A spec’s next step is a launch; a spike’s is picking follow-ups. Grouping puts the short, urgent pile (three specs today) above the long one (17 spikes). An empty group draws no heading. The Read tab uses the same two groups. The menu label is <b>Specs &amp; spikes</b>, second under Reading list, also confirmed.</p>
+    <p><b>Considered:</b> one mixed list, newest first, with a Spec or Spike badge per row; two separate nav entries, which doubles the navigation for one habit; putting documents in the Reading list itself, which the ticket rules out (“in separate list”).</p>
   </section>
 
   <section class="rec" id="d2">
-    <h3><span class="tag">D2</span>How do spike PRs merge themselves? · proposed</h3>
+    <h3><span class="tag">D2</span>How do spike PRs merge themselves? · settled</h3>
     <p>Two halves. <b>Turning it on:</b> the spike session enables GitHub auto-merge right after opening its PR, but only when the findings document is the whole diff. That guard is real: open spike PR 510 also edits two skill files, which steer every later session and deserve a look. <b>Keeping it moving:</b> the merge-conflicts job, which already runs on every push to <code>main</code> and already knows which PRs merge cleanly, also merges <code>main</code> into the branch of any PR that has auto-merge on and is behind. That covers every auto-merging PR, not only spikes, and doesn’t depend on a session still being alive.</p>
     <p>The job pushes with a <b>deploy key</b>. A push made with the workflow’s own token doesn’t start CI unattended, so the required checks would never run on the new commit. A deploy key reaches one repo, can’t call the API, doesn’t expire, and is still bound by the ruleset on <code>main</code>.</p>
-    <p><b>Considered:</b></p>
-    <ul>
-      <li><b>A GitHub setting.</b> There isn’t one. “Always suggest updating pull request branches” only shows the button, and a merge queue needs an organisation-owned repo; this one belongs to a personal account.</li>
-      <li><b>Waking the PR’s session</b> through the shepherd skill, with a failed “behind” check. No key to make, but every merge to <code>main</code> would spend a session turn per waiting PR, and an archived session would never answer.</li>
-      <li><b>The Worker merging spike PRs.</b> The repo is public, so anyone can open a PR whose body says <code>phase: spike</code>; and it would mean widening the Worker’s read-only token to write.</li>
-      <li><b>Dropping the up-to-date rule.</b> Brings back duplicate migration numbers.</li>
-      <li><b>Updating with the built-in token, then dispatching CI by hand.</b> No key, but each required workflow needs a second trigger, and that token can’t push a merge that brings in workflow-file changes.</li>
-    </ul>
+    <p><b>Considered:</b> a GitHub setting (there isn’t one: “Always suggest updating pull request branches” only shows the button, and a merge queue needs an organisation-owned repo); waking the PR’s session through the shepherd skill (a session turn per waiting PR on every merge, and an archived session never answers); the Worker merging spike PRs (the repo is public, so anyone can open a PR whose body says <code>phase: spike</code>, and its read-only token would need write); dropping the up-to-date rule (brings back duplicate migration numbers); the workflow’s own token plus dispatching CI by hand (that token can’t push a merge that brings in workflow-file changes).</p>
     <p><b>Consequence:</b> a spike PR is no longer the place to discuss its findings, because it may merge in ten minutes. Follow-ups go to the session (linked from the row). If they change the document, that lands as a new <code>phase: spike</code> PR and the row comes back marked Updated (<a href="#d12">D12</a>).</p>
   </section>
 
   <section class="rec" id="d3">
-    <h3><span class="tag">D3</span>What clears a spec from Unread? · proposed</h3>
+    <h3><span class="tag">D3</span>What clears a spec from Unread? · settled</h3>
     <p>This is the ticket’s own idea (“easy to mark as read by the implementation story being created”). A spec is unread while its story is waiting to be built and you haven’t marked it read, so it is worked out from the story’s state rather than stored (<a href="#d8">D8</a>). If the implementation PR closes unmerged, the story returns to Ready for Dev and an unmarked spec returns to Unread. An abandoned story’s spec leaves.</p>
     <p><b>Considered:</b> clearing when the implementation merges, which keeps specs in the list for days after you’ve acted on them; only by hand, which is the bookkeeping the ticket is trying to avoid.</p>
   </section>
 
   <section class="rec" id="d4">
-    <h3><span class="tag">D4</span>Where do a spike’s action items go? · proposed</h3>
+    <h3><span class="tag">D4</span>Where do a spike’s action items go? · settled</h3>
     <p>The summariser suggests up to eight. Ticking and sending makes one Inbox item each: type code, the spike’s project set, notes that stand on their own, and a link to the document. The Inbox classifier fills in the epic as it does for any code item. An item’s notes become a later session’s instructions, so agent-written text goes through your triage first; ALF-378’s findings (PR 512, still open) argue the same point.</p>
     <p><b>Considered:</b> creating stories on the board directly, one click fewer but untriaged and without an epic; having spike sessions write a machine-readable follow-up list into the document, which misses all 17 existing spikes and every other repo until its copy of the template changes.</p>
   </section>
@@ -834,7 +817,7 @@ your push is refused.</pre>
 
 <section id="plan" data-kind="story">
   <h2>Plan</h2>
-  <p>Four slices, in this order. The first stands alone and unblocks PRs that are stuck now, so it could ship as its own PR if you’d rather split the ticket.</p>
+  <p>Four slices, in this order. The first stands alone and unblocks PRs that are stuck now, so build it first.</p>
   <h3>1 · Spike PRs that merge themselves (<a href="#d2">D2</a>)</h3>
   <ul>
     <li><code>tools/conflict-check</code>: <code>openPulls</code> returns number, head branch, whether the head repo is this one, and whether <code>auto_merge</code> is set. <code>tryMerge</code> also returns the clean tree’s id. A new <code>update</code> step runs after the conflict verdict; absent when <code>CAN_UPDATE</code> isn’t <code>true</code>. One PR’s failure never stops the others, as today.</li>
