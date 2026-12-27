@@ -182,6 +182,15 @@ and summarised by the Worker's Reader tick.
 - **`reader_health.instapaper_last_success_at` / `_last_error` / `_last_error_at`** — the To Reader
   leg's own health, apart from the summariser's, read by the Reader header's Instapaper dot.
 
+### `0042_priority_readable_ranks.sql` — Backlog ranks the browser can tell apart (ALF-250)
+
+- **The midpoint guard** in `top_of_project_priority` / `move_code_priority_in_project` respaces
+  once two ranks would print the same to 15 significant digits (what PostgREST and Realtime send),
+  not only once they collide as doubles.
+- **`swap_code_priority`** exchanges the two ranks in one `update`, so Realtime never publishes a
+  temporary rank.
+- A one-off `respace_code_priorities()` separates the ranks already stored.
+
 ## Applying on merge (the default path)
 
 **Merging a migration to `main` applies it.** `.github/workflows/migrate.yml` runs

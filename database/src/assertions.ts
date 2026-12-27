@@ -324,6 +324,87 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapAtAnyRankResult = await attempt(
+    'swap_code_priority swaps ranks at and below zero, writing each row once (ALF-250)',
+    async () => {
+      // Production's own path to a non-positive rank: whole ranks 1..N after a respace, then every
+      // new story takes the top (min - 1), landing these three on 0, -1 and -2.
+      await client.query(`select respace_code_priorities()`);
+      const atZero = await createStory(client, 'ranked at zero');
+      const atMinusOne = await createStory(client, 'ranked at minus one');
+      const atMinusTwo = await createStory(client, 'ranked at minus two');
+      const landed = [
+        await priorityOf(client, atZero.ref),
+        await priorityOf(client, atMinusOne.ref),
+        await priorityOf(client, atMinusTwo.ref),
+      ].join(',');
+      if (landed !== '0,-1,-2') throw new Error(`setup: new stories landed on ${landed}`);
+      const holderOfTwo = await client.query<{ ref: string }>(
+        `select ref from code_items where priority = 2`,
+      );
+      const two = holderOfTwo.rows[0]?.ref;
+      if (two === undefined) throw new Error('setup: no story holds rank 2');
+
+      // Every row write the swap makes, in order. Realtime publishes each one to the browser, so an
+      // intermediate value here is a row the owner watches jump somewhere it was never sent.
+      await client.query(`create table alf250_writes (ref text, priority double precision)`);
+      await client.query(`grant insert on alf250_writes to authenticated`);
+      await client.query(
+        `create function alf250_log() returns trigger language plpgsql as
+           $$ begin insert into alf250_writes values (new.ref, new.priority); return new; end $$`,
+      );
+      await client.query(
+        `create trigger alf250_log after update on code_items
+           for each row execute function alf250_log()`,
+      );
+
+      const swaps: [string, string, string][] = [
+        ['a rank of 0', atZero.ref, two],
+        ['a rank whose negation another story holds', atMinusTwo.ref, atZero.ref],
+        ['two ranks that are each other’s negation', atMinusOne.ref, atZero.ref],
+      ];
+      try {
+        for (const [name, a, b] of swaps) {
+          // Each case stands alone: the previous swaps moved ranks around, so read them fresh.
+          const beforeA = await priorityOf(client, a);
+          const beforeB = await priorityOf(client, b);
+          await client.query(`delete from alf250_writes`);
+          try {
+            await asRole(client, 'authenticated', () =>
+              client.query(`select swap_code_priority($1, $2)`, [a, b]),
+            );
+          } catch (error) {
+            throw new Error(
+              `${name} (${String(beforeA)} ⇄ ${String(beforeB)}): ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          const writes = await client.query<{ ref: string; priority: number }>(
+            `select ref, priority from alf250_writes`,
+          );
+          const wanted = new Map([
+            [a, beforeB],
+            [b, beforeA],
+          ]);
+          const oneWriteEach =
+            writes.rows.length === wanted.size &&
+            new Set(writes.rows.map((row) => row.ref)).size === wanted.size &&
+            writes.rows.every((row) => wanted.get(row.ref) === row.priority);
+          if (!oneWriteEach) {
+            throw new Error(
+              `${name}: expected one write each of ${JSON.stringify([...wanted])}, got ` +
+                JSON.stringify(writes.rows.map((row) => [row.ref, row.priority])),
+            );
+          }
+        }
+      } finally {
+        await client.query(`drop trigger alf250_log on code_items`);
+        await client.query(`drop function alf250_log()`);
+        await client.query(`drop table alf250_writes`);
+      }
+      return `${String(swaps.length)} swaps at or below zero, one write per row`;
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -753,6 +834,49 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         );
 
       return `bumped above ${top.ref} without crossing ${above.ref}, through a respace`;
+    },
+  );
+
+  const readableRanksResult = await attempt(
+    'ranks stay distinct as the API prints them, however often one gap is bisected (ALF-250)',
+    async () => {
+      // Supabase runs Postgres with extra_float_digits = 0, so PostgREST and Realtime print a
+      // rank to 15 significant digits. Two ranks closer than that arrive in the browser EQUAL,
+      // and swapping them there does nothing, for good.
+      const assertDistinctOnTheWire = async (when: string): Promise<void> => {
+        await client.query(`set extra_float_digits = 0`);
+        const { rows } = await client.query<{ a: string; b: string; printed: string }>(
+          `select a.ref as a, b.ref as b, a.priority::text as printed
+             from code_items a join code_items b
+               on a.priority::text = b.priority::text and a.ref < b.ref`,
+        );
+        await client.query(`reset extra_float_digits`);
+        const tie = rows[0];
+        if (tie) throw new Error(`${when}: ${tie.a} and ${tie.b} both read ${tie.printed}`);
+      };
+
+      // Another project holds the global top, so every ALF story below lands in the gap under it.
+      await client.query(`select respace_code_priorities()`);
+      const anchor = await createStory(client, 'another project on top', PROJECT_2, EPIC_2);
+      await asRole(client, 'authenticated', () =>
+        client.query(`select move_code_priority($1, true)`, [anchor.ref]),
+      );
+      const created: string[] = [];
+      for (let count = 1; count <= 60; count += 1) {
+        const story = await createStory(client, `bisection ${String(count)}`);
+        created.push(story.ref);
+        await assertDistinctOnTheWire(`after ${String(count)} new stories`);
+      }
+
+      // The double chevron bisects the same way: two stories leapfrogging to the project's top.
+      const leapfrog = created.slice(0, 2);
+      for (let count = 1; count <= 60; count += 1) {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select move_code_priority_in_project($1, true)`, [leapfrog[count % 2]]),
+        );
+        await assertDistinctOnTheWire(`after ${String(count)} moves to the top of the project`);
+      }
+      return '60 creations and 60 moves into one gap, every rank still distinct at 15 digits';
     },
   );
 
@@ -4821,6 +4945,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapAtAnyRankResult,
+    readableRanksResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
