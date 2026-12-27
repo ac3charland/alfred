@@ -3,7 +3,13 @@
 import * as React from 'react';
 
 import { Badge, type BadgeProperties } from '@/components/atoms/badge';
-import { type RowMarkerKind, expiresSoon, rollUpMarkers, rowMarkerKinds } from '@/lib/comms';
+import {
+  type RollUpOptions,
+  type RowMarkerKind,
+  expiresSoon,
+  rollUpMarkers,
+  rowMarkerKinds,
+} from '@/lib/comms';
 import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
 
 /**
@@ -54,9 +60,12 @@ function MarkerChips({ chips }: { chips: { kind: RowMarkerKind; label: string }[
 }
 
 /** The 60-day sweep's warning, with the days it leaves. */
-function expiryLabel(message: CommMessage, now: Date): string {
-  const { daysUntilDeletion } = expiresSoon(message, now);
+function expiryText(daysUntilDeletion: number): string {
   return daysUntilDeletion <= 0 ? 'Deleted today' : `Deleted in ${String(daysUntilDeletion)} days`;
+}
+
+function expiryLabel(message: CommMessage, now: Date): string {
+  return expiryText(expiresSoon(message, now).daysUntilDeletion);
 }
 
 interface RowMarkersProperties {
@@ -78,20 +87,27 @@ export function RowMarkers({ message, people, now, shelved = false }: RowMarkers
 }
 
 interface RolledUpMarkersProperties {
-  /** A shelf conversation's messages. */
+  /** A collapsed conversation's messages. */
   messages: CommMessage[];
   people: CommPersonWithHandles[];
   now: Date;
+  /** The shelf's rules by default; a queue thread keeps its soonest expiry. */
+  options?: RollUpOptions | undefined;
 }
 
 /**
  * A collapsed conversation's chips: each one any of its messages carries, with a count when more
  * than one does ("Attachment · not read · 2"), so collapsing never hides a warning.
  */
-export function RolledUpMarkers({ messages, people, now }: RolledUpMarkersProperties) {
-  const chips = rollUpMarkers(messages, people, now).map(({ kind, count }) => ({
-    kind,
-    label: count > 1 ? `${CHIP[kind].label} · ${String(count)}` : CHIP[kind].label,
-  }));
+export function RolledUpMarkers({ messages, people, now, options }: RolledUpMarkersProperties) {
+  const chips = rollUpMarkers(messages, people, now, options).map(
+    ({ kind, count, daysUntilDeletion }) => {
+      if (daysUntilDeletion !== undefined) return { kind, label: expiryText(daysUntilDeletion) };
+      return {
+        kind,
+        label: count > 1 ? `${CHIP[kind].label} · ${String(count)}` : CHIP[kind].label,
+      };
+    },
+  );
   return <MarkerChips chips={chips} />;
 }

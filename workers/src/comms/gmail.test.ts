@@ -933,15 +933,8 @@ function faithfulHarness(
   pool: { id: string; internalDateMs: number }[],
   now: Date,
 ): { calls: Call[]; storedCount: () => number } {
-  // Newest first, exactly like Gmail's own listing order. `unicorn/no-array-sort` forbids
-  // `.sort()` and this package's ES2022 lib target has no `.toSorted()` — see the eslint skill's
-  // "circular constraint" note — so this builds a new array via insertion instead of mutating one.
-  const sorted: { id: string; internalDateMs: number }[] = [];
-  for (const entry of pool) {
-    const insertAt = sorted.findIndex((existing) => existing.internalDateMs < entry.internalDateMs);
-    if (insertAt === -1) sorted.push(entry);
-    else sorted.splice(insertAt, 0, entry);
-  }
+  // Newest first, exactly like Gmail's own listing order.
+  const sorted = pool.toSorted((a, b) => b.internalDateMs - a.internalDateMs);
   const byId = new Map(
     sorted.map((entry) => [entry.id, tieMessage(entry.id, entry.internalDateMs)]),
   );

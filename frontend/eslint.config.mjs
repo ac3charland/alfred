@@ -189,12 +189,29 @@ export default defineConfig([
     },
   },
 
+  // ── Test files: fixtures are data, not links or user-facing text ──────────
+  {
+    files: ['**/*.test.{ts,tsx}', '**/*.spec.{ts,tsx}'],
+    rules: {
+      // A URL in a test is often exact input bytes (e.g. an RFC signature vector), and
+      // this rule's autofix silently rewrites it, inside the pre-commit gate.
+      'unicorn/prefer-https': 'off',
+      // `unicorn/prefer-spread` autofixes `Array.from(str)` into a string spread, which
+      // this rule then bans. Fixture strings are ASCII the test author controls.
+      '@typescript-eslint/no-misused-spread': ['error', { allow: ['string'] }],
+    },
+  },
+
   // ── Playwright (e2e test files only) ──────────────────────────────────────
   {
     files: ['e2e/**', 'tests/**', '**/*.e2e.ts'],
     ...playwrightPlugin.configs['flat/recommended'],
     rules: {
       ...playwrightPlugin.configs['flat/recommended'].rules,
+      // Test doubles here *implement* browser APIs (e.g. a fake WebSocket) rather than use
+      // them: the autofix turns `this.onopen = listener` inside `addEventListener` into a
+      // call back to itself, which is infinite recursion.
+      'unicorn/prefer-add-event-listener': 'off',
     },
   },
 

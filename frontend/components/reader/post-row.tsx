@@ -8,14 +8,16 @@ import { Button } from '@/components/atoms/button';
 import { ClickableCard } from '@/components/atoms/clickable-card';
 import { formatPostDate, formatReadMinutes } from '@/components/reader/reader-format';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
+import { articleArrivalLine, isAwaitingArticle } from '@/lib/reader/article-arrival';
 import { readerHotkeyAction } from '@/lib/reader/hotkeys';
 import { postOpenLink } from '@/lib/reader/open-link';
 import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/overview';
 import { researchPhase, researchRetryable } from '@/lib/reader/research';
 import { sendUnavailable } from '@/lib/reader/send';
 import { VIA_INSTAPAPER, isInstapaperPost, postEyebrow } from '@/lib/reader/source';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useReaderPublications } from '@/lib/stores/reader-settings-store';
-import { useInstapaperConfigured, useReaderActions } from '@/lib/stores/reader-store';
+import { useReaderActions } from '@/lib/stores/reader-store';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import type { ReaderPostListItem, ReaderSummaryState } from '@/lib/types';
@@ -53,7 +55,8 @@ import { RoundupOverview } from './roundup-overview';
  * overview. Its primary verb sends the post to the owner's Instapaper, which is where they read;
  * the original stays one quiet link away. An article that came in through Instapaper's To Reader
  * folder is the same row with its site as the eyebrow and "via Instapaper" closing the meta line —
- * every verb, Send included, is the one a newsletter row has.
+ * every verb, Send included, is the one a newsletter row has. One just sent from another post's
+ * Further reading is here before its text: a waiting line, no read time, and Send held.
  *
  * A research post is the same row in four more states. While its report is being written it is
  * the question with a waiting line, Send held (there is nothing to save yet) and a Session link —
@@ -168,20 +171,30 @@ function gistLineClass(post: ReaderPostListItem, state: ReaderSummaryState): str
   return placeholderGistClass;
 }
 
+/** How the stamp says a summary's kind was picked. No entry — nothing was picked — adds nothing. */
+const PICK_STAMPS: ReadonlyMap<string | null, string> = new Map([
+  ['picked', 'auto-picked'],
+  ['failed', 'auto-pick failed'],
+]);
+
 /**
  * Where the summary came from: the model, the prompt it was written under, and when. Stored since
  * the first tick and drawn here because a re-summarised row has to visibly change version —
  * otherwise "I re-ran it" and "nothing happened" look the same. A roundup's or an Alerts post's
  * version is named with its kind ("roundup prompt v1"): each kind's prompt is versioned apart, so
- * the number alone would not say which prompt. An essay's reads as it always has.
+ * the number alone would not say which prompt. An essay's reads as it always has — unless its kind
+ * was picked for it: then the prompt names its kind whatever it is, followed by whether the pick
+ * worked, since that stamp is where the owner sees what Auto-pick chose.
  */
 function summaryStamp(post: ReaderPostListItem, now: Date): string | null {
   const parts: string[] = [];
   if (post.model !== null) parts.push(post.model);
   if (post.prompt_version !== null) {
     const kind = summaryKindOf(post);
-    const prompt = kind === 'essay' ? 'prompt' : `${kind} prompt`;
+    const pick = PICK_STAMPS.get(post.summary_kind_pick);
+    const prompt = kind === 'essay' && pick === undefined ? 'prompt' : `${kind} prompt`;
     parts.push(`${prompt} v${String(post.prompt_version)}`);
+    if (pick !== undefined) parts.push(pick);
   }
   if (post.summarized_at !== null) parts.push(formatPostDate(post.summarized_at, now));
   return parts.length === 0 ? null : parts.join(' · ');
@@ -309,6 +322,9 @@ export function PostRow({
   // goes: running, refused, or silent. It has no summary state worth reading until then.
   const awaitingReport = phase !== undefined && phase !== 'done';
   const noReport = researchRetryable(phase);
+  // An article sent to the Reader is on the list before its text is fetched.
+  const awaitingArticle = isAwaitingArticle(post);
+  const awaitingBody = awaitingReport || awaitingArticle;
   // A re-summarising row keeps its previous overview too: the panel is about the summary that is
   // being replaced, and pulling it out from under the owner mid-run would be the same blanking
   // the pending gist avoids.
@@ -492,18 +508,25 @@ export function PostRow({
                 <span className={eyebrowClass}>{postEyebrow(post, publications)}</span>
                 <span className={metaClass}>
                   {formatPostDate(post.received_at, now)}
-                  {/* No body until the report lands, so no read time to promise. */}
-                  {!awaitingReport && ` · ${formatReadMinutes(post.word_count)}`}
+                  {/* No body yet, so no read time to promise. */}
+                  {!awaitingBody && ` · ${formatReadMinutes(post.word_count)}`}
                   {isInstapaperPost(post) && ` · ${VIA_INSTAPAPER}`}
                 </span>
-                <PostMarkers state={state} phase={phase} sent={post.instapaper_sent_at !== null} />
+                <PostMarkers
+                  state={state}
+                  phase={phase}
+                  fetching={awaitingArticle}
+                  sent={post.instapaper_sent_at !== null}
+                />
               </div>
               <p className={titleClass}>{post.title}</p>
               {alertsRow ? (
                 <AlertsLine read={read} superseded={state === 'pending'} />
               ) : (
-                <p className={awaitingReport ? placeholderGistClass : gistLineClass(post, state)}>
-                  {researchLine(post, phase) ?? gistOrPlaceholder(post, state, now)}
+                <p className={awaitingBody ? placeholderGistClass : gistLineClass(post, state)}>
+                  {awaitingArticle
+                    ? articleArrivalLine(post, now)
+                    : (researchLine(post, phase) ?? gistOrPlaceholder(post, state, now))}
                 </p>
               )}
             </ClickableCard>

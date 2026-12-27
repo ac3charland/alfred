@@ -12,9 +12,8 @@ const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as cons
 const WEEKDAY_ORDER: readonly Weekday[] = [0, 1, 2, 3, 4, 5, 6];
 
 /**
- * Unique weekdays in ascending Sun→Sat order. Filtering the fixed 0–6 order avoids
- * `Array#sort` (the repo bans the mutating form, and `toSorted` needs ES2023 > the ES2022
- * target — see `lib/tree`). Shared by the engine and the preset bridge.
+ * Unique weekdays in ascending Sun→Sat order: filtering the fixed 0–6 order both sorts and
+ * dedupes. Shared by the engine and the preset bridge.
  */
 export function sortedWeekdays(byweekday: readonly Weekday[]): Weekday[] {
   const set = new Set(byweekday);

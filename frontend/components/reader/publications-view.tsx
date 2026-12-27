@@ -15,8 +15,8 @@ import {
   matchesCandidateQuery,
   matchesPublicationQuery,
 } from '@/components/reader/publications-search';
-import { settle } from '@/components/reader/publications-settle';
 import { useNow } from '@/lib/hooks/use-now';
+import { settle } from '@/lib/settle';
 import {
   useReaderCandidates,
   useReaderPublications,

@@ -7,13 +7,7 @@ import pg, { type Client } from 'pg';
 import { type AssertionResult, attempt } from './assertions.ts';
 import type { Cluster } from './cluster.ts';
 import { LEDGER_TABLE, appliedMigrations, applyMigration, deployMigrations } from './deploy.ts';
-import {
-  MIGRATIONS_DIR,
-  applyMigrations,
-  bootstrapSupabase,
-  migrationFiles,
-  sorted,
-} from './migrate.ts';
+import { MIGRATIONS_DIR, applyMigrations, bootstrapSupabase, migrationFiles } from './migrate.ts';
 
 /** Every migration basename in apply order — what a fully-deployed database's ledger must hold. */
 function allMigrationNames(): string[] {
@@ -132,7 +126,8 @@ export async function runDeployAssertions(cluster: Cluster): Promise<AssertionRe
         const first = await deployMigrations(client);
         expectSame('first run', first.apply, names);
         if (first.baseline.length > 0) throw new Error('an empty database must not be baselined');
-        expectSame('ledger after first run', sorted(await appliedMigrations(client)), names);
+        const ledger = await appliedMigrations(client);
+        expectSame('ledger after first run', ledger.toSorted(), names);
 
         // The whole point of the ledger: running the pipeline again (a second merge, a re-run of
         // the workflow) must apply nothing rather than replay `0001`.
@@ -168,7 +163,8 @@ export async function runDeployAssertions(cluster: Cluster): Promise<AssertionRe
         const plan = await deployMigrations(client, { baseline: adoptionPoint(names) });
         expectSame('adopted', plan.baseline, throughBaseline(names));
         expectSame('applied', plan.apply, afterBaseline(names));
-        expectSame('ledger', sorted(await appliedMigrations(client)), names);
+        const ledger = await appliedMigrations(client);
+        expectSame('ledger', ledger.toSorted(), names);
 
         // Adoption is one-time: the next merge is an ordinary no-op, with no baseline passed.
         const next = await deployMigrations(client);

@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { ReaderPublicationListItem } from '@/lib/types';
 
 /** Substack's own platform sender (the weekly stats digest) — never a roster entry, so it is
@@ -40,10 +39,9 @@ export function gmailFilterQuery(publications: ReaderPublicationListItem[]): str
   if (enabledHandles.length === 0) return null;
 
   const hasSubstack = enabledHandles.some((handle) => domainOf(handle) === SUBSTACK_DOMAIN);
-  const otherHandles = stableSorted(
-    enabledHandles.filter((handle) => domainOf(handle) !== SUBSTACK_DOMAIN),
-    (a, b) => a.localeCompare(b),
-  );
+  const otherHandles = enabledHandles
+    .filter((handle) => domainOf(handle) !== SUBSTACK_DOMAIN)
+    .toSorted((a, b) => a.localeCompare(b));
 
   const clauses = hasSubstack
     ? [...otherHandles, `*@${SUBSTACK_DOMAIN} AND -${SUBSTACK_STATS_HANDLE}`]

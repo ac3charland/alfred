@@ -3,7 +3,6 @@
 import * as React from 'react';
 
 import { createFolder, deleteFolder, updateFolder } from '@/lib/api-client';
-import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -98,9 +97,9 @@ export function FoldersProvider({
   // The sidebar's display order is the manual rank (ALF-153). Sorting HERE — rather than in
   // each consumer — means an optimistic reorder re-sorts the list the instant it dispatches,
   // and every reader (the sidebar, the row menu's "Move to…", the command palette) shows the
-  // same order. `stableSorted` leaves folders that tie in their seeded order.
+  // same order. `toSorted` leaves folders that tie in their seeded order.
   const orderedFolders = React.useMemo(
-    () => stableSorted(folders, (a, b) => a.sort_order - b.sort_order),
+    () => folders.toSorted((a, b) => a.sort_order - b.sort_order),
     [folders],
   );
 

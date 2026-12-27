@@ -142,6 +142,7 @@ describe('createReaderPublication', () => {
       domain: 'example.com',
       source: 'owner',
       enabled: true,
+      summary_kind: null,
     });
   });
 

@@ -8,7 +8,7 @@ import { changedPathsSinceTrunk, gatherDemos } from './demos.ts';
 /**
  * A rename is where the changed-file diff can lie: git's default rename detection reports only
  * the destination, so moving code into `docs/` looks like a pure docs change. That would hand a
- * code-changing branch the docs-only exemption from `branch-folder`. Driven through a real repo,
+ * code-changing branch the prose-only exemption from `branch-folder`. Driven through a real repo,
  * because the bug is in git's own defaults rather than in our logic.
  */
 let repo: string;
@@ -71,7 +71,7 @@ it('sees the deleted source when code is moved into docs/', () => {
   const changed = changedPathsSinceTrunk(gitEnvironment());
   expect(changed).toContain('frontend/e2e/tasks.spec.ts');
 
-  // …so the branch is NOT docs-only and still owes a demo, even though every path git
+  // …so the branch is NOT prose-only and still owes a demo, even though every path git
   // reported by default lived under docs/.
   const demos = gatherDemos(
     path.join(repo, 'docs/demos'),
@@ -80,7 +80,7 @@ it('sees the deleted source when code is moved into docs/', () => {
     changed,
     false,
   );
-  expect(demos.hasChangesOutsideDocs).toBe(true);
+  expect(demos.hasCodeChanges).toBe(true);
 });
 
 /**

@@ -8,6 +8,7 @@
  */
 import type { DigestTaskRow } from '../due';
 import type { DigestAsk, DigestFacts } from '../facts';
+import type { DigestQueueRow } from '../threads';
 
 const WIRE_NULL = JSON.parse('null') as null;
 
@@ -102,6 +103,105 @@ export function quietFacts(planHtml: string): DigestFacts {
   };
 }
 
+let queued = 0;
+/** One queued message, as `digest_facts` returns it in `comms.queue`. */
+export function queueRow(
+  tier: DigestQueueRow['tier'],
+  sender: string,
+  text: string,
+  at: string,
+  thread: { account: string; kind: string; key: string },
+): DigestQueueRow {
+  queued += 1;
+  return {
+    id: `q-${String(queued).padStart(3, '0')}`,
+    tier,
+    account_id: thread.account,
+    account_kind: thread.kind,
+    thread_key: thread.key,
+    received_at: at,
+    sender,
+    account: thread.account,
+    ask: text,
+  };
+}
+
+/**
+ * A Saturday whose queue is mostly threads: Dana's three-message invoice thread (ASAP because its
+ * oldest message is), Mom's iMessage chat split by a quiet night into two, and two Whenever
+ * messages on one thread. The RPC's per-message `counts` and `asks` ride along as it sends them,
+ * so dropping `queue` gives the same morning as an RPC from before threads.
+ */
+export function threadedFacts(planHtml: string): DigestFacts {
+  const invoice = { account: 'RealPlay', kind: 'gmail', key: 'invoice' };
+  const mom = { account: 'iMessage', kind: 'imessage', key: 'mom' };
+  const walkthrough = { account: 'personal', kind: 'gmail', key: 'walkthrough' };
+  const draft = { account: 'personal', kind: 'gmail', key: 'draft' };
+  const momAsks = 'Asking whether you’re coming Sunday — wants a yes or no.';
+  const queue = [
+    queueRow(
+      'today',
+      'Dana Whitfield',
+      'Sent the revised invoice — see attached.',
+      '2026-11-07T12:02:00Z',
+      invoice,
+    ),
+    queueRow(
+      'today',
+      'Marco Ruiz',
+      'Wants the PO number confirmed too.',
+      '2026-11-07T11:40:00Z',
+      invoice,
+    ),
+    queueRow(
+      'asap',
+      'Dana Whitfield',
+      'Needs the Q3 invoice approved before the 5pm billing run.',
+      '2026-11-07T11:14:00Z',
+      invoice,
+    ),
+    queueRow('today', 'Mom', momAsks, '2026-11-07T10:02:00Z', mom),
+    queueRow('today', 'Mom', 'Sunday? Let me know.', '2026-11-07T09:50:00Z', mom),
+    queueRow(
+      'today',
+      'Priya Raghavan',
+      'Waiting on your availability for the Thursday walkthrough.',
+      '2026-11-06T22:00:00Z',
+      walkthrough,
+    ),
+    queueRow('today', 'Mom', 'Can you pick up the cake on your way?', '2026-11-06T20:00:00Z', mom),
+    queueRow(
+      'whenever',
+      'Jae-won Sohn',
+      'Wants your notes on the draft before he circulates it.',
+      '2026-10-12T15:00:00Z',
+      draft,
+    ),
+    queueRow('whenever', 'Jae-won Sohn', 'Any thoughts yet?', '2026-10-10T15:00:00Z', draft),
+  ];
+  return {
+    ...normalFacts(planHtml),
+    comms: {
+      counts: { asap: 1, today: 6, whenever: 2 },
+      asks: [
+        ask('asap', 'Dana Whitfield', 'Needs the Q3 invoice approved before the 5pm billing run.'),
+        ask('today', 'Dana Whitfield', 'Sent the revised invoice — see attached.'),
+        ask('today', 'Marco Ruiz', 'Wants the PO number confirmed too.'),
+        ask('today', 'Mom', momAsks),
+        ask('today', 'Mom', 'Sunday? Let me know.'),
+      ],
+      queue,
+    },
+  };
+}
+
+/** {@link threadedFacts} as an RPC from before threads sends it: no `queue`. */
+export function unthreadedFacts(planHtml: string): DigestFacts {
+  const facts = threadedFacts(planHtml);
+  const { queue: _dropped, ...legacy } = facts.comms;
+  return { ...facts, comms: legacy };
+}
+
 /** One reference state: the facts, the instant, and the opener a model would have written. */
 export interface DigestState {
   facts: DigestFacts;
@@ -123,5 +223,7 @@ export function digestStates(planHtml: string): Record<string, DigestState> {
     'model-unavailable': { facts: normalFacts(planHtml), now: SATURDAY, opener: undefined },
     'no-plan': { facts: noPlanFacts(planHtml), now: SATURDAY, opener: OPENERS.noPlan },
     quiet: { facts: quietFacts(planHtml), now: SUNDAY, opener: OPENERS.quiet },
+    threaded: { facts: threadedFacts(planHtml), now: SATURDAY, opener: OPENERS.normal },
+    unthreaded: { facts: unthreadedFacts(planHtml), now: SATURDAY, opener: OPENERS.normal },
   };
 }

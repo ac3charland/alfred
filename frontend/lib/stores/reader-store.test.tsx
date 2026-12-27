@@ -11,7 +11,12 @@ import {
   makeResearchPost,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import type { ReaderHealthSnapshot, ReaderOverview, ReaderPostListItem } from '@/lib/types';
+import type {
+  FurtherReadingSendResult,
+  ReaderHealthSnapshot,
+  ReaderOverview,
+  ReaderPostListItem,
+} from '@/lib/types';
 
 import {
   ARCHIVE_READ_LIMIT,
@@ -22,11 +27,11 @@ import {
   useArchiveStatus,
   useArchivedPosts,
   useFurtherReadingSendInFlight,
-  useInstapaperConfigured,
   useReaderActions,
   useReaderHealth,
   useReaderHealthReconcileStartedAt,
   useReaderPosts,
+  useReaderSort,
   useWikiSendInFlight,
 } from './reader-store';
 
@@ -111,22 +116,14 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     healthReconcileStartedAt: null,
     wikiSendsInFlight: [],
     furtherSendsInFlight: [],
-    instapaperConfigured: true,
+    sortOrder: 'newest',
   };
 }
 
-function makeWrapper(
-  posts: ReaderPostListItem[],
-  health: ReaderHealthSnapshot = NO_HEALTH,
-  instapaperConfigured = true,
-) {
+function makeWrapper(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HEALTH) {
   return function Wrapper({ children }: { children: React.ReactNode }) {
     return (
-      <ReaderProvider
-        initialPosts={posts}
-        initialHealth={health}
-        instapaperConfigured={instapaperConfigured}
-      >
+      <ReaderProvider initialPosts={posts} initialHealth={health}>
         {children}
       </ReaderProvider>
     );
@@ -1245,6 +1242,68 @@ describe('unarchive', () => {
   });
 });
 
+function useSorted() {
+  return { ...useStore(), sort: useReaderSort(), archived: useArchivedPosts() };
+}
+
+describe('useReaderSort', () => {
+  const older = post({ id: 'p-older', received_at: '2026-09-14T09:00:00.000Z' });
+  const newer = post({ id: 'p-newer', received_at: '2026-09-16T09:00:00.000Z' });
+
+  it('rests at newest first', () => {
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older, newer]) });
+
+    expect(result.current.sort).toBe('newest');
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('orders the reading list oldest first once chosen, and back again', () => {
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older, newer]) });
+
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+    expect(result.current.sort).toBe('oldest');
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-older', 'p-newer']);
+
+    act(() => {
+      result.current.actions.setSortOrder('newest');
+    });
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('leaves the archive newest first whatever the reading list is sorted by', () => {
+    const archived_at = '2026-09-17T09:00:00.000Z';
+    const { result } = renderHook(useSorted, {
+      wrapper: makeWrapper([
+        { ...older, archived_at },
+        { ...newer, archived_at },
+      ]),
+    });
+
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+
+    expect(result.current.archived.map((row) => row.id)).toEqual(['p-newer', 'p-older']);
+  });
+
+  it('keeps the choice through a re-read of the list', async () => {
+    mockApi.fetchReaderPosts.mockResolvedValue([newer, older]);
+    const { result } = renderHook(useSorted, { wrapper: makeWrapper([older]) });
+    act(() => {
+      result.current.actions.setSortOrder('oldest');
+    });
+
+    await act(async () => {
+      result.current.actions.refresh();
+      await flush();
+    });
+
+    expect(result.current.posts.map((row) => row.id)).toEqual(['p-older', 'p-newer']);
+  });
+});
+
 describe('useArchivedPosts', () => {
   it('lists only archived posts, newest arrival first', () => {
     const posts = [
@@ -1649,6 +1708,11 @@ describe('sendPicksToWiki', () => {
   });
 });
 
+/** An article a send to the Reader just wrote, newer than every other row. */
+function sentArticle(): ReaderPostListItem {
+  return post({ id: 'a-1', title: 'Learning Dexterity', received_at: '2099-01-01T00:00:00.000Z' });
+}
+
 describe('sendFurtherReading', () => {
   const ITEMS = makeFurtherReading();
   const [PAPER, ESSAY] = ITEMS.map((item) => item.url) as [string, string];
@@ -1674,13 +1738,18 @@ describe('sendFurtherReading', () => {
   it('sends the destination and links, reconciles the marks from the server row, and toasts nothing', async () => {
     const row = done();
     const saved: ReaderPostListItem = { ...row, further_sent_reader: [PAPER, ESSAY] };
-    mockApi.sendFurtherReading.mockResolvedValue({ post: saved, sent: [PAPER, ESSAY], unsent: [] });
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: saved,
+      sent: [PAPER, ESSAY],
+      unsent: [],
+      articles: [],
+    });
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
 
     await act(async () => {
       await expect(
         result.current.actions.sendFurtherReading('p-1', 'reader', [PAPER, ESSAY]),
-      ).resolves.toEqual({ post: saved, sent: [PAPER, ESSAY], unsent: [] });
+      ).resolves.toEqual({ post: saved, sent: [PAPER, ESSAY], unsent: [], articles: [] });
     });
 
     expect(mockApi.sendFurtherReading).toHaveBeenCalledWith('p-1', {
@@ -1717,6 +1786,7 @@ describe('sendFurtherReading', () => {
         post: saved,
         sent: [PAPER],
         unsent: urls.slice(1),
+        articles: [],
         failure,
       });
       const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
@@ -1737,6 +1807,7 @@ describe('sendFurtherReading', () => {
       post: { ...row, further_sent_reader: [PAPER] },
       sent: [PAPER],
       unsent: [ESSAY],
+      articles: [],
       failure: "Instapaper didn't answer",
     });
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
@@ -1789,7 +1860,7 @@ describe('sendFurtherReading', () => {
 
   it('holds the in-flight mark for this post alone, refuses a second send, and clears it after', async () => {
     const row = done();
-    const sending = deferred<{ post: ReaderPostListItem; sent: string[]; unsent: string[] }>();
+    const sending = deferred<FurtherReadingSendResult>();
     mockApi.sendFurtherReading.mockReturnValue(sending.promise);
     const { result } = renderHook(
       () => ({
@@ -1818,7 +1889,12 @@ describe('sendFurtherReading', () => {
     expect(mockApi.sendFurtherReading).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      sending.settle({ post: { ...row, further_sent_reader: [PAPER] }, sent: [PAPER], unsent: [] });
+      sending.settle({
+        post: { ...row, further_sent_reader: [PAPER] },
+        sent: [PAPER],
+        unsent: [],
+        articles: [],
+      });
       await first;
     });
     expect(result.current.inFlight).toBe(false);
@@ -1826,7 +1902,7 @@ describe('sendFurtherReading', () => {
 
   it('is not undone by a focus refetch that left before the send landed', async () => {
     const row = done();
-    const sending = deferred<{ post: ReaderPostListItem; sent: string[]; unsent: string[] }>();
+    const sending = deferred<FurtherReadingSendResult>();
     const reading = deferred<ReaderPostListItem[]>();
     mockApi.sendFurtherReading.mockReturnValue(sending.promise);
     mockApi.fetchReaderPosts.mockReturnValue(reading.promise);
@@ -1840,7 +1916,12 @@ describe('sendFurtherReading', () => {
       result.current.actions.refresh();
     });
     await act(async () => {
-      sending.settle({ post: { ...row, further_sent_reader: [PAPER] }, sent: [PAPER], unsent: [] });
+      sending.settle({
+        post: { ...row, further_sent_reader: [PAPER] },
+        sent: [PAPER],
+        unsent: [],
+        articles: [],
+      });
       await send;
     });
     await act(async () => {
@@ -1849,6 +1930,84 @@ describe('sendFurtherReading', () => {
     });
 
     expect(result.current.posts[0]?.further_sent_reader).toEqual([PAPER]);
+  });
+
+  describe('the articles a send to the Reader puts on the list', () => {
+    it('adds each one as soon as the send answers', async () => {
+      const row = done();
+      const waiting = sentArticle();
+      mockApi.sendFurtherReading.mockResolvedValue({
+        post: { ...row, further_sent_reader: [PAPER] },
+        sent: [PAPER],
+        unsent: [],
+        articles: [waiting],
+      });
+      const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
+
+      await act(async () => {
+        await result.current.actions.sendFurtherReading('p-1', 'reader', [PAPER]);
+      });
+
+      expect(result.current.posts.map((held) => held.id)).toEqual(['a-1', 'p-1']);
+      expect(result.current.count).toBe(2);
+      expect(result.current.posts[1]?.further_sent_reader).toEqual([PAPER]);
+    });
+
+    it('brings back one already held in the archive rather than adding a second row', async () => {
+      const row = done();
+      const waiting = sentArticle();
+      mockApi.sendFurtherReading.mockResolvedValue({
+        post: row,
+        sent: [PAPER],
+        unsent: [],
+        articles: [waiting],
+      });
+      const { result } = renderHook(() => ({ ...useStore(), archived: useArchivedPosts() }), {
+        wrapper: makeWrapper([row, { ...waiting, archived_at: '2026-09-18T10:00:00.000Z' }]),
+      });
+      expect(result.current.archived).toHaveLength(1);
+
+      await act(async () => {
+        await result.current.actions.sendFurtherReading('p-1', 'reader', [PAPER]);
+      });
+
+      expect(result.current.posts.map((held) => held.id)).toEqual(['a-1', 'p-1']);
+      expect(result.current.archived).toEqual([]);
+    });
+
+    it('keeps it through a refetch that left before it existed, and defers to the next one', async () => {
+      const row = done();
+      const waiting = sentArticle();
+      const reading = deferred<ReaderPostListItem[]>();
+      mockApi.sendFurtherReading.mockResolvedValue({
+        post: row,
+        sent: [PAPER],
+        unsent: [],
+        articles: [waiting],
+      });
+      mockApi.fetchReaderPosts.mockReturnValueOnce(reading.promise);
+      const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
+
+      act(() => {
+        result.current.actions.refresh();
+      });
+      await act(async () => {
+        await result.current.actions.sendFurtherReading('p-1', 'reader', [PAPER]);
+      });
+      await act(async () => {
+        reading.settle([row]);
+        await flush();
+      });
+      expect(result.current.posts.map((held) => held.id)).toEqual(['a-1', 'p-1']);
+
+      // The next read left after it was written, so the tick's filled row replaces it.
+      mockApi.fetchReaderPosts.mockResolvedValue([{ ...waiting, word_count: 900 }, row]);
+      await act(async () => {
+        result.current.actions.refresh();
+        await flush();
+      });
+      expect(result.current.posts[0]?.word_count).toBe(900);
+    });
   });
 });
 
@@ -2006,14 +2165,5 @@ describe('sendToInstapaper', () => {
       await sent;
     });
     expect(result.current.posts).toHaveLength(0);
-  });
-});
-
-describe('useInstapaperConfigured', () => {
-  it.each([true, false])('reports what the shell said about this deployment (%s)', (configured) => {
-    const { result } = renderHook(() => useInstapaperConfigured(), {
-      wrapper: makeWrapper([], NO_HEALTH, configured),
-    });
-    expect(result.current).toBe(configured);
   });
 });

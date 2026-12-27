@@ -8,7 +8,7 @@
  *
  * `--opener-input` prints instead the JSON the model would be handed for the opener.
  *
- * States: normal, model-unavailable, no-plan, quiet. Deterministic, so a demo doc can exec it.
+ * States: normal, model-unavailable, no-plan, quiet, threaded, unthreaded. Deterministic, so a demo doc can exec it.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

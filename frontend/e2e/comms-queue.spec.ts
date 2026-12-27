@@ -367,3 +367,161 @@ test.describe('the FYI shelf, read as conversations', () => {
     await expect(opened.getByTestId('comms-row').last()).toContainText('Potluck — who is in?');
   });
 });
+
+/**
+ * Dana's invoice thread: three queued messages on one key — her ASAP ask, then two Today
+ * follow-ups — which the queue draws, counts and acts on as one obligation.
+ */
+const minutesBefore = (minutes: number): string =>
+  new Date(Date.now() - minutes * 60 * 1000).toISOString();
+
+const INVOICE_THREAD = [
+  makeCommMessage(REALPLAY.id, {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001',
+    thread_key: 'q3-invoice',
+    tier: 'asap',
+    judged_by: 'model',
+    sender_handle: 'dana@realplay.example',
+    sender_name: 'Dana W.',
+    body: 'Can you approve the Q3 invoice before the 5pm billing run?',
+    ask: 'Needs the Q3 invoice approved before the 5pm billing run.',
+    rfc822_message_id: '<q3-invoice-99@realplay.example>',
+    received_at: minutesBefore(50),
+  }),
+  makeCommMessage(REALPLAY.id, {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000002',
+    thread_key: 'q3-invoice',
+    tier: 'today',
+    judged_by: 'model',
+    sender_handle: 'marco@realplay.example',
+    sender_name: 'Marco Ruiz',
+    body: 'Can you confirm the PO number too?',
+    ask: 'Wants the PO number confirmed too.',
+    received_at: minutesBefore(30),
+  }),
+  makeCommMessage(REALPLAY.id, {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000003',
+    thread_key: 'q3-invoice',
+    tier: 'today',
+    judged_by: 'model',
+    sender_handle: 'dana@realplay.example',
+    sender_name: 'Dana W.',
+    body: 'Revised invoice attached.',
+    ask: 'Sent the revised invoice — see attached.',
+    received_at: minutesBefore(10),
+  }),
+];
+const THREAD_IDS = new Set(INVOICE_THREAD.map((row) => row.id));
+
+const THREADED_DAY = {
+  commAccounts: [PERSONAL, REALPLAY, IMESSAGE],
+  commMessages: [...INVOICE_THREAD, TODAY_ROW],
+  commVerdicts: [],
+  commPeople: [DANA],
+  commHandles: [DANA_HANDLE],
+};
+
+test.describe('the Comms queue in threads', () => {
+  test('draws a thread as one ASAP row and counts it once, in the tier and the badge', async ({
+    page,
+    seed,
+  }) => {
+    await seed(THREADED_DAY);
+    await page.goto('/comms');
+
+    const thread = page.getByRole('button', { name: /3 messages/ });
+    await expect(
+      page.getByRole('region', { name: 'ASAP' }).getByRole('button', { name: /3 messages/ }),
+    ).toBeVisible();
+    await expect(thread).toContainText(
+      'Dana Whitfield: Needs the Q3 invoice approved before the 5pm billing run.',
+    );
+    await expect(page.getByLabel('1 in ASAP')).toHaveText('1');
+    await expect(page.getByLabel('1 in Today')).toHaveText('1');
+    await expect(page.getByLabel('2 waiting for a reply').first()).toHaveText('2');
+  });
+
+  test('"Not replying" on the thread clears every message in it and drops the badge by one', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed(THREADED_DAY);
+    await page.goto('/comms');
+
+    await page.getByRole('button', { name: /3 messages/ }).click();
+    await page
+      .getByTestId('comms-thread-verbs')
+      .getByRole('button', { name: 'Not replying' })
+      .click();
+
+    await expect(page.getByLabel('0 in ASAP')).toHaveText('0');
+    await expect(page.getByLabel('1 waiting for a reply').first()).toHaveText('1');
+    await expect
+      .poll(async () => {
+        const { commMessages } = await storedState(request);
+        return commMessages.filter((row) => THREAD_IDS.has(row.id)).map((row) => row.cleared_by);
+      })
+      .toEqual(['not_replying', 'not_replying', 'not_replying']);
+    const { commCorrections } = await storedState(request);
+    expect(commCorrections).toHaveLength(0);
+  });
+
+  test('"Change tier" → Today on the thread writes one correction and moves the whole thread', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed(THREADED_DAY);
+    await page.goto('/comms');
+
+    await page.getByRole('button', { name: /3 messages/ }).click();
+    await page
+      .getByTestId('comms-thread-verbs')
+      .getByRole('button', { name: 'Change tier' })
+      .click();
+    await page.getByRole('menuitem', { name: 'Today' }).click();
+
+    await expect(page.getByLabel('0 in ASAP')).toHaveText('0');
+    await expect(page.getByLabel('2 in Today')).toHaveText('2');
+    await expect(
+      page.getByRole('region', { name: 'Today' }).getByRole('button', { name: /3 messages/ }),
+    ).toBeVisible();
+
+    await expect.poll(async () => countCorrections(request)).toBe(1);
+    const { commCorrections, commMessages } = await storedState(request);
+    expect(commCorrections[0]).toMatchObject({
+      kind: 'tier_change',
+      chosen_tier: 'today',
+      model_tier: 'asap',
+    });
+    expect(commMessages.filter((row) => THREAD_IDS.has(row.id)).map((row) => row.tier)).toEqual([
+      'today',
+      'today',
+      'today',
+    ]);
+  });
+
+  test('"Make an Inbox item" on the thread creates one item from the lead and clears it all', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed(THREADED_DAY);
+    await page.goto('/comms');
+
+    await page.getByRole('button', { name: /3 messages/ }).click();
+    await page
+      .getByTestId('comms-thread-verbs')
+      .getByRole('button', { name: 'Make an Inbox item' })
+      .click();
+
+    await expect(page.getByText('Added to Inbox')).toBeVisible();
+    await expect.poll(async () => countItems(request)).toBe(1);
+    const { items, commMessages } = await storedState(request);
+    expect(items[0]?.title).toBe('Needs the Q3 invoice approved before the 5pm billing run.');
+    expect(
+      commMessages.filter((row) => THREAD_IDS.has(row.id)).map((row) => row.cleared_by),
+    ).toEqual(['inbox_item', 'inbox_item', 'inbox_item']);
+  });
+});

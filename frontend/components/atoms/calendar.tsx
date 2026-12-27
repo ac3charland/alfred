@@ -12,8 +12,15 @@ interface CalendarProperties {
   selected: string | null;
   /** Apply a picked date. */
   onSelect: (iso: string) => void;
-  /** Clear the date entirely (the footer's "Clear"). */
-  onClear: () => void;
+  /**
+   * Clear the date entirely (the footer's "Clear"). Without it there is no Clear / Today footer —
+   * for a picker where neither is a valid answer.
+   */
+  onClear?: (() => void) | undefined;
+  /** The earliest pickable day (`YYYY-MM-DD`); earlier days are disabled. */
+  min?: string | undefined;
+  /** The latest pickable day (`YYYY-MM-DD`); later days are disabled. */
+  max?: string | undefined;
   /** Extra controls rendered between the grid and the footer (the due-date picker's time row). */
   children?: React.ReactNode;
 }
@@ -42,13 +49,14 @@ const FULL_MONTHS = [
 /**
  * The due-date picker's month-grid calendar (the design's "Due → calendar" popover). A header
  * with prev/next month navigation, a 7-column Sunday-first grid built by the pure
- * {@link monthGridDays}, and a Clear / Today footer. The selected day reads filled-blue, today
- * reads tinted-blue, in-month days are bright and spill days dim — matching the spec's tints.
+ * {@link monthGridDays}, and a Clear / Today footer (only when `onClear` is given). The selected
+ * day reads filled-blue, today reads tinted-blue, in-month days are bright and spill days dim;
+ * days outside `min` / `max` are disabled and drawn in the spill colour.
  *
  * Stateless about persistence: it reports picks via `onSelect` / `onClear` and lets the caller
  * auto-save. Only the *visible* month is local state, seeded from the selection (or today).
  */
-export function Calendar({ selected, onSelect, onClear, children }: CalendarProperties) {
+export function Calendar({ selected, onSelect, onClear, min, max, children }: CalendarProperties) {
   const today = todayISODate();
   // The month in view — seeded from the selection so opening a dated chip lands on its month.
   const [view, setView] = React.useState(() => {
@@ -110,10 +118,13 @@ export function Calendar({ selected, onSelect, onClear, children }: CalendarProp
         {cells.map((cell) => {
           const isToday = cell.iso === today;
           const isSelected = cell.iso === selected;
+          const outOfRange =
+            (min !== undefined && cell.iso < min) || (max !== undefined && cell.iso > max);
           return (
             <button
               key={cell.iso}
               type="button"
+              disabled={outOfRange}
               aria-label={`${FULL_MONTHS[parseDueDate(cell.iso).getMonth()] ?? ''} ${String(cell.day)}, ${cell.iso.slice(0, 4)}`}
               aria-pressed={isSelected}
               onClick={() => {
@@ -121,14 +132,16 @@ export function Calendar({ selected, onSelect, onClear, children }: CalendarProp
               }}
               className={cn(
                 'flex h-8 items-center justify-center rounded-md text-[13px] transition-colors motion-reduce:transition-none',
-                'hover:bg-white/[0.07]',
+                outOfRange ? 'cursor-not-allowed' : 'hover:bg-white/[0.07]',
                 isSelected
                   ? 'bg-accent-blue font-semibold text-background'
-                  : isToday
-                    ? 'bg-[rgba(96,165,250,0.28)] font-semibold text-white'
-                    : cell.inMonth
-                      ? 'text-[#cdd6e4]'
-                      : 'text-[#46526c]',
+                  : outOfRange
+                    ? 'text-[#46526c]'
+                    : isToday
+                      ? 'bg-[rgba(96,165,250,0.28)] font-semibold text-white'
+                      : cell.inMonth
+                        ? 'text-[#cdd6e4]'
+                        : 'text-[#46526c]',
               )}
             >
               {cell.day}
@@ -139,25 +152,27 @@ export function Calendar({ selected, onSelect, onClear, children }: CalendarProp
 
       {children}
 
-      {/* Footer: Clear (left) · Today (right). */}
-      <div className="mt-2 flex items-center justify-between px-1">
-        <button
-          type="button"
-          onClick={onClear}
-          className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
-        >
-          Clear
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onSelect(today);
-          }}
-          className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
-        >
-          Today
-        </button>
-      </div>
+      {/* Footer: Clear (left) · Today (right) — only where clearing is an answer. */}
+      {onClear === undefined ? null : (
+        <div className="mt-2 flex items-center justify-between px-1">
+          <button
+            type="button"
+            onClick={onClear}
+            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSelect(today);
+            }}
+            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
+          >
+            Today
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@
  */
 import { type SupabaseEnv, fetchJson, restQueryUrl } from '../supabase';
 import type { DigestTaskRow } from './due';
+import type { DigestQueueRow } from './threads';
 
 /** One ask in the queue, as the RPC returns it: ASAP then Today, newest first, at most five. */
 export interface DigestAsk {
@@ -20,8 +21,14 @@ export interface DigestFacts {
   /** Every active task, plus any non-active direct parent of one. */
   tasks: DigestTaskRow[];
   comms: {
+    /** Per-message counts and asks — the fallback for an RPC that predates `queue`. */
     counts: { asap: number; today: number; whenever: number };
     asks: DigestAsk[];
+    /**
+     * Every queued message, newest first (at most 500), for the digest to group into threads the
+     * way the Comms view does. Absent from an RPC that predates it.
+     */
+    queue?: DigestQueueRow[];
   };
   /** Reader posts not archived. */
   reader_waiting: number;
@@ -72,6 +79,18 @@ const ASK: Record<string, Guard> = {
   received_at: isString,
 };
 
+const QUEUE_ROW: Record<string, Guard> = {
+  id: isString,
+  tier: oneOf('asap', 'today', 'whenever'),
+  account_id: isString,
+  account_kind: nullable(isString),
+  thread_key: isString,
+  received_at: isString,
+  sender: nullable(isString),
+  account: nullable(isString),
+  ask: nullable(isString),
+};
+
 /** The first problem with an RPC answer, or undefined when it is a {@link DigestFacts}. */
 export function factsProblem(value: unknown): string | undefined {
   if (!isRecord(value)) return 'not an object';
@@ -83,6 +102,13 @@ export function factsProblem(value: unknown): string | undefined {
   }
   const asks = comms['asks'];
   if (!Array.isArray(asks) || !asks.every((row) => hasShape(row, ASK))) return 'bad comms asks';
+  const queue = comms['queue'];
+  if (
+    queue !== undefined &&
+    (!Array.isArray(queue) || !queue.every((row) => hasShape(row, QUEUE_ROW)))
+  ) {
+    return 'bad comms queue';
+  }
   if (!isCount(reader)) return 'bad reader_waiting';
   if (plan !== null && !hasShape(plan, { id: isString, uploaded_at: isString, html: isString })) {
     return 'bad plan';

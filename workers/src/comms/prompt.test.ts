@@ -228,7 +228,7 @@ describe('the system prompt', () => {
 
     // Every section is present, and each one starts after the one before it.
     expect(order.every((at) => at > 0)).toBe(true);
-    expect(order.every((at, index) => index === 0 || at > (order[index - 1] ?? 0))).toBe(true);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
   });
 
   it('defines all four tiers by what they claim of the owner', () => {

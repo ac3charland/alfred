@@ -306,17 +306,22 @@ export type FurtherReadingDestination = 'reader' | 'instapaper';
  * Instapaper confirmed and those that did not go, and — when some did not — what stopped them, in
  * words that finish the owner's toast ("Sent 1 of 2 to Reader — Instapaper didn't answer for the
  * other"). A ticked link a re-summarise has since dropped is in neither list.
+ *
+ * `articles` are the reading-list posts of the links sent to the Reader, there before their text
+ * is. One whose post could not be written is simply missing: the link is saved, so the Worker's
+ * tick brings it in. Empty for a send to Instapaper.
  */
 export interface FurtherReadingSendResult {
   post: ReaderPostListItem;
   sent: string[];
   unsent: string[];
+  articles: ReaderPostListItem[];
   failure?: string;
 }
 
 /**
- * Which question the summariser asks of a publication's mail — `reader_publications.summary_kind`
- * — and the kind a post's summary was written under (`reader_posts.summary_kind`, null on one
+ * Which question the summariser asks of a publication's posts — `reader_publications.summary_kind`,
+ * null when none is pinned and each post's is picked — and the kind a post's summary was written under (`reader_posts.summary_kind`, null on one
  * written before kinds existed, read as `essay`). Both columns are CHECKed text, so the union is
  * declared by hand. Mirrors `workers/src/reader/types.ts`.
  */
@@ -398,3 +403,12 @@ export interface WikiPageBody {
   blob_oid: string;
   body: string;
 }
+
+/**
+ * The morning digest's pause, as the route returns it: present = a pause was stored (it may have
+ * expired — see `isDigestPaused`), `resume_on` null = no end date.
+ */
+export type DigestPause = Pick<
+  Database['public']['Tables']['digest_pause']['Row'],
+  'paused_at' | 'resume_on'
+>;

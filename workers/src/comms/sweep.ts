@@ -28,6 +28,7 @@
  * alfred could not judge is unknown, and unknown is not nothing.
  */
 import { type ClassifierEnv, type JsonOutcome, classifyJson } from '../classifier';
+import { type ClassifierVars, readClassifierVars } from '../classifier-config';
 import type { SupabaseEnv } from '../supabase';
 import { EXAMPLE_WINDOW, selectCommExamples } from './examples';
 import { COMMS_PROMPT_VERSION, buildCommsRequest, resolveSender } from './prompt';
@@ -123,8 +124,9 @@ export const REQUEST_FAILURE =
 export const CONFIG_FAILURE = 'comms classifier: aborting the sweep — a required var is not set';
 
 /** The database, the model credential, and the zone a relative deadline resolves against. */
-export interface CommsSweepEnv extends SupabaseEnv, ClassifierEnv {
-  CLASSIFIER_TIMEZONE: string;
+export interface CommsSweepEnv extends SupabaseEnv, Pick<ClassifierEnv, 'ANTHROPIC_API_KEY'> {
+  CLASSIFIER_MODEL?: string;
+  CLASSIFIER_TIMEZONE?: string;
 }
 
 /** What one sweep did. `aborted` means a configuration fault stopped it before it spent anything. */
@@ -159,24 +161,6 @@ interface SweepContext {
 /** An empty tally, so every early return reports the same shape. */
 function emptySummary(aborted: boolean): CommsSweepSummary {
   return { eligible: 0, classified: 0, failed: 0, parked: 0, aborted };
-}
-
-/**
- * Which required bindings did not actually arrive on this deploy.
- *
- * The cast is the point rather than a workaround: `Env` declares the two vars `string`, but a
- * binding is only as real as the deploy makes it — a CLI `--var` that shadows the file's `[vars]`
- * rather than merging with them leaves the field `undefined` with nothing in the type system to
- * say so. Read at the declared type this check is dead code the compiler can prove unreachable;
- * read at the type the runtime can produce, it is the difference between one log line and a
- * classifier that silently judges nothing.
- */
-function unsetVars(env: CommsSweepEnv): string[] {
-  const required = ['CLASSIFIER_MODEL', 'CLASSIFIER_TIMEZONE'] as const;
-  return required.filter((name) => {
-    const value = env[name] as string | undefined;
-    return value === undefined || value === '';
-  });
 }
 
 /**
@@ -419,7 +403,7 @@ async function countAttempt(env: CommsSweepEnv, message: CommMessage): Promise<v
  * disagree in exactly the situation someone is auditing them.
  */
 async function writeVerdict(
-  env: CommsSweepEnv,
+  env: CommsSweepEnv & ClassifierVars,
   message: CommMessage,
   context: SweepContext,
   raw: unknown,
@@ -557,12 +541,14 @@ export async function runCommsSweep(env: CommsSweepEnv, now: Date): Promise<Comm
     return emptySummary(true);
   }
 
-  const missing = unsetVars(env);
-  if (missing.length > 0) {
-    console.error(`${CONFIG_FAILURE}: ${missing.join(', ')}`);
-    await stampHealth(env, { at: now, ok: false, error: `not set: ${missing.join(', ')}` });
+  const config = readClassifierVars(env);
+  if (!config.ok) {
+    const missing = config.missing.join(', ');
+    console.error(`${CONFIG_FAILURE}: ${missing}`);
+    await stampHealth(env, { at: now, ok: false, error: `not set: ${missing}` });
     return emptySummary(true);
   }
+  const ready = { ...env, ...config.vars };
 
   const summary = emptySummary(false);
   // Before the park, so a row that never had a tier is parked in this same tick.
@@ -621,14 +607,14 @@ export async function runCommsSweep(env: CommsSweepEnv, now: Date): Promise<Comm
     // dedicated claim column with its own lease/timeout (so a claim a dead tick never releases is
     // still reclaimable), which is a migration — out of scope for this file.
     const outcome: JsonOutcome = await classifyJson(
-      env,
+      ready,
       buildCommsRequest({
         message,
         account,
         rubric: context.rubric,
         examples: context.examples,
         people: context.people,
-        timeZone: env.CLASSIFIER_TIMEZONE,
+        timeZone: ready.CLASSIFIER_TIMEZONE,
         now,
         // Both producers (`gmail.ts`, `ingest.ts`) write the raw header signal onto the row;
         // this is the one place it is read back off and handed to the prompt as evidence.
@@ -687,7 +673,7 @@ export async function runCommsSweep(env: CommsSweepEnv, now: Date): Promise<Comm
       continue;
     }
 
-    const written = await writeVerdict(env, message, context, outcome.ok, now);
+    const written = await writeVerdict(ready, message, context, outcome.ok, now);
     if (written === 'classified') summary.classified += 1;
     else if (written === 'failed') summary.failed += 1;
   }

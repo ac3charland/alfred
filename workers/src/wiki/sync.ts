@@ -21,7 +21,7 @@
  */
 import type { SupabaseEnv } from '../supabase';
 import { type WikiFetch, type WikiGithubEnv, fetchWikiBlobs, fetchWikiTree } from './graphql';
-import { parsePage, sortedBy, unreadablePage } from './page';
+import { parsePage, unreadablePage } from './page';
 import {
   type WikiPageRow,
   deletePages,
@@ -30,7 +30,8 @@ import {
   writeSyncState,
 } from './store';
 
-export type WikiSyncEnv = WikiGithubEnv & SupabaseEnv;
+/** `WIKI_REPO` is a `[vars]` entry, so it may not have arrived; the run checks before using it. */
+export type WikiSyncEnv = Omit<WikiGithubEnv, 'WIKI_REPO'> & SupabaseEnv & { WIKI_REPO?: string };
 
 /**
  * How many changed pages one run takes, and separately how many removed pages it deletes; the
@@ -86,25 +87,29 @@ async function reconcile(
   doFetch: WikiFetch,
   syncedAt: string,
 ): Promise<Reconciled> {
+  const { WIKI_REPO: repo = '' } = env;
+  if (repo === '') throw new Error('WIKI_REPO is not set');
+  const github: WikiGithubEnv = { GITHUB_TOKEN: env.GITHUB_TOKEN, WIKI_REPO: repo };
+
   const stored = await fetchStoredPages(env, doFetch);
-  const tree = await fetchWikiTree(env, doFetch);
+  const tree = await fetchWikiTree(github, doFetch);
 
   const storedOids = new Map(stored.map((row) => [row.path, row.blob_oid]));
   const inTree = new Set(tree.entries.map((entry) => entry.path));
-  const changed = sortedBy(
-    tree.entries.filter((entry) => storedOids.get(entry.path) !== entry.oid),
-    (entry) => entry.path,
-  );
-  const removed = sortedBy(
-    stored.filter((row) => !inTree.has(row.path)).map((row) => row.path),
-    (path) => path,
-  );
+  // Plain code-unit path order (stable whatever the locale): tree paths are unique.
+  const changed = tree.entries
+    .filter((entry) => storedOids.get(entry.path) !== entry.oid)
+    .toSorted((a, b) => (a.path < b.path ? -1 : 1));
+  const removed = stored
+    .filter((row) => !inTree.has(row.path))
+    .map((row) => row.path)
+    .toSorted();
   const taken = changed.slice(0, WIKI_SYNC_PAGE_CAP);
   const deleted = removed.slice(0, WIKI_SYNC_PAGE_CAP);
 
   if (taken.length > 0) {
     const blobs = await fetchWikiBlobs(
-      env,
+      github,
       doFetch,
       taken.map((entry) => entry.oid),
     );
