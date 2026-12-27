@@ -70,6 +70,7 @@ function answer(
     post: post(sent),
     sent: saved,
     unsent,
+    articles: [],
     ...(failure === undefined ? {} : { failure }),
   };
 }
