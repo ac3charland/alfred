@@ -4,7 +4,7 @@ import type { RealtimePostgresUpdatePayload } from '@supabase/supabase-js';
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
-import { RESEARCH_SEND_MAX } from '@/lib/api/schemas';
+import { ARTICLE_SEND_MAX, RESEARCH_SEND_MAX } from '@/lib/api/schemas';
 import {
   isPastDue,
   lateness,
@@ -12,6 +12,7 @@ import {
   normalizeDueTime,
   parseDueDate,
 } from '@/lib/date-utils';
+import { deploymentGate } from '@/lib/deployment';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { useNow } from '@/lib/hooks/use-now';
 import { rankByPriority } from '@/lib/priority';
@@ -19,6 +20,7 @@ import { nextOccurrence, parseRecurrenceRule } from '@/lib/recurrence';
 import { chunkedSend } from '@/lib/stores/chunked-send';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { useExpansionActions } from '@/lib/stores/expansion-store';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { type SimpleAction, simpleReducer } from '@/lib/stores/reducer-actions';
 import { useResearchConfigured } from '@/lib/stores/research-config';
@@ -26,8 +28,9 @@ import { useToastActions } from '@/lib/stores/toast-store';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import { createClient } from '@/lib/supabase/client';
 import { joinWhenAuthenticated } from '@/lib/supabase/realtime';
+import { isBareLink } from '@/lib/tasks/article-link';
 import { classifierVerdictPatch } from '@/lib/tasks/classification';
-import { dispatchReadiness } from '@/lib/tasks/dispatch';
+import { DispatchRefusedError, dispatchReadiness } from '@/lib/tasks/dispatch';
 import { rankDueToday } from '@/lib/tasks/due-today';
 import { isDispatched, residentFolderId } from '@/lib/tasks/residency';
 import { DEFAULT_TASK_SORT, type TaskSortMode, sortNodesBy } from '@/lib/tasks/task-sort';
@@ -100,21 +103,24 @@ type TaskFieldPatch = Pick<
 /** The types a Classify control can set: `unclassified` is a starting state, not a target. */
 export type ClassifyTarget = Exclude<ItemType, 'unclassified'>;
 
+/** The types dispatch sends somewhere other than a folder or the board, so they carry no labels. */
+const LABEL_FREE_TYPES: ReadonlySet<ClassifyTarget> = new Set(['knowledge', 'research', 'article']);
+
 /**
  * The one coherent PATCH a type change is: `item_type` travels with the clears the new type
  * forbids — chosen from the row's CURRENT type, since that decides which fields it may be
  * carrying. A task's due date is task-only and its time and recurrence are anchored to it, so all
  * three go when it becomes code (the time is sent explicitly so the optimistic row is right
  * before the server answers); a code row's two pre-factory hints are code-only, so both go when it
- * becomes a task. An unclassified, knowledge or research row can carry neither set (the DB
- * CHECKs), so its flip to task or code is a bare `item_type` patch. Becoming knowledge or research clears
- * every label at once — the four the DB forbids, plus `folder_id`, since the row's folder chip
- * draws for any undispatched row that carries one and neither an idea nor a research question has
- * a folder to go to. `priority` is deliberately never cleared: no constraint forbids it, and a
+ * becomes a task. An unclassified, knowledge, research or article row can carry neither set (the
+ * DB CHECKs), so its flip to task or code is a bare `item_type` patch. Becoming knowledge, research
+ * or an article clears every label at once — the four the DB forbids, plus `folder_id`, since the
+ * row's folder chip draws for any undispatched row that carries one and none of the three has a
+ * folder to go to. `priority` is deliberately never cleared: no constraint forbids it, and a
  * mis-classification corrected straight back keeps the level the owner set.
  */
 function classifyPatch(current: ItemType, next: ClassifyTarget): api.UpdateItemInput {
-  if (next === 'knowledge' || next === 'research') {
+  if (LABEL_FREE_TYPES.has(next)) {
     return {
       item_type: next,
       due_date: null,
@@ -198,7 +204,8 @@ interface TaskActions {
    * board card lives in that store), every knowledge item to the wiki in ONE request (one
    * commit, one folder per item), and every research item to the Reader's research route in
    * requests of at most `RESEARCH_SEND_MAX` (each becomes a queued Reader post and fires the
-   * research Routine). Unready items — judged by `dispatchReadiness` — are
+   * research Routine), and every article's link to Instapaper for the Reader in requests of at
+   * most `ARTICLE_SEND_MAX` (the one destination that can refuse some of a request's items). Unready items — judged by `dispatchReadiness` — are
    * filtered out BEFORE anything runs: never sent, never "failures". Gated rows are dropped
    * from this store on success. Resolves with the ids that should STAY SELECTED (unready ∪
    * failed), so the bar keeps exactly the unfinished work in front of the owner.
@@ -312,7 +319,8 @@ interface BulkUnit {
 /**
  * Fan a bulk operation's per-unit requests out with `Promise.allSettled`, then in one upsert
  * apply the server rows for units that succeeded and re-apply the captured snapshot for units
- * that failed (a per-unit rollback). Toasts the count that failed and returns the failed ids.
+ * that failed (a per-unit rollback). Toasts the count that failed and returns the failed ids; when
+ * every failure was a refusal for the same reason, the toast gives that reason too.
  * The optimistic patch is the caller's — this owns only the settle/reconcile step.
  */
 async function applyBulkSettled(
@@ -324,6 +332,7 @@ async function applyBulkSettled(
   const results = await Promise.allSettled(units.map((unit) => unit.request()));
   const reconciled: Item[] = [];
   const failedIds: string[] = [];
+  const reasons = new Set<string | undefined>();
   for (const [index, result] of results.entries()) {
     const unit = units[index];
     if (unit === undefined) continue;
@@ -331,11 +340,17 @@ async function applyBulkSettled(
       reconciled.push(...result.value);
     } else {
       failedIds.push(unit.id);
+      const cause: unknown = result.reason;
+      reasons.add(cause instanceof DispatchRefusedError ? cause.reason : undefined);
       reconciled.push(...unit.snapshot);
     }
   }
   if (reconciled.length > 0) dispatch({ type: 'upsert', items: reconciled });
-  if (failedIds.length > 0) showToast(failureMessage(failedIds.length, units.length));
+  if (failedIds.length > 0) {
+    const message = failureMessage(failedIds.length, units.length);
+    const [reason] = reasons;
+    showToast(reasons.size === 1 && reason !== undefined ? `${message} — ${reason}` : message);
+  }
   return failedIds;
 }
 
@@ -439,6 +454,14 @@ export function TasksProvider({
     researchConfiguredRef.current = researchConfigured;
   }, [researchConfigured]);
 
+  // And whether this instance can save to Instapaper — an article row's readiness, and whether a
+  // capture that is just a link becomes one. Captured the same way.
+  const instapaperConfigured = useInstapaperConfigured();
+  const instapaperConfiguredRef = React.useRef(instapaperConfigured);
+  React.useEffect(() => {
+    instapaperConfiguredRef.current = instapaperConfigured;
+  }, [instapaperConfigured]);
+
   // A create reconciles by swapping the optimistic temp id for the server's, which orphans any
   // UI state still keyed by the old id — a detail panel opened on the row while it saved simply
   // closed when the write landed (ALF-199). So the row's open disclosures are carried across the
@@ -462,7 +485,7 @@ export function TasksProvider({
   // that left the store between the guard and the dispatch is harmlessly dropped.
   React.useEffect(() => {
     const supabase = createClient();
-    const handleUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
+    const landUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
       const row = payload.new;
       const patch = classifierVerdictPatch(
         tasksRef.current.find((task) => task.id === row.id),
@@ -470,6 +493,11 @@ export function TasksProvider({
       );
       if (patch === null) return;
       dispatch({ type: 'patch', ids: [row.id], patch });
+    };
+    const handleUpdate = (payload: RealtimePostgresUpdatePayload<Item>) => {
+      deploymentGate.land(() => {
+        landUpdate(payload);
+      });
     };
 
     const channel = supabase
@@ -496,10 +524,19 @@ export function TasksProvider({
           parentId === undefined
             ? undefined
             : tasksRef.current.find((item) => item.id === parentId);
+        const title = input.title ?? input.text;
+        // A capture that is one link and nothing else is something to read — but only where an
+        // article can be sent on, or the row could never leave the Inbox.
+        const rootType: ItemType =
+          folderId === undefined
+            ? instapaperConfiguredRef.current && isBareLink(title)
+              ? 'article'
+              : 'unclassified'
+            : 'task';
         const createInput: api.CreateItemInput = {
           text: input.text,
           raw_capture: input.text,
-          title: input.title ?? input.text,
+          title,
           // A parentless capture made INSIDE a folder is filing, and filing classifies: folders
           // hold tasks, so it is created as one rather than as an unclassified row (which would
           // render in the folder with no completion checkbox). Same rule `moveTask` applies when
@@ -507,7 +544,7 @@ export function TasksProvider({
           // still wins, and a subtask's inherited family is decided first.
           item_type:
             parentId === undefined
-              ? (input.itemType ?? (folderId === undefined ? 'unclassified' : 'task'))
+              ? (input.itemType ?? rootType)
               : parent?.item_type === 'code'
                 ? 'code'
                 : 'task',
@@ -865,15 +902,21 @@ export function TasksProvider({
         const context = {
           wikiWritable: wikiWritableRef.current,
           researchConfigured: researchConfiguredRef.current,
+          instapaperConfigured: instapaperConfiguredRef.current,
         };
         // The knowledge ids in this dispatch travel together — one request, one commit, one
         // kickoff batch on the wiki's side, not N — in chunks of at most WIKI_SEND_MAX, the
         // route's bound; the research ids likewise in chunks of RESEARCH_SEND_MAX. Each id is
         // still its own unit, but the units of a chunk share its one send, so they succeed or fail
-        // together and a failure rolls every one of them back.
+        // together and a failure rolls every one of them back. Articles go in chunks of
+        // ARTICLE_SEND_MAX, and their answer names the ones Instapaper refused, so each settles
+        // on its own.
         const wikiSend = chunkedSend(WIKI_SEND_MAX, (chunk) => api.sendItemsToWiki({ ids: chunk }));
         const researchSend = chunkedSend(RESEARCH_SEND_MAX, (chunk) =>
           api.sendItemsToResearch({ ids: chunk }),
+        );
+        const articleSend = chunkedSend(ARTICLE_SEND_MAX, (chunk) =>
+          api.sendArticles({ ids: chunk }),
         );
         for (const id of ids) {
           const item = current.find((row) => row.id === id);
@@ -914,6 +957,21 @@ export function TasksProvider({
               // with a failed post, which is a success here — the question has left the Inbox and
               // the Reader says what became of it.
               units.push({ id, snapshot: [item], request: researchSend.add(id) });
+
+              break;
+            }
+            case 'article': {
+              // A ready article is a childless root, deleted server-side once Instapaper has its
+              // link. A refused one is still there, so its unit fails with the reason and the row
+              // comes back while the rest of the request stays gone.
+              units.push({
+                id,
+                snapshot: [item],
+                request: articleSend.add(id, ({ unsent }) => {
+                  const refusal = unsent.find((row) => row.id === id);
+                  if (refusal !== undefined) throw new DispatchRefusedError(refusal.reason);
+                }),
+              });
 
               break;
             }
@@ -959,12 +1017,12 @@ export function TasksProvider({
             patch: { dispatched_at: new Date().toISOString() },
           });
         }
-        // A gated code row leaves task_items outright, and a knowledge or research row is deleted
-        // once the wiki or the Reader has it, so the optimistic form of all three is a removal —
+        // A gated code row leaves task_items outright, and a knowledge, research or article row is
+        // deleted once its destination has it, so the optimistic form of all four is a removal —
         // dispatched in the same commit as the stamp above, so every dispatched row leaves the
         // Inbox together. `applyBulkSettled` upserts each failed unit's snapshot, putting a row
         // whose call failed straight back.
-        const removedIds = [...codeIds, ...wikiSend.ids, ...researchSend.ids];
+        const removedIds = [...codeIds, ...wikiSend.ids, ...researchSend.ids, ...articleSend.ids];
         if (removedIds.length > 0) dispatch({ type: 'remove', ids: removedIds });
         const failedIds = await applyBulkSettled(
           dispatch,

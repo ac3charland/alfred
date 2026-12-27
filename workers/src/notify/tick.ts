@@ -115,6 +115,12 @@ export interface NotifyTickSummary {
   abandoned: number;
   aborted: boolean;
   failures: string[];
+  /**
+   * The outbound fetches the tick made, so whatever shares the invocation knows what is left of
+   * {@link SUBREQUEST_CEILING}. A digest's build counts at its worst case, so this can overstate
+   * (a model call skipped, or answered first time) and never understates.
+   */
+  subrequests: number;
 }
 
 /** The Telegram bindings and the app URL, or `undefined` when any of the three is missing. */
@@ -161,6 +167,7 @@ const summary = (aborted: boolean): NotifyTickSummary => ({
   abandoned: 0,
   aborted,
   failures: [],
+  subrequests: 0,
 });
 
 /** Run one tick. Resolves only when every send it started has been recorded. */
@@ -185,6 +192,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
   const result = summary(false);
   let claims: NotificationClaim[];
+  result.subrequests += 1;
   try {
     claims = await claimNotifications(env, now, zone, NOTIFY_LIMIT, {
       digest: digestTime,
@@ -196,7 +204,6 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
     return result;
   }
   result.claimed = claims.length;
-  let spent = 1;
   /** Claims whose outcome is recorded: sent, or a counted (and released) failure. */
   const settled = new Set<string>();
   /** Claims that may have been shown: left leased, so they are abandoned rather than resent. */
@@ -204,7 +211,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
   try {
     for (const claim of claims) {
-      if (spent + worstCase(claim.kind) + RELEASE_RESERVE > SUBREQUEST_CEILING) break;
+      if (result.subrequests + worstCase(claim.kind) + RELEASE_RESERVE > SUBREQUEST_CEILING) break;
 
       let text: PingText | undefined;
       if (claim.kind === 'morning_digest') {
@@ -212,25 +219,25 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
         try {
           text = await composeDigest(env, now, zone, config.appUrl);
         } catch (error) {
-          spent += 2;
+          result.subrequests += 2;
           await countFailure(env, claim, `digest facts failed: ${message(error)}`, result);
           settled.add(claim.id);
           continue;
         }
-        spent += DIGEST_BUILD_REQUESTS;
+        result.subrequests += DIGEST_BUILD_REQUESTS;
       } else if (claim.kind === 'comms_today_overdue' && todayAlertTime !== undefined) {
         try {
           text = await composeTodayOverdue(env, now, zone, todayAlertTime, config.appUrl);
         } catch (error) {
-          spent += 2;
+          result.subrequests += 2;
           await countFailure(env, claim, `round-up read failed: ${message(error)}`, result);
           settled.add(claim.id);
           continue;
         }
-        spent += 1;
+        result.subrequests += 1;
         if (text === undefined) {
           // Every thread was answered since the claim, or an ASAP message leads it.
-          spent += 1;
+          result.subrequests += 1;
           await abandonClaim(env, claim.id, now);
           settled.add(claim.id);
           continue;
@@ -239,17 +246,17 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
         text = textFor(claim, config.appUrl);
       }
       if (text === undefined) {
-        spent += 1;
+        result.subrequests += 1;
         await countFailure(env, claim, 'claim is missing its message fields', result);
         settled.add(claim.id);
         continue;
       }
 
       const { outcome, requests } = await sendTelegram(config, text.html, text.plain);
-      spent += requests;
+      result.subrequests += requests;
 
       if (outcome.kind === 'sent') {
-        spent += 1;
+        result.subrequests += 1;
         maybeShown.add(claim.id);
         await markSent(env, claim.id, {
           at: new Date(),
@@ -273,7 +280,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
         result.failures.push(`systemic: ${outcome.error}`);
         break;
       }
-      spent += 1;
+      result.subrequests += 1;
       if (outcome.kind === 'uncertain') {
         maybeShown.add(claim.id);
         await recordUncertainAttempt(env, claim.id, claim.attempts, outcome.error);
@@ -296,6 +303,7 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
   const unsent = claims.filter((claim) => !settled.has(claim.id) && !maybeShown.has(claim.id));
   if (unsent.length > 0) {
+    result.subrequests += 1;
     try {
       await releaseClaims(
         env,

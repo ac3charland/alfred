@@ -40,6 +40,7 @@
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
+ *     POST /rest/v1/rpc/consume_article_items                 → delete articles saved to Instapaper
  *     POST /rest/v1/rpc/{upsert_code_sessions,record_code_session}
  *                                                             → the session ledger's two writes
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
@@ -767,8 +768,8 @@ function newReaderPublication(input) {
     enabled: input.enabled ?? true,
     source: input.source ?? 'auto',
     notes: input.notes ?? null,
-    // Migration 0052's default: every publication is an essay until the owner says otherwise.
-    summary_kind: input.summary_kind ?? 'essay',
+    // Migration 0062: null is Auto-pick until the owner pins a kind.
+    summary_kind: input.summary_kind ?? null,
     first_seen_at: input.first_seen_at ?? new Date().toISOString(),
     created_at: input.created_at ?? new Date().toISOString(),
     feed_url: feedUrl,
@@ -814,6 +815,7 @@ function newReaderPost(input) {
     model: input.model ?? null,
     prompt_version: input.prompt_version ?? null,
     summary_kind: input.summary_kind ?? null,
+    summary_kind_pick: input.summary_kind_pick ?? null,
     summary_state: input.summary_state ?? 'pending',
     summarize_attempts: input.summarize_attempts ?? 0,
     last_error: input.last_error ?? null,
@@ -905,6 +907,10 @@ function newReaderHealth(input) {
     instapaper_last_success_at: input.instapaper_last_success_at ?? null,
     instapaper_last_error: input.instapaper_last_error ?? null,
     instapaper_last_error_at: input.instapaper_last_error_at ?? null,
+    // The To Inbox leg's (migration 0060).
+    to_inbox_last_success_at: input.to_inbox_last_success_at ?? null,
+    to_inbox_last_error: input.to_inbox_last_error ?? null,
+    to_inbox_last_error_at: input.to_inbox_last_error_at ?? null,
   };
 }
 
@@ -1972,6 +1978,44 @@ function handleRpc(req, res, fn, body) {
     return;
   }
 
+  // The same stamp-then-delete for article rows, with the same guards — called once their links
+  // are saved to Instapaper.
+  if (fn === 'consume_article_items' && req.method === 'POST') {
+    const ids = Array.isArray(body?.p_ids) ? body.p_ids.map(String) : [];
+    const bad = ids.find((id) => {
+      const item = items.find((row) => String(row.id) === id);
+      return (
+        item === undefined ||
+        item.item_type !== 'article' ||
+        item.parent_id != null ||
+        item.dispatched_at != null
+      );
+    });
+    if (bad !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${bad} is not an undispatched root article item`,
+      });
+      return;
+    }
+    const parent = items.find(
+      (row) => row.parent_id != null && ids.includes(String(row.parent_id)),
+    );
+    if (parent !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${String(parent.parent_id)} has subtasks`,
+      });
+      return;
+    }
+    const doomed = items.filter((row) => ids.includes(String(row.id)));
+    const now = new Date().toISOString();
+    for (const row of doomed) row.dispatched_at = now;
+    deleteRows('items', doomed);
+    sendJson(res, 200, doomed.length);
+    return;
+  }
+
   // Consume research rows into queued Reader posts, all-or-nothing, with send_items_to_wiki's
   // guards: every id an undispatched, childless root research item, or nothing changes. Answers
   // the new posts, each carrying its brief (the title, then a blank line and the notes).
@@ -2896,7 +2940,9 @@ function handleInstapaper(req, res, url, raw) {
     return;
   }
   const bookmarkId = unarchive ? Number(params['bookmark_id']) : 1000 + instapaperRequests.length;
-  sendJson(res, 200, [{ type: 'bookmark', bookmark_id: bookmarkId }]);
+  sendJson(res, 200, [
+    { type: 'bookmark', bookmark_id: bookmarkId, ...(add ? { url: params['url'] ?? '' } : {}) },
+  ]);
 }
 
 // ── server ───────────────────────────────────────────────────────────────────

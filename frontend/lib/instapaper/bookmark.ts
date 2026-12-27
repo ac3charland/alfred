@@ -27,7 +27,11 @@ import { signRequest } from './oauth';
  *
  * A post's Further reading links are saved by URL alone (`buildLinkBookmarkParams`) — to Unread,
  * or into the "To Reader" folder (`listFolders` finds it) for the Worker to take into the Reader.
+ * An article dispatched from the Inbox goes to the same folder (`buildArticleBookmarkParams`).
  */
+
+/** The folder a save for the Reader goes into — the one the Worker's To Reader leg reads. */
+export const TO_READER_FOLDER = 'To Reader';
 
 /** What a send reads off the post: the route's own select, never the list payload. */
 export interface BookmarkSource {
@@ -105,10 +109,11 @@ export type InstapaperRefusal =
 /**
  * What one send came to. `code` is Instapaper's `error_code` when it gave one — the only part of
  * its answer that is logged. Its `message` is documented as not intended for users and is read by
- * nothing here.
+ * nothing here. `url` is the address Instapaper holds for the bookmark — past the redirect a
+ * newsletter's wrapped link is — when its answer carried one.
  */
 export type AddBookmarkOutcome =
-  | { kind: 'saved'; bookmarkId: number }
+  | { kind: 'saved'; bookmarkId: number; url?: string }
   | { kind: 'refused'; refusal: InstapaperRefusal; code: number | undefined }
   | { kind: 'unavailable'; code: number | undefined };
 
@@ -160,9 +165,11 @@ function readAnswer(status: number, raw: string): AddBookmarkOutcome {
 
   const bookmark = answerItems(raw).find((item) => item['type'] === 'bookmark');
   const bookmarkId = bookmark?.['bookmark_id'];
-  return typeof bookmarkId === 'number'
-    ? { kind: 'saved', bookmarkId }
-    : { kind: 'unavailable', code: undefined };
+  if (typeof bookmarkId !== 'number') return { kind: 'unavailable', code: undefined };
+  const url = bookmark?.['url'];
+  return typeof url === 'string' && url !== ''
+    ? { kind: 'saved', bookmarkId, url }
+    : { kind: 'saved', bookmarkId };
 }
 
 /**
@@ -239,6 +246,21 @@ export function buildLinkBookmarkParams(
   const note = item.note.trim();
   if (note !== '') params['description'] = note;
   if (folderId !== undefined) params['folder_id'] = String(folderId);
+  return params;
+}
+
+/**
+ * The form parameters for saving an article dispatched from the Inbox into `folderId`: its link,
+ * and the owner's own words about it as the description. Never a title, so Instapaper looks the
+ * page's own one up — that is what the Reader shows and what the summariser is told.
+ */
+export function buildArticleBookmarkParams(
+  url: string,
+  note: string,
+  folderId: number,
+): Record<string, string> {
+  const params: Record<string, string> = { url, folder_id: String(folderId) };
+  if (note !== '') params['description'] = note;
   return params;
 }
 
@@ -345,4 +367,31 @@ export function sendFailureResponse(
   outcome: Exclude<AddBookmarkOutcome, { kind: 'saved' }>,
 ): SendFailure {
   return SEND_FAILURES[outcome.kind === 'refused' ? outcome.refusal : 'unavailable'];
+}
+
+/** A save that never started because the request's window for starting them had closed. */
+export interface UnstartedSave {
+  kind: 'out-of-time';
+}
+
+/** Everything that can stop one link of several from being saved. */
+export type LinkSaveFailure = Exclude<AddBookmarkOutcome, { kind: 'saved' }> | UnstartedSave;
+
+const PARTIAL_WORDS: Readonly<Record<InstapaperRefusal | 'unavailable' | 'out-of-time', string>> = {
+  'opted-out': 'the publication has opted out of Instapaper',
+  'needs-content': "Instapaper couldn't fetch the page",
+  'invalid-url': "Instapaper didn't accept the link",
+  'rate-limited': 'Instapaper is rate-limiting',
+  credentials: "Instapaper rejected alfred's credentials",
+  premium: 'Instapaper says this needs a Premium account',
+  unavailable: "Instapaper didn't answer",
+  'out-of-time': 'Instapaper was too slow',
+};
+
+/**
+ * What stopped a link, as the end of a toast's sentence: "Sent 1 of 2 to Reader — ___ for the
+ * other", "1 of 2 couldn't be dispatched — ___".
+ */
+export function partialWords(failure: LinkSaveFailure): string {
+  return PARTIAL_WORDS[failure.kind === 'refused' ? failure.refusal : failure.kind];
 }

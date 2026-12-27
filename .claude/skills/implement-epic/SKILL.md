@@ -122,9 +122,7 @@ phase: epic-implementation
 the board won't move when the epic ships: tell the human to archive the epic themselves once it's
 merged.
 
-**Don't proactively schedule a check-in on it.** CLAUDE.md's "No scheduled check-ins"
-rule applies here — once the PR is open, respond to CI failures or comments that reach
-you, but don't poll for them on a timer.
+**Once the PR is open, follow the [`shepherd`](../shepherd/SKILL.md) skill.**
 
 ## When to stop and ask
 

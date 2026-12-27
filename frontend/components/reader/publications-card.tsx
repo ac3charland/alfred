@@ -18,18 +18,18 @@ import {
 import {
   FEED_FAILURE_LINE,
   KIND_CHIP,
+  KIND_PICKER,
   PAUSED_CARD,
   PUBLICATION_CARD,
 } from '@/components/reader/publications.styles';
 import { formatPostDate } from '@/components/reader/reader-format';
-import { SUMMARY_KIND_OPTIONS, summaryKindLabel } from '@/lib/reader/kinds';
-import { summaryKindOf } from '@/lib/reader/overview';
+import { SUMMARY_KIND_OPTIONS, pinnedKindOf, summaryKindLabel } from '@/lib/reader/kinds';
 import { settle } from '@/lib/settle';
 import { useReaderSettingsActions } from '@/lib/stores/reader-settings-store';
 import type { ReaderPublicationListItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-/** The kind picker's entries — each one says what the summariser will ask, as the chip promises. */
+/** The kind picker's entries — each one says what its choice does, as the chip promises. */
 const KIND_OPTIONS = SUMMARY_KIND_OPTIONS.map((option) => ({
   value: option.value,
   label: (
@@ -44,8 +44,8 @@ const KIND_OPTIONS = SUMMARY_KIND_OPTIONS.map((option) => ({
  * One roster card: the name (editable), the provenance chip, the kind chip, the pause toggle, the
  * handle line with its newest post, and a note. A feed's card wears a `feed` chip where a sender
  * shows its provenance, its URL and last check where a sender shows its handle, and — while the
- * feed is failing — an amber line saying what failed and since when. The kind chip picks which question the summariser
- * asks of this publication's mail; a pick saves at once and applies to the next summary, never to
+ * feed is failing — an amber line saying what failed and since when. The kind chip sets which question the summariser
+ * asks of this publication's posts — Auto-pick decides post by post; a choice saves at once and applies to the next summary, never to
  * one already written. A paused card wears {@link PAUSED_CARD} — still fully legible,
  * visibly out of rotation, mirroring the comms settings surfaces' own pruned-card treatment.
  */
@@ -57,7 +57,7 @@ export function PublicationCard({
   now: Date;
 }) {
   const { rename, setEnabled, setNotes, setKind } = useReaderSettingsActions();
-  const kind = summaryKindOf(publication);
+  const kind = pinnedKindOf(publication);
   const feed = isFeed(publication);
   const failure = feed ? feedFailureLine(publication, now) : undefined;
 
@@ -91,10 +91,11 @@ export function PublicationCard({
             value={kind}
             options={KIND_OPTIONS}
             onSelect={(next) => {
-              const picked = SUMMARY_KIND_OPTIONS.find((option) => option.value === next)?.value;
-              if (picked === undefined || picked === kind) return;
-              void settle(setKind(publication.id, picked));
+              const picked = SUMMARY_KIND_OPTIONS.find((option) => option.value === next);
+              if (picked === undefined || picked.value === kind) return;
+              void settle(setKind(publication.id, picked.value));
             }}
+            contentClassName={KIND_PICKER}
             trigger={
               <Badge
                 asButton

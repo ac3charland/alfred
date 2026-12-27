@@ -54,8 +54,9 @@ export interface ReaderOverview {
 }
 
 /**
- * Which question the summariser asks of a post, chosen per publication and stamped on each post it
- * summarises: `essay` — what's new, the evidence, the argument (the default); `roundup` — what's
+ * Which question the summariser asks of a post — pinned on its publication, or picked for the post
+ * (`pick.ts`) — and stamped on each post it summarises: `essay` — what's new, the evidence, the
+ * argument; `roundup` — what's
  * striking in the issue and which of its links are worth reading; `alerts` — is there a sale, a
  * security event, an action or a change the owner needs to know about.
  */
@@ -99,7 +100,8 @@ export interface ReaderPublication {
   enabled: boolean;
   source: 'auto' | 'owner';
   notes?: string | undefined;
-  summary_kind: ReaderSummaryKind;
+  /** The kind the owner pinned. Absent on Auto-pick: the tick picks one for each post. */
+  summary_kind?: ReaderSummaryKind | undefined;
   first_seen_at: string;
   created_at: string;
   feed_url?: string | undefined;
@@ -152,6 +154,11 @@ export interface ReaderPost {
   prompt_version?: number | undefined;
   /** The kind the summary was written under. Absent on one written before kinds existed: an essay. */
   summary_kind?: ReaderSummaryKind | undefined;
+  /**
+   * How that kind was decided: by the small model, or by falling back to an essay when its pick
+   * failed. Absent when no pick was made — a pinned publication or a research report.
+   */
+  summary_kind_pick?: 'picked' | 'failed' | undefined;
   summary_state: ReaderSummaryState;
   summarize_attempts: number;
   last_error?: string | undefined;
@@ -224,12 +231,14 @@ export interface DiscoveryRow {
 }
 
 /**
- * The Worker's env bindings for the Reader tick: Supabase, Gmail, the model call, and the four
+ * The Worker's env bindings for the Reader tick: Supabase, Gmail, the two model calls (the summary
+ * on `READER_MODEL`, the pick of its kind on `CLASSIFIER_MODEL`), and the four
  * Instapaper secrets the To Reader leg runs on (all four, or the leg is off).
  */
 export interface ReaderEnv extends SupabaseEnv, GmailEnv, InstapaperEnv {
   ANTHROPIC_API_KEY?: string;
   READER_MODEL?: string;
+  CLASSIFIER_MODEL?: string;
   READER_DAILY_CAP?: string;
 }
 
@@ -250,6 +259,9 @@ export interface SummaryInput {
   /** The post's own address, so its links to itself are never offered as further reading. */
   canonicalUrl?: string | undefined;
 }
+
+/** A post ready for a model, before the kind it will be summarised as is decided. */
+export type ReaderPostInput = Omit<SummaryInput, 'kind'>;
 
 export interface SummaryConfig {
   apiKey: string;

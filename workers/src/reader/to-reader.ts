@@ -26,7 +26,7 @@ import type { InstapaperApi, InstapaperBookmark } from '../instapaper/types';
 import type { SupabaseEnv } from '../supabase';
 import { READER_HTML_CHARS, READER_TEXT_CHARS } from './extract';
 import { NO_READABLE_BODY } from './intake';
-import { type BookmarkedPost, insertPost } from './store';
+import { type BookmarkedPost, type ReaderArticleFill, fillArticle, insertPost } from './store';
 
 /** The folder the owner moves articles into, matched exactly — as To Wiki's folder is. */
 export const TO_READER_FOLDER = 'To Reader';
@@ -180,6 +180,12 @@ export async function listToReader(api: InstapaperApi, slots: number): Promise<T
   return { kind: 'listed', listed: bookmarks.length, marks: takeOldest(bookmarks, slots) };
 }
 
+/** A post still waiting for its article, and whether the owner has archived it meanwhile. */
+export interface WaitingPost {
+  id: string;
+  archived: boolean;
+}
+
 /** What the tick does with one bookmark, before anything is fetched for it. */
 export type BookmarkPlan =
   /** Capped: it stays in To Reader for a day the budget can summarise it. */
@@ -188,6 +194,8 @@ export type BookmarkPlan =
   | { kind: 'restore'; postId: string }
   /** Already a post on the list: only the folder is out of step. */
   | { kind: 'archive' }
+  /** The app already wrote its post when the link was sent: read its text onto that one. */
+  | { kind: 'fill'; post: WaitingPost }
   /** No post holds it: read its text and take it in. */
   | { kind: 'intake' };
 
@@ -195,12 +203,17 @@ export type BookmarkPlan =
  * The plan for one bookmark, the first matching row winning. A post that holds the bookmark —
  * whichever source wrote it — means no new post: an article whose archive failed last tick, or a
  * newsletter the owner sent to Instapaper and has now moved into To Reader, returns to the list
- * with the summary it already has. The cap wins over all of it, because every other row starts
- * by taking the bookmark out of To Reader.
+ * with the summary it already has. A post still waiting for its article is the exception: it is
+ * filled, and stays archived if the owner archived it while it waited — the bookmark is in To
+ * Reader because the app put it there, not because the owner moved it back. The cap wins over all
+ * of it, because every other row starts by taking the bookmark out of To Reader.
  */
 export function planBookmark(existing: BookmarkedPost | undefined, capped: boolean): BookmarkPlan {
   if (capped) return { kind: 'leave' };
   if (existing === undefined) return { kind: 'intake' };
+  if (existing.awaitingText) {
+    return { kind: 'fill', post: { id: existing.id, archived: existing.archived } };
+  }
   return existing.archived ? { kind: 'restore', postId: existing.id } : { kind: 'archive' };
 }
 
@@ -233,9 +246,9 @@ export type BookmarkIntake =
     }
   /** Stored as failed — Instapaper could make no text of it — and the archive attempted. */
   | { kind: 'filed'; archive: { ok: true } | { ok: false; error: unknown } }
-  /** Another tick inserted it first, and archives it. */
+  /** Another tick inserted or filled it first, and archives it. */
   | { kind: 'conflict' }
-  /** get_text failed: nothing was written, and the bookmark stays in To Reader. */
+  /** An Instapaper call failed before the write: the bookmark stays in To Reader, unread. */
   | { kind: 'unread'; error: unknown };
 
 /**
@@ -246,12 +259,20 @@ export type BookmarkIntake =
  * To Reader with no post behind it. A get_text failure writes nothing at all, so the bookmark is
  * still in the folder and still no post's — the next tick simply tries again. Throws only when the
  * database does.
+ *
+ * With `waiting` the write is onto that post instead of a new one: everything the fetch learned,
+ * but not the title or the arrival time, which the owner has already been looking at. One the owner
+ * has archived is the exception to insert-then-archive: filled with its bookmark still in To Reader,
+ * it would read next tick as an article the owner had moved back there, and be restored to the
+ * list. So its bookmark is archived first, and an archive that fails writes nothing. If the
+ * database then fails, the post keeps waiting in the Archive until its bookmark is moved back.
  */
 export async function intakeBookmark(
   env: SupabaseEnv,
   api: InstapaperApi,
   bookmark: InstapaperBookmark,
   now: Date,
+  waiting?: WaitingPost,
 ): Promise<BookmarkIntake> {
   let html: string | undefined;
   try {
@@ -269,13 +290,9 @@ export async function intakeBookmark(
   const canonicalUrl = articleUrl(bookmark.url);
   const storedHtml = articleHtml(html, text);
 
-  const inserted = await insertPost(env, {
-    source: 'instapaper',
-    instapaper_bookmark_id: bookmark.bookmarkId,
-    title,
+  const article: ReaderArticleFill = {
     canonical_url: canonicalUrl,
     site,
-    received_at: nowIso,
     text,
     word_count: wordCount,
     html_extracted: readable,
@@ -285,14 +302,36 @@ export async function intakeBookmark(
     ...(readable
       ? { summary_state: 'pending' as const, summarizing_since: nowIso }
       : { summary_state: 'failed' as const, last_error: NO_READABLE_BODY }),
-  });
-  if (!inserted.inserted) return { kind: 'conflict' };
+  };
 
-  const archive = await archiveBookmark(api, bookmark.bookmarkId);
+  let archive: Awaited<ReturnType<typeof archiveBookmark>> | undefined;
+  if (waiting?.archived === true) {
+    archive = await archiveBookmark(api, bookmark.bookmarkId);
+    if (!archive.ok) return { kind: 'unread', error: archive.error };
+  }
+
+  let id: string;
+  if (waiting === undefined) {
+    const inserted = await insertPost(env, {
+      source: 'instapaper',
+      instapaper_bookmark_id: bookmark.bookmarkId,
+      title,
+      received_at: nowIso,
+      ...article,
+    });
+    if (!inserted.inserted) return { kind: 'conflict' };
+    id = inserted.id;
+  } else {
+    const filled = await fillArticle(env, waiting.id, article);
+    if (filled === 0) return { kind: 'conflict' };
+    id = waiting.id;
+  }
+
+  archive ??= await archiveBookmark(api, bookmark.bookmarkId);
   if (!readable) return { kind: 'filed', archive };
   return {
     kind: 'ready',
-    id: inserted.id,
+    id,
     title,
     site,
     text,

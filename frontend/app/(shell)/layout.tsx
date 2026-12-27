@@ -28,6 +28,7 @@ import { FolderSortProvider } from '@/lib/stores/folder-sort-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
 import { HabitsProvider } from '@/lib/stores/habits-store';
 import { InboxSelectionProvider } from '@/lib/stores/inbox-selection-store';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider } from '@/lib/stores/reader-store';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
@@ -116,92 +117,93 @@ export default async function ShellLayout({ children }: { children: React.ReactN
       tasks store (readiness), both Classify menus and the Reader read it. Only whether research is
       configured crosses to the browser — never the fire token or the delivery key. */}
       <ResearchConfigProvider configured={getResearchConfig() !== undefined}>
-        {/* WikiProvider sits directly inside ToastProvider, OUTSIDE every other store: it depends
+        {/* InstapaperConfigProvider sits here for the same reason: the tasks store (capture and
+      readiness), both Classify menus and the Reader's Send verbs read it. Again only whether the
+      credentials exist crosses to the browser, never the credentials. */}
+        <InstapaperConfigProvider configured={getInstapaperConfig() !== null}>
+          {/* WikiProvider sits directly inside ToastProvider, OUTSIDE every other store: it depends
       on none of them, and three of them read it — ⌘P (wiki pages in global search), the Reader
       (whether ideas can be sent) and TasksProvider itself (whether a knowledge row is
       dispatchable). `config` is the repo name and a writable flag, never the token. */}
-        <WikiProvider
-          initialPages={wikiSeed.pages}
-          initialSync={wikiSeed.sync}
-          config={getWikiClientConfig()}
-        >
-          <FoldersProvider initialFolders={folders}>
-            {/* ExpansionProvider wraps TasksProvider (rather than nesting inside it, where the other
+          <WikiProvider
+            initialPages={wikiSeed.pages}
+            initialSync={wikiSeed.sync}
+            config={getWikiClientConfig()}
+          >
+            <FoldersProvider initialFolders={folders}>
+              {/* ExpansionProvider wraps TasksProvider (rather than nesting inside it, where the other
         coordination stores sit) so the tasks store can hand it a create's temp id → saved id
         swap and keep the row's open disclosures across it — ALF-199. */}
-            <ExpansionProvider>
-              <TasksProvider initialTasks={items}>
-                <TaskDndProvider>
-                  <ActiveEditorProvider>
-                    <InboxSelectionProvider>
-                      <DepartingItemsProvider>
-                        <CodeProvider
-                          initialProjects={projects}
-                          initialEpics={epics}
-                          initialStories={stories}
-                          initialSessions={sessions}
-                        >
-                          <CodeFilterProvider>
-                            <FolderSortProvider>
-                              <SearchProvider>
-                                {/* Only the index + the latest document are seeded — an older week's
+              <ExpansionProvider>
+                <TasksProvider initialTasks={items}>
+                  <TaskDndProvider>
+                    <ActiveEditorProvider>
+                      <InboxSelectionProvider>
+                        <DepartingItemsProvider>
+                          <CodeProvider
+                            initialProjects={projects}
+                            initialEpics={epics}
+                            initialStories={stories}
+                            initialSessions={sessions}
+                          >
+                            <CodeFilterProvider>
+                              <FolderSortProvider>
+                                <SearchProvider>
+                                  {/* Only the index + the latest document are seeded — an older week's
                             HTML is pulled on demand (see the weekly plan store). */}
-                                <WeeklyPlanProvider
-                                  initialIndex={weeklyPlanIndex}
-                                  initialLatest={latestWeeklyPlan}
-                                >
-                                  {/* The server can't know the browser's zone, so today is seeded in
-                              UTC and corrected in a mount effect (see the habits store). */}
-                                  <HabitsProvider
-                                    initialHabits={habitSeed.habits}
-                                    initialEntries={habitSeed.entries}
-                                    initialStats={habitSeed.stats}
-                                    serverToday={todayIn('UTC')}
+                                  <WeeklyPlanProvider
+                                    initialIndex={weeklyPlanIndex}
+                                    initialLatest={latestWeeklyPlan}
                                   >
-                                    <CommsProvider
-                                      initialSeed={commsSeed.seed}
-                                      initialFailed={commsSeed.failed}
+                                    {/* The server can't know the browser's zone, so today is seeded in
+                              UTC and corrected in a mount effect (see the habits store). */}
+                                    <HabitsProvider
+                                      initialHabits={habitSeed.habits}
+                                      initialEntries={habitSeed.entries}
+                                      initialStats={habitSeed.stats}
+                                      serverToday={todayIn('UTC')}
                                     >
-                                      <CommsSettingsProvider
-                                        initialPeople={commsSettingsSeed.people}
-                                        initialRubrics={commsSettingsSeed.rubrics}
-                                        initialCorrections={commsSettingsSeed.corrections}
+                                      <CommsProvider
+                                        initialSeed={commsSeed.seed}
+                                        initialFailed={commsSeed.failed}
                                       >
-                                        <ReaderProvider
-                                          initialPosts={readerSeed.posts}
-                                          initialHealth={readerHealthSeed}
-                                          // Only whether the credentials exist crosses to the
-                                          // browser — never the credentials. Off draws the Send verb
-                                          // disabled.
-                                          instapaperConfigured={getInstapaperConfig() !== null}
+                                        <CommsSettingsProvider
+                                          initialPeople={commsSettingsSeed.people}
+                                          initialRubrics={commsSettingsSeed.rubrics}
+                                          initialCorrections={commsSettingsSeed.corrections}
                                         >
-                                          <ReaderSettingsProvider
-                                            initialPublications={readerSettingsSeed.publications}
-                                            initialCandidates={readerSettingsSeed.candidates}
+                                          <ReaderProvider
+                                            initialPosts={readerSeed.posts}
+                                            initialHealth={readerHealthSeed}
                                           >
-                                            <DigestPauseProvider initialPause={digestPause}>
-                                              <AppShell email={user.email ?? null}>
-                                                {children}
-                                              </AppShell>
-                                            </DigestPauseProvider>
-                                          </ReaderSettingsProvider>
-                                        </ReaderProvider>
-                                      </CommsSettingsProvider>
-                                    </CommsProvider>
-                                  </HabitsProvider>
-                                </WeeklyPlanProvider>
-                              </SearchProvider>
-                            </FolderSortProvider>
-                          </CodeFilterProvider>
-                        </CodeProvider>
-                      </DepartingItemsProvider>
-                    </InboxSelectionProvider>
-                  </ActiveEditorProvider>
-                </TaskDndProvider>
-              </TasksProvider>
-            </ExpansionProvider>
-          </FoldersProvider>
-        </WikiProvider>
+                                            <ReaderSettingsProvider
+                                              initialPublications={readerSettingsSeed.publications}
+                                              initialCandidates={readerSettingsSeed.candidates}
+                                            >
+                                              <DigestPauseProvider initialPause={digestPause}>
+                                                <AppShell email={user.email ?? null}>
+                                                  {children}
+                                                </AppShell>
+                                              </DigestPauseProvider>
+                                            </ReaderSettingsProvider>
+                                          </ReaderProvider>
+                                        </CommsSettingsProvider>
+                                      </CommsProvider>
+                                    </HabitsProvider>
+                                  </WeeklyPlanProvider>
+                                </SearchProvider>
+                              </FolderSortProvider>
+                            </CodeFilterProvider>
+                          </CodeProvider>
+                        </DepartingItemsProvider>
+                      </InboxSelectionProvider>
+                    </ActiveEditorProvider>
+                  </TaskDndProvider>
+                </TasksProvider>
+              </ExpansionProvider>
+            </FoldersProvider>
+          </WikiProvider>
+        </InstapaperConfigProvider>
       </ResearchConfigProvider>
     </ToastProvider>
   );

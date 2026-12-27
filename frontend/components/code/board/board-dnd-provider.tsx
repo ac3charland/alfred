@@ -41,7 +41,7 @@ export function useBoardDrag(): BoardDragState {
  *
  * The gesture is deliberately state-only: a lane belonging to a different epic is not a target,
  * so a drag can never re-home a story (that stays the detail modal's "Move to epic"). It is also
- * pointer-only — arrowing between six lanes would be worse than the status menu, which remains
+ * pointer-only — arrowing between the lanes would be worse than the status menu, which remains
  * the keyboard path, exactly as the sidebar's folder reorder leans on its row menu.
  *
  * The Tasks module has its own `DndContext` one level up (it wraps the whole shell). Nesting is

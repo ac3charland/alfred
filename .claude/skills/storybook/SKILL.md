@@ -496,6 +496,11 @@ See the `withVisualFrame` decorator + `VISUAL_TARGET` in
 screen), the threshold can't see a lone control **resize** either — a close button growing
 24px → 44px moved ~0.7% and passed green; pin that with a Playwright `boundingBox()` assertion.
 
+**A story that needs a different frame needs its own target.** Story decorators nest *inside* the
+meta's, and the capture takes the `.first()` match, so a wider frame reusing the meta's test id is
+silently clipped to the outer one. Give it its own test id and `visualTest.target`
+(`AgentReview` in `components/code/board.stories.tsx`).
+
 **Skip the autodocs Docs entry.** `tags: ['autodocs']` generates a separate `*--docs`
 entry that renders every story at once. Guard `postVisit` with
 `if (storyContext.tags.includes('docs')) return;` or it screenshots the whole docs page.

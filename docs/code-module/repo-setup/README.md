@@ -50,8 +50,11 @@ spec-path: docs/specs/ALF-42.html
 - An **implementation** PR implements the merged spec and opens with `phase: implementation`. It also
   **archives the now-consumed spec** — git-moving `docs/specs/<REF>.html` to
   `docs/specs/archive/<REF>.html` in the same PR — so the active `docs/specs/` directory only ever
-  holds specs still awaiting work. Opening the PR moves the story `in_development → ready_for_review`;
-  merging it moves it to `done`.
+  holds specs still awaiting work. The PR opens **as a draft**, which moves the story
+  `in_development → in_agent_review` and keeps GitHub from merging it while the agent runs its
+  review round; marking it ready moves it to `ready_for_review`, and merging it to `done`. A PR
+  that opens ready (a private repo on GitHub Free can't open drafts) goes straight to
+  `ready_for_review`, with no gate.
 - A **spike** PR answers a research question and writes a **findings document** — no code, no
   spec — opening with `phase: spike` + `spec-path: docs/spikes/<REF>-<short-slug>.html`. A spike
   reuses the ordinary states: opening the PR moves the story `in_development → ready_for_review`
@@ -64,10 +67,11 @@ spec-path: docs/specs/ALF-42.html
 
 - A **bug** PR fixes a defect on a `Bug: …` story and opens with `phase: implementation` and **no
   `spec-path`** — it needs no phase of its own, because its transitions already *are* an
-  implementation PR's: opening moves the story `in_development → ready_for_review`, merging moves
-  it to `done`, and closing it unmerged reverts to `ready_for_dev`, where the fix launch is
-  offered again. Like the bypass PR it writes no spec — its postmortem under `docs/postmortems/` is
-  a record, not a spec — so there is nothing to snapshot and nothing to archive.
+  implementation PR's: opening as a draft moves the story `in_development → in_agent_review`,
+  marking it ready moves it to `ready_for_review`, merging moves it to `done`, and closing it
+  unmerged reverts to `ready_for_dev`, where the fix launch is offered again. Like the bypass PR
+  it writes no spec — its postmortem under `docs/postmortems/` is a record, not a spec — so there
+  is nothing to snapshot and nothing to archive.
 
 > **Archive rule.** The enforcing check **fails an implementation PR whose `spec-path` still
 > resolves to a file in the active `docs/specs/` directory** (i.e. the spec was left un-archived).
@@ -88,6 +92,7 @@ A refinement PR *opening* is a **no-op** for the state machine — the Worker ju
 | the spike skill **folder** (`.claude/skills/spike/` — `SKILL.md` + `assets/`) | the project repo's `.claude/skills/spike/` | The spike-guide convention: how a spike session grounds its research, shapes the findings document, and where that document lives, plus the findings template (`assets/findings-template.html`) it copies. The spike launch prompt references this committed skill; without it a spike session degrades to the prompt's one-line fallback. |
 | the bug skill (`.claude/skills/bug/SKILL.md`) | the project repo's `.claude/skills/bug/SKILL.md` | The bug-guide convention: how a bug-fix session reproduces a defect, pins it with a failing test, keeps the fix to its root cause, and runs the postmortem that traces the bug to its originating PR and commits a write-up under `docs/postmortems/`. The bug launch prompt references this committed skill; without it a bug session falls back to the repo's own testing conventions. |
 | the adversarial-review skill (`.claude/skills/adversarial-review/SKILL.md`) | the project repo's `.claude/skills/adversarial-review/SKILL.md` | The review-round convention: once an implementation, skip-refinement, or bug-fix PR is open, how the session briefs an Opus review subagent, triages its findings, and records each disposition in the PR description. Those three launch prompts carry the review step themselves and reference this skill for the how. |
+| the shepherd skill (`.claude/skills/shepherd/SKILL.md`) | the project repo's `.claude/skills/shepherd/SKILL.md` | The open-PR convention: how a session watches its PR once it's open and fixes CI failures and conflicts, all from events and never on a timer. Every launch prompt references this committed skill; without it a session falls back to the prompt's one-line version. |
 
 ## One-time per-repo setup checklist (Phase C — credentialed)
 
@@ -98,8 +103,9 @@ Run once per project repo, in a local session (needs GitHub admin + the Worker s
 2. **Commit the session guides.** Drop the refinement skill **folder** (`SKILL.md` and `assets/`)
    into `.claude/skills/refinement/`, the epic-refinement skill into
    `.claude/skills/epic-refinement/SKILL.md`, the spike skill **folder** into
-   `.claude/skills/spike/`, the bug skill into `.claude/skills/bug/SKILL.md`, and the
-   adversarial-review skill into `.claude/skills/adversarial-review/SKILL.md`, and commit them.
+   `.claude/skills/spike/`, the bug skill into `.claude/skills/bug/SKILL.md`, the
+   adversarial-review skill into `.claude/skills/adversarial-review/SKILL.md`, and the shepherd
+   skill into `.claude/skills/shepherd/SKILL.md`, and commit them.
    Existing project repos re-copy the whole refinement or spike folder whenever that skill changes —
    both, when the house stylesheet their templates share changes.
 3. **Add the GitHub webhook.** Repo → Settings → Webhooks → Add webhook:
@@ -119,7 +125,7 @@ Run once per project repo, in a local session (needs GitHub admin + the Worker s
 
 **Symptom:** every Software-Factory ticket for one project sits in place — PRs open with a
 valid `alfred` block and green checks, yet the story never moves (e.g. an implementation PR
-that never reaches `ready_for_review`). It affects the *whole repo*, not one PR.
+that never leaves `in_development`). It affects the *whole repo*, not one PR.
 
 **Cause (in order of likelihood):**
 
@@ -128,6 +134,8 @@ that never reaches `ready_for_review`). It affects the *whole repo*, not one PR.
    **silently** — nothing errors anywhere, which is exactly why it reads like a code bug.
 2. **The webhook exists but deliveries fail.** A wrong/blank secret (HMAC mismatch → the Worker
    returns 401), the wrong Payload URL, or `Pull requests` not selected under Events.
+3. **The PRs come from a fork.** The Worker answers 200 but ignores them: only a PR from the repo's own
+   branches moves a ticket.
 
 **Diagnose it** (needs repo admin) — list the repo's hooks and check `config.url` +
 `last_response`, per the `gh-cli` skill's "Inspecting & copying repo webhooks" section:

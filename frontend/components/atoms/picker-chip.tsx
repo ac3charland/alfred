@@ -5,6 +5,7 @@ import * as React from 'react';
 
 import { OptionButton } from '@/components/atoms/option-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
+import { cn } from '@/lib/utils';
 
 /**
  * A row in a picker popover's list: a left-aligned option with an optional leading icon and a
@@ -43,6 +44,8 @@ interface PickerChipProperties {
   value: string | null;
   /** A pick auto-saves and closes the popover. */
   onSelect: (value: string | null) => void;
+  /** Extra classes for the popover, for options that need more room than the default size. */
+  contentClassName?: string;
 }
 
 /**
@@ -51,12 +54,18 @@ interface PickerChipProperties {
  * {@link PickerListItem} rows, the active one marked by a trailing teal check. Picking calls
  * `onSelect` and closes — the auto-save chip contract the Due / Repeat / Priority chips set.
  */
-export function PickerChip({ trigger, options, value, onSelect }: PickerChipProperties) {
+export function PickerChip({
+  trigger,
+  options,
+  value,
+  onSelect,
+  contentClassName,
+}: PickerChipProperties) {
   const [open, setOpen] = React.useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className="max-h-[264px] w-[186px] overflow-y-auto">
+      <PopoverContent className={cn('max-h-[264px] w-[186px] overflow-y-auto', contentClassName)}>
         {options.map((option) => (
           <PickerListItem
             key={option.value ?? '(none)'}

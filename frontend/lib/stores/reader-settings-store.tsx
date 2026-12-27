@@ -55,16 +55,21 @@ export interface ReaderSettingsActions {
   /** Set or clear the owner's note on a publication. */
   setNotes: (id: string, notes: string | null) => Promise<ReaderPublicationListItem>;
   /**
-   * Change which question the summariser asks of a publication's mail. Applies to its next
+   * Pin which question the summariser asks of a publication's posts, or null to clear the pin and
+   * have each post's picked for it (Auto-pick). Applies to its next
    * summary — a Retry included — and to no summary already written.
    */
-  setKind: (id: string, kind: ReaderSummaryKind) => Promise<ReaderPublicationListItem>;
+  setKind: (id: string, kind: ReaderSummaryKind | null) => Promise<ReaderPublicationListItem>;
   /**
-   * Promote a candidate sender to the roster as the kind the owner chose for it. Not optimistic
+   * Promote a candidate sender to the roster as the kind the owner chose for it, null being
+   * Auto-pick. Not optimistic
    * once it is real: the server assigns the publication's id, so the caller awaits the stored row
    * rather than inventing one.
    */
-  addCandidate: (handle: string, kind: ReaderSummaryKind) => Promise<ReaderPublicationListItem>;
+  addCandidate: (
+    handle: string,
+    kind: ReaderSummaryKind | null,
+  ) => Promise<ReaderPublicationListItem>;
   /**
    * Put a feed on the roster by its URL. Not optimistic: the route fetches the URL first and the
    * row doesn't exist until that passes, so the caller shows pending and the card appears on

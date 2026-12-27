@@ -39,7 +39,7 @@ export interface SwimlaneProperties {
 /**
  * One vertical swimlane within an epic's board row: a fixed-width column headed by
  * the factory-state label + a live count, with the state's stories stacked as cards. The fixed
- * width keeps the row of six lanes horizontally scrollable in the dense layout.
+ * width keeps the row of lanes horizontally scrollable in the dense layout.
  *
  * Each lane is also a **drop target**: dragging a card here moves that story to this state
  * (ALF-155), through the same optimistic write the detail modal's status menu makes. It lights
