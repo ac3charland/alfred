@@ -80,7 +80,9 @@ spec-path: docs/spikes/<REF>-<short-slug>.html
 - **Never archived, never moved.** Findings are long-lived reference material later sessions keep
   reading. Unlike a spec (scaffolding its implementation PR retires into `docs/specs/archive/`),
   a findings document stays exactly where you wrote it, and never goes in the specs directory.
-- **One story per spike PR.** Iteration happens in review comments on that PR.
+- **One story per spike PR, and turn on auto-merge as soon as it's open**, with the repo's usual
+  merge method, if the findings document is its only file. Otherwise leave it off and say why.
+- **Correcting merged findings is a new `phase: spike` PR** that edits the same document.
 - **Once the PR is open, follow the [`shepherd`](../shepherd/SKILL.md) skill.**
 - **The `alfred` block is required** and enforced by the `alfred-frontmatter` check — a PR missing
   it, malforming it, or omitting `spec-path` fails CI. Fix the description if the check is red.

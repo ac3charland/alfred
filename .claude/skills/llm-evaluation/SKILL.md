@@ -33,7 +33,7 @@ description: >
     `report`, and its warning codes
   - [replay.md](./references/replay.md) — rebuilding one merged ticket in fresh sessions per arm
     (model, effort, subagent setup): base commit, prompt, pinning effort, `create_session` limits,
-    cost, blind judge, and replaying a past review round
+    cost, blind judge, replaying a past review round, and archiving the arms
 
 The evidence, power simulations and sources behind this skill are in the ALF-283 spike,
 `docs/spikes/ALF-283-evaluating-coding-sessions.html`. Read it before proposing a new instrument. A
@@ -42,7 +42,9 @@ implementers, is in `docs/spikes/ALF-265-opus-vs-fable-orchestrator.html`. Sonne
 the reviewer, replayed on three past review rounds, is in `docs/spikes/ALF-266-sonnet-vs-opus-reviewer.html`.
 Effort (xhigh against medium, and Opus 5 against 5.5) replayed on a bug and a story is in
 `docs/spikes/ALF-312-opus-effort-levels.html`. Medium against high up a ladder of bugs, with five
-reruns of the one that split, is in `docs/spikes/ALF-334-medium-vs-high-effort.html`.
+reruns of the one that split, is in `docs/spikes/ALF-334-medium-vs-high-effort.html`. A skill
+present, absent and force-read, on two of those bugs, is in
+`docs/spikes/ALF-362-debugging-skill-with-and-without.html`.
 
 ## The question this answers
 

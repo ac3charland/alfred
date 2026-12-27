@@ -30,10 +30,105 @@ function decodeBase64Utf8(base64: string): string {
   return new TextDecoder().decode(bytes);
 }
 
+/** What reading a file came to. `counted` = GitHub answered and asking again won't change it. */
+export type RepoFile =
+  | ({ ok: true } & FetchedSpec)
+  | { ok: false; error: string; counted: boolean };
+
+/** The date of a file's last commit, or why there is none. */
+export type RepoFileDate =
+  | { ok: true; date: string }
+  | { ok: false; error: string; counted: boolean };
+
+function githubGet(env: GithubEnv, path: string): Promise<Response> {
+  return fetch(`https://api.github.com/repos/${path}`, {
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      // GitHub rejects API requests with no User-Agent.
+      'User-Agent': 'alfred-software-factory',
+    },
+  });
+}
+
 /**
- * GET `/repos/{owner}/{name}/contents/{path}?ref={sha}` and return the decoded markdown + sha.
- * Returns `undefined` when the file can't be fetched (missing, bad ref, auth) so the caller can
- * fall back to the live "view in repo" link rather than failing the whole webhook — the state
+ * A refusal as a failure. A 404 or a plain 403 is about this repo or file, so it is counted; a
+ * rejected token, a rate limit and a 5xx are about GitHub or the deploy, and pass.
+ */
+function refused(response: Response): { ok: false; error: string; counted: boolean } {
+  const { status } = response;
+  const limited =
+    status === 429 ||
+    (status === 403 &&
+      (response.headers.get('X-RateLimit-Remaining') === '0' ||
+        response.headers.has('Retry-After')));
+  return {
+    ok: false,
+    error: `GitHub answered ${String(status)}`,
+    counted: status >= 400 && status < 500 && status !== 401 && !limited,
+  };
+}
+
+function unreachable(error: unknown): { ok: false; error: string; counted: boolean } {
+  const reason = error instanceof Error ? error.message : String(error);
+  return { ok: false, error: `GitHub was unreachable: ${reason}`, counted: false };
+}
+
+/**
+ * GET `/repos/{owner}/{name}/contents/{path}` at `ref` — the default branch without one — and
+ * decode it. Never throws.
+ */
+export async function readRepoFile(
+  env: GithubEnv,
+  owner: string,
+  name: string,
+  filePath: string,
+  ref?: string,
+): Promise<RepoFile> {
+  const path = filePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  const query = ref === undefined ? '' : `?ref=${encodeURIComponent(ref)}`;
+  try {
+    const response = await githubGet(env, `${owner}/${name}/contents/${path}${query}`);
+    if (!response.ok) return refused(response);
+    const data = await response.json<ContentsResponse>();
+    // GitHub sends no content for a file over 1 MB, and never will.
+    if (data.encoding !== 'base64') {
+      return { ok: false, error: 'GitHub sent no text for the file', counted: true };
+    }
+    return { ok: true, markdown: decodeBase64Utf8(data.content), sha: data.sha };
+  } catch (error) {
+    return unreachable(error);
+  }
+}
+
+/** When `filePath` last changed on the default branch. Never throws. */
+export async function lastCommitDate(
+  env: GithubEnv,
+  owner: string,
+  name: string,
+  filePath: string,
+): Promise<RepoFileDate> {
+  const query = new URLSearchParams({ path: filePath, per_page: '1' });
+  try {
+    const response = await githubGet(env, `${owner}/${name}/commits?${query.toString()}`);
+    if (!response.ok) return refused(response);
+    const commits = await response.json<{ commit?: { committer?: { date?: string } } }[]>();
+    const date = commits[0]?.commit?.committer?.date;
+    return date === undefined
+      ? { ok: false, error: 'GitHub has no commit for the file', counted: true }
+      : { ok: true, date };
+  } catch (error) {
+    return unreachable(error);
+  }
+}
+
+/**
+ * The document at `ref`, or `undefined` when it can't be fetched (missing, bad ref, auth, network),
+ * so the webhook can fall back to the live "view in repo" link rather than failing — the state
  * transition has already been recorded; the snapshot is best-effort.
  */
 export async function fetchSpec(
@@ -43,26 +138,6 @@ export async function fetchSpec(
   specPath: string,
   ref: string,
 ): Promise<FetchedSpec | undefined> {
-  const path = specPath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-  const url = `https://api.github.com/repos/${owner}/${name}/contents/${path}?ref=${encodeURIComponent(ref)}`;
-
-  const response = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      // GitHub rejects API requests with no User-Agent.
-      'User-Agent': 'alfred-software-factory',
-    },
-  });
-
-  if (!response.ok) return undefined;
-
-  const data = await response.json<ContentsResponse>();
-  if (data.encoding !== 'base64') return undefined;
-
-  return { markdown: decodeBase64Utf8(data.content), sha: data.sha };
+  const file = await readRepoFile(env, owner, name, specPath, ref);
+  return file.ok ? { markdown: file.markdown, sha: file.sha } : undefined;
 }
