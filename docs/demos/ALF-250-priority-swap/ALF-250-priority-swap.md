@@ -1,5 +1,5 @@
 ---
-branch: alf-334/base-250-medium
+branch: alf-382/replay-250-sonnet-medium-r2
 ---
 
 # ALF-250: rapid Backlog re-ranking keeps the clicked order
