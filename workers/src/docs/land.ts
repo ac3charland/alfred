@@ -26,11 +26,6 @@ export interface DocEvent {
   merged: boolean;
   /** The PR's own state at the event: a description can be edited long after a merge. */
   open: boolean;
-  /**
-   * The head branch is in the PR's own repo. A public repo takes PRs from anyone, and any
-   * description can carry an alfred block, so a fork's never reaches the list.
-   */
-  ownBranch: boolean;
 }
 
 /** The kind of document a phase produces, or undefined for one that produces none of these. */
@@ -54,7 +49,7 @@ const REVIEW_ACTIONS: ReadonlySet<string> = new Set([
  */
 export function planDoc(event: DocEvent): DocState | undefined {
   const kind = docKindOf(event.phase);
-  if (kind === undefined || !event.ownBranch) return undefined;
+  if (kind === undefined) return undefined;
   if (event.action === 'closed') {
     if (event.merged) return 'merged';
     return kind === 'spec' ? 'closed' : undefined;

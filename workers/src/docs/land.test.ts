@@ -12,7 +12,6 @@ const REFINEMENT: DocEvent = {
   action: 'opened',
   merged: false,
   open: true,
-  ownBranch: true,
 };
 
 describe('planDoc', () => {
@@ -52,12 +51,6 @@ describe('planDoc', () => {
       expect(planDoc(closed)).toBeUndefined();
     },
   );
-
-  it('ignores every event of a PR from a fork', () => {
-    expect(planDoc({ ...REFINEMENT, ownBranch: false })).toBeUndefined();
-    const closed = { ...REFINEMENT, action: 'closed', merged: true, open: false };
-    expect(planDoc({ ...closed, ownBranch: false })).toBeUndefined();
-  });
 
   it('ignores actions that change nothing about the document', () => {
     expect(planDoc({ ...REFINEMENT, action: 'labeled' })).toBeUndefined();
