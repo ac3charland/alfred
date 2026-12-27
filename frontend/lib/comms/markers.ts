@@ -1,4 +1,7 @@
-import type { CommMessage } from '@/lib/types';
+import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
+
+import { resolvePerson } from './people';
+import { isReclassifyPending } from './rerun';
 
 /**
  * The per-row markers the queue draws beside a message — all DERIVED, none stored. Each one
@@ -74,4 +77,84 @@ export function attachmentNotRead(message: CommMessage): boolean {
  */
 export function decodeFailed(message: CommMessage): boolean {
   return !message.body_extracted;
+}
+
+/** The chips a row can wear, listed in the order they are drawn. */
+export type RowMarkerKind =
+  | 'rerun-pending'
+  | 'priority'
+  | 'unjudged'
+  | 'attachment'
+  | 'decode-failed'
+  | 'expiry'
+  | 'refused'
+  | 'filtered';
+
+/**
+ * Which chips one message wears, in drawn order. `people` is the roster, for the one chip that is
+ * about the SENDER; `shelved` rows carry two more, since a queued row can never be refused or
+ * filtered.
+ *
+ * The re-run chip leads because it qualifies every other: they describe a verdict that is about to
+ * be replaced.
+ */
+export function rowMarkerKinds(
+  message: CommMessage,
+  people: CommPersonWithHandles[],
+  now: Date,
+  shelved: boolean,
+): RowMarkerKind[] {
+  const wears: [RowMarkerKind, boolean][] = [
+    ['rerun-pending', isReclassifyPending(message)],
+    ['priority', resolvePerson(message.sender_handle, people)?.priority === 'high'],
+    ['unjudged', isUnjudged(message)],
+    ['attachment', attachmentNotRead(message)],
+    ['decode-failed', decodeFailed(message)],
+    // The 60-day sweep is blanket, so a still-owed row can be deleted while still owed. The
+    // marker makes that take a week of not looking rather than happening silently.
+    ['expiry', expiresSoon(message, now).soon && message.cleared_at === null],
+    ['refused', shelved && isRefused(message)],
+    ['filtered', shelved && isFiltered(message)],
+  ];
+  return wears.flatMap(([kind, worn]) => (worn ? [kind] : []));
+}
+
+/** A chip a whole conversation can wear, and how many of its messages are behind it. */
+export interface RolledUpMarker {
+  kind: Exclude<RowMarkerKind, 'expiry'>;
+  count: number;
+}
+
+/**
+ * The chips a collapsed conversation wears: every chip any of its (shelf) messages wears, so
+ * collapsing can never hide a refused, filtered or unreadable one.
+ *
+ * Two exceptions. The priority person chip is never counted — it describes who is writing, not
+ * how many messages. The expiry chip does not roll up at all: in an old enough conversation the
+ * oldest message always wears one, so it would sit on most of them and say nothing; it stays on
+ * the message that is about to go.
+ */
+export function rollUpMarkers(
+  messages: readonly CommMessage[],
+  people: CommPersonWithHandles[],
+  now: Date,
+): RolledUpMarker[] {
+  const worn = messages.flatMap((message) => rowMarkerKinds(message, people, now, true));
+  // Listed rather than gathered from `worn`, so the order is a row's order however the messages
+  // happen to arrive.
+  const rolled: Record<RolledUpMarker['kind'], number> = {
+    'rerun-pending': 0,
+    priority: 0,
+    unjudged: 0,
+    attachment: 0,
+    'decode-failed': 0,
+    refused: 0,
+    filtered: 0,
+  };
+  for (const kind of worn) if (kind !== 'expiry') rolled[kind] += 1;
+  return (Object.keys(rolled) as RolledUpMarker['kind'][]).flatMap((kind) => {
+    const count = rolled[kind];
+    if (count === 0) return [];
+    return [{ kind, count: kind === 'priority' ? 1 : count }];
+  });
 }
