@@ -19,6 +19,7 @@ import {
   promptFromLaunchUrl,
 } from '@/lib/code/links';
 import type { ProjectColor } from '@/lib/code/project-color';
+import { createRankSync } from '@/lib/code/rank-sync';
 import { renameStateChange, requiresRefinementFor } from '@/lib/code/refinement';
 import { refinementMarkTarget } from '@/lib/code/refinement-mark';
 import { codeStoryStatusPatch } from '@/lib/code/status';
@@ -339,10 +340,9 @@ export interface CodeActions {
    * Commit a burst of `applyReorderOptimistic` swaps to the server, ONE `reorderCode` call per
    * step, strictly in order — each step's RPC must see the priorities the previous step in the
    * burst left behind, exactly mirroring how the swaps were already applied locally. Reconciles
-   * each step's returned `code_items` rows as it goes. If a step fails, every step from that one
-   * onward is rolled back to its pre-swap priorities (in reverse order, so each rollback undoes
-   * cleanly); steps that already committed before the failure are left as they are, since the
-   * server already has them.
+   * each step's returned `code_items` rows as it goes. Every re-rank shares one queue
+   * (`createRankSync`): if one fails, it and everything queued behind it is rolled back, newest
+   * first; writes that already committed are left, since the server has them.
    */
   commitReorderBatch: (steps: ReorderStep[]) => Promise<void>;
   /**
@@ -566,6 +566,16 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
+  // Every re-rank is written, and re-read, through this one object (ALF-250).
+  const [rankSync] = React.useState(() =>
+    createRankSync({
+      fetchStories: () => api.listCode(),
+      applyPriority: (itemId, priority) => {
+        dispatch({ type: 'patchStory', itemId, patch: { priority } });
+      },
+    }),
+  );
+
   // Live swimlane updates. The webhook Worker (and any other device/tab) writes a story's
   // factory_state out of band, never touching this tab's store — so subscribe to the base
   // `code_items` table (you can't subscribe to the `v_code_stories` view the board reads)
@@ -600,11 +610,12 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      dispatch({
-        type: 'patchStory',
-        itemId: row.item_id,
-        patch: deliveredColumns(codeItemToStoryPatch(row)),
-      });
+      const patch = deliveredColumns(codeItemToStoryPatch(row));
+      // A payload's rank is a snapshot that may already be overtaken (our own earlier write,
+      // the swap's parking value), so it only prompts a re-read and is never applied.
+      if (previous !== undefined && patch.priority !== previous.priority) rankSync.requestSync();
+      delete patch.priority;
+      dispatch({ type: 'patchStory', itemId: row.item_id, patch });
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -673,13 +684,14 @@ export function CodeProvider({
 
     return () => {
       cancelJoin();
+      rankSync.dispose();
       void supabase.removeChannel(channel);
       void supabase.removeChannel(epicsChannel);
       document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
     };
-  }, [showToast]);
+  }, [showToast, rankSync]);
 
   const actions = React.useMemo<CodeActions>(() => {
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
@@ -793,6 +805,38 @@ export function CodeProvider({
           showToastRef.current(errorMessage);
         },
       });
+    }
+
+    /** Reconcile a re-rank's returned rows, keeping their rank only while nothing newer exists. */
+    function applyRankRows(rows: CodeItem[], isLatest: boolean): void {
+      for (const row of rows) {
+        const patch = codeItemToStoryPatch(row);
+        if (!isLatest) delete patch.priority;
+        dispatch({ type: 'patchStory', itemId: row.item_id, patch });
+      }
+    }
+
+    /** The write half shared by both top/bottom jumps. */
+    function commitJump(
+      ref: string,
+      priorityBefore: number | null,
+      apiCall: () => Promise<CodeItem[]>,
+    ): Promise<void> {
+      const itemId = stateRef.current.stories.find((s) => s.ref === ref)?.item_id ?? null;
+      if (itemId === null) return Promise.resolve();
+      return rankSync.enqueue([
+        {
+          async send(isLatest) {
+            applyRankRows(await apiCall(), isLatest());
+          },
+          undo() {
+            dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
+          },
+          onFailure() {
+            showToastRef.current("Couldn't move story");
+          },
+        },
+      ]);
     }
 
     return {
@@ -1249,45 +1293,35 @@ export function CodeProvider({
         if (aItemId === null || bItemId === null) return null;
         const aPriorityBefore = a.priority;
         const bPriorityBefore = b.priority;
+        rankSync.touch();
         // Swap: each story takes the other's priority (the same exchange the RPC does).
         dispatch({ type: 'patchStory', itemId: aItemId, patch: { priority: bPriorityBefore } });
         dispatch({ type: 'patchStory', itemId: bItemId, patch: { priority: aPriorityBefore } });
         return { ref, neighbourRef, aItemId, bItemId, aPriorityBefore, bPriorityBefore };
       },
-      async commitReorderBatch(steps) {
-        for (const [index, step] of steps.entries()) {
-          try {
-            const rows = await api.reorderCode(step.ref, step.neighbourRef);
-            // Apply each returned sidecar through the one projection (carries the real priority).
-            for (const row of rows) {
+      commitReorderBatch(steps) {
+        return rankSync.enqueue(
+          steps.map((step) => ({
+            async send(isLatest) {
+              applyRankRows(await api.reorderCode(step.ref, step.neighbourRef), isLatest());
+            },
+            undo() {
               dispatch({
                 type: 'patchStory',
-                itemId: row.item_id,
-                patch: codeItemToStoryPatch(row),
-              });
-            }
-          } catch {
-            // This step and everything queued behind it never reached the server — undo them,
-            // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-            // already committed, so they're left as they are.
-            for (let i = steps.length - 1; i >= index; i -= 1) {
-              const failed = steps[i];
-              if (failed === undefined) continue;
-              dispatch({
-                type: 'patchStory',
-                itemId: failed.aItemId,
-                patch: { priority: failed.aPriorityBefore },
+                itemId: step.aItemId,
+                patch: { priority: step.aPriorityBefore },
               });
               dispatch({
                 type: 'patchStory',
-                itemId: failed.bItemId,
-                patch: { priority: failed.bPriorityBefore },
+                itemId: step.bItemId,
+                patch: { priority: step.bPriorityBefore },
               });
-            }
-            showToastRef.current("Couldn't reorder story");
-            return;
-          }
-        }
+            },
+            onFailure() {
+              showToastRef.current("Couldn't reorder story");
+            },
+          })),
+        );
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1302,6 +1336,7 @@ export function CodeProvider({
         // Mirror the RPC's `coalesce(min/max(priority), 0) ± 1` (0 when this is the only story).
         const extreme =
           priorities.length === 0 ? 0 : toTop ? Math.min(...priorities) : Math.max(...priorities);
+        rankSync.touch();
         dispatch({
           type: 'patchStory',
           itemId,
@@ -1309,20 +1344,8 @@ export function CodeProvider({
         });
         return { priorityBefore };
       },
-      async commitMove(ref, toTop, priorityBefore) {
-        const { stories } = stateRef.current;
-        const target = stories.find((s) => s.ref === ref);
-        const itemId = target?.item_id ?? null;
-        if (itemId === null) return;
-        try {
-          const rows = await api.moveCode(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+      commitMove(ref, toTop, priorityBefore) {
+        return commitJump(ref, priorityBefore, () => api.moveCode(ref, toTop));
       },
       applyMoveInProjectOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
@@ -1334,23 +1357,12 @@ export function CodeProvider({
         if (projectId === null) return null;
         const priorityBefore = target.priority;
         const nextPriority = projectMovePriority(stories, itemId, projectId, toTop);
+        rankSync.touch();
         dispatch({ type: 'patchStory', itemId, patch: { priority: nextPriority } });
         return { priorityBefore };
       },
-      async commitMoveInProject(ref, toTop, priorityBefore) {
-        const { stories } = stateRef.current;
-        const target = stories.find((s) => s.ref === ref);
-        const itemId = target?.item_id ?? null;
-        if (itemId === null) return;
-        try {
-          const rows = await api.moveCodeInProject(ref, toTop);
-          for (const row of rows) {
-            dispatch({ type: 'patchStory', itemId: row.item_id, patch: codeItemToStoryPatch(row) });
-          }
-        } catch {
-          dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
-          showToastRef.current("Couldn't move story");
-        }
+      commitMoveInProject(ref, toTop, priorityBefore) {
+        return commitJump(ref, priorityBefore, () => api.moveCodeInProject(ref, toTop));
       },
       async refreshStatuses() {
         let stories: CodeStory[];
@@ -1374,7 +1386,7 @@ export function CodeProvider({
         }
       },
     };
-  }, []);
+  }, [rankSync]);
 
   return (
     <CodeActionsContext.Provider value={actions}>

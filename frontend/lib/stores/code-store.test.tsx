@@ -93,6 +93,8 @@ jest.mock('@/lib/clipboard', () => ({
 }));
 
 beforeEach(() => {
+  // Every re-rank is followed by a re-read (ALF-250); by default it has nothing to add.
+  mockListCode.mockResolvedValue([]);
   mockRealtimeHandler = undefined;
   mockEpicRealtimeHandler = undefined;
   // Default the paste-fallback copy to success; a test that exercises the no-clipboard path
@@ -236,6 +238,22 @@ function findStory(board: ReturnType<typeof useProjectBoard>): CodeStory | undef
 /** The factory_state of item `i1` wherever it sits on the board (lane or escape bucket). */
 function findStoryState(board: ReturnType<typeof useProjectBoard>): string | undefined {
   return findStory(board)?.factory_state ?? undefined;
+}
+
+function sidecar(itemId: string, ref: string, priority: number): CodeItem {
+  return makeSavedSidecar({ item_id: itemId, ref, priority });
+}
+
+/** Each `reorderCode` call parks here until the test settles it. */
+function holdReorders() {
+  const calls: { resolve: (rows: CodeItem[]) => void; reject: (error: Error) => void }[] = [];
+  mockReorderCode.mockImplementation(
+    () =>
+      new Promise<CodeItem[]>((resolve, reject) => {
+        calls.push({ resolve, reject });
+      }),
+  );
+  return calls;
 }
 
 /** Drive a simulated `code_items` UPDATE through the captured realtime handler. */
@@ -2230,6 +2248,141 @@ describe('code-store', () => {
         // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+      });
+    });
+
+    describe('Backlog priority writes stay in step with the server (ALF-250)', () => {
+      const epic = makeEpic('e1', 'p1');
+      const one = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
+      const two = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
+      const three = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+
+      function renderBacklog() {
+        return renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          {
+            wrapper: makeWrapper({
+              projects: [PROJECT_A],
+              epics: [epic],
+              stories: [one, two, three],
+            }),
+          },
+        );
+      }
+      type Rendered = ReturnType<typeof renderBacklog>['result'];
+
+      /** One chevron click whose debounce has settled: apply it, then commit it. */
+      function swap(result: Rendered, a: string, b: string) {
+        let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+        act(() => {
+          step = unwrap(result.current.actions.applyReorderOptimistic(a, b));
+        });
+        act(() => {
+          void result.current.actions.commitReorderBatch([step]);
+        });
+      }
+
+      const order = (result: Rendered) => result.current.backlog.map((s) => s.ref);
+
+      it('sends the next burst only after the previous one has landed', async () => {
+        const calls = holdReorders();
+        const { result } = renderBacklog();
+
+        swap(result, 'ALF-1', 'ALF-2');
+        swap(result, 'ALF-1', 'ALF-3');
+
+        // Two swaps sharing a story, in flight together, can reach the database in either order.
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+          calls[0]?.resolve([sidecar('i1', 'ALF-1', 2), sidecar('i2', 'ALF-2', 1)]);
+          await Promise.resolve();
+        });
+
+        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+      });
+
+      it('does not let an older response overwrite a newer swap still waiting to be sent', async () => {
+        const calls = holdReorders();
+        const { result } = renderBacklog();
+
+        swap(result, 'ALF-1', 'ALF-2');
+        swap(result, 'ALF-1', 'ALF-3');
+        await act(async () => {
+          calls[0]?.resolve([sidecar('i1', 'ALF-1', 2), sidecar('i2', 'ALF-2', 1)]);
+          await Promise.resolve();
+        });
+
+        expect(order(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it('a failed swap also undoes, and never sends, the bursts queued behind it', async () => {
+        const calls = holdReorders();
+        const { result } = renderBacklog();
+
+        swap(result, 'ALF-1', 'ALF-2');
+        swap(result, 'ALF-1', 'ALF-3');
+        await act(async () => {
+          calls[0]?.reject(new Error('swap failed'));
+          await Promise.resolve();
+        });
+
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
+      });
+
+      it('a realtime echo of an earlier write does not move rows; the server is re-read instead', async () => {
+        const calls = holdReorders();
+        mockListCode.mockResolvedValue([
+          { ...one, priority: 3 },
+          { ...two, priority: 1 },
+          { ...three, priority: 2 },
+        ]);
+        const { result } = renderBacklog();
+
+        swap(result, 'ALF-1', 'ALF-2');
+        swap(result, 'ALF-1', 'ALF-3');
+        // The first swap's parking rank (0007) arrives while the second is still queued.
+        emitUpdate(sidecar('i1', 'ALF-1', 0));
+
+        expect(order(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        expect(mockListCode).not.toHaveBeenCalled();
+
+        await act(async () => {
+          calls[0]?.resolve([sidecar('i1', 'ALF-1', 2), sidecar('i2', 'ALF-2', 1)]);
+          await Promise.resolve();
+        });
+        await act(async () => {
+          calls[1]?.resolve([sidecar('i1', 'ALF-1', 3), sidecar('i3', 'ALF-3', 2)]);
+          await Promise.resolve();
+        });
+
+        expect(mockListCode).toHaveBeenCalledTimes(1);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+      });
+
+      it('takes another writer’s re-rank from the server rather than the event payload', async () => {
+        jest.useFakeTimers();
+        try {
+          mockListCode.mockResolvedValue([
+            { ...one, priority: 4 },
+            { ...two, priority: 2 },
+            { ...three, priority: 3 },
+          ]);
+          const { result } = renderBacklog();
+
+          emitUpdate(sidecar('i1', 'ALF-1', 0));
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(200);
+          });
+
+          expect(order(result)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        } finally {
+          jest.useRealTimers();
+        }
       });
     });
 

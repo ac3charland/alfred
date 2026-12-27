@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -330,6 +330,41 @@ describe('BacklogRow', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('sends bursts in click order when clicks alternate between rows (ALF-250)', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const commitReorder = jest.fn((steps: ReorderStep[]) => {
+        sent.push(...steps.map((step) => step.ref));
+        return Promise.resolve();
+      });
+      renderRow({ commitReorder });
+      renderRow({ commitReorder, story: makeStory({ item_id: 'i9', ref: 'ALF-9' }) });
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-9 up' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(sent).toEqual(['ALF-1', 'ALF-9', 'ALF-1']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('still syncs a click whose row unmounts before the debounce settles (ALF-250)', async () => {
+    const user = userEvent.setup();
+    const { commitMove } = renderRow();
+
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
+    cleanup();
+
+    expect(commitMove).toHaveBeenCalledTimes(1);
   });
 
   // ── Mobile card layout (ALF-86): full-width wrapping title + badge footer + big tap targets ──

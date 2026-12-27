@@ -2,14 +2,58 @@
 
 import * as React from 'react';
 
-import { useDebouncedCallback } from '@/lib/hooks/use-debounced-callback';
-
 /** A priority nudge re-ranks on screen instantly; only the network sync waits this long. */
 export const MOVE_SYNC_DEBOUNCE_MS = 200;
 
 /** What an optimistic jump hands back: the priority a failed commit rolls the story back to. */
 export interface MoveApplied {
   priorityBefore: number | null;
+}
+
+/**
+ * Sends the one burst still waiting out its debounce, app-wide. There is only ever one: another
+ * control's click sends it first, so the server receives re-ranks in the order they were made.
+ */
+let flushPendingBurst: (() => void) | null = null;
+
+/** True while a re-rank is on screen but its debounce has not yet sent it. */
+export function hasPendingBurst(): boolean {
+  return flushPendingBurst !== null;
+}
+
+/**
+ * The debounce behind every priority control. Call `claim` BEFORE applying a click and `schedule`
+ * after it. `send` runs once the clicks settle — or sooner, when another control claims the turn
+ * or this one unmounts, so a click is never reordered or dropped (ALF-250).
+ */
+export function useRankDebounce(send: () => void): { claim: () => void; schedule: () => void } {
+  const sendRef = React.useRef(send);
+  React.useEffect(() => {
+    sendRef.current = send;
+  }, [send]);
+
+  const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = React.useCallback(function flushBurst() {
+    if (timeoutRef.current === null) return;
+    globalThis.clearTimeout(timeoutRef.current);
+    timeoutRef.current = null;
+    if (flushPendingBurst === flushBurst) flushPendingBurst = null;
+    sendRef.current();
+  }, []);
+
+  React.useEffect(() => flush, [flush]);
+
+  return {
+    claim() {
+      if (flushPendingBurst !== null && flushPendingBurst !== flush) flushPendingBurst();
+    },
+    schedule() {
+      if (timeoutRef.current !== null) globalThis.clearTimeout(timeoutRef.current);
+      timeoutRef.current = globalThis.setTimeout(flush, MOVE_SYNC_DEBOUNCE_MS);
+      flushPendingBurst = flush;
+    },
+  };
 }
 
 /**
@@ -30,15 +74,16 @@ export function useMoveBurst(
 ): (toTop: boolean) => void {
   const burstRef = React.useRef<{ toTop: boolean; priorityBefore: number | null } | null>(null);
 
-  const flush = useDebouncedCallback(() => {
+  const { claim, schedule } = useRankDebounce(() => {
     const burst = burstRef.current;
     burstRef.current = null;
     if (burst !== null && storyRef !== null)
       void commit(storyRef, burst.toTop, burst.priorityBefore);
-  }, MOVE_SYNC_DEBOUNCE_MS);
+  });
 
   return (toTop: boolean) => {
     if (storyRef === null) return;
+    claim();
     const applied = apply(storyRef, toTop);
     if (applied !== null) {
       // Keep the FIRST click's prior priority for the whole burst — later clicks never reach
@@ -48,6 +93,6 @@ export function useMoveBurst(
         priorityBefore: burstRef.current?.priorityBefore ?? applied.priorityBefore,
       };
     }
-    flush();
+    schedule();
   };
 }

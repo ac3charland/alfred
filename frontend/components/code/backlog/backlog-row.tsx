@@ -17,8 +17,7 @@ import { StateChip } from '@/components/code/state-chip';
 import { ViewLink } from '@/components/tasks/view-link';
 import { storyBoardHref } from '@/lib/code/board-links';
 import { type ProjectColor, projectBadgeClasses } from '@/lib/code/project-color';
-import { useDebouncedCallback } from '@/lib/hooks/use-debounced-callback';
-import { MOVE_SYNC_DEBOUNCE_MS, useMoveBurst } from '@/lib/hooks/use-move-burst';
+import { useMoveBurst, useRankDebounce } from '@/lib/hooks/use-move-burst';
 import type { ReorderStep } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
@@ -73,7 +72,7 @@ export interface BacklogRowProperties {
  * Forwards a ref to the root `<li>` so the Backlog's `useFlipList` can animate the reorder.
  *
  * Every button reorders the list INSTANTLY — the row steps through each swap/jump live, even
- * across a rapid burst. Only the NETWORK sync is debounced (`useDebouncedCallback`): a burst of
+ * across a rapid burst. Only the NETWORK sync is debounced (`useRankDebounce`): a burst of
  * clicks queues (reorder) or coalesces (the two jump kinds) locally, and flushes to the server
  * once the clicks settle, instead of one overlapping request per click.
  */
@@ -101,18 +100,19 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
   // server once the debounce settles, then cleared.
   const reorderStepsRef = React.useRef<ReorderStep[]>([]);
 
-  const flushReorder = useDebouncedCallback(() => {
+  const reorderBurst = useRankDebounce(() => {
     const steps = reorderStepsRef.current;
     reorderStepsRef.current = [];
     if (steps.length > 0) void commitReorder(steps);
     // The swaps queue rather than coalesce, but they sync on the same window as the jumps.
-  }, MOVE_SYNC_DEBOUNCE_MS);
+  });
 
   const reorder = (neighbourRef: string) => {
     if (storyRef === null) return;
+    reorderBurst.claim();
     const step = applyReorder(storyRef, neighbourRef);
     if (step !== null) reorderStepsRef.current.push(step);
-    flushReorder();
+    reorderBurst.schedule();
   };
 
   const moveInProject = useMoveBurst(storyRef, applyMoveInProject, commitMoveInProject);
