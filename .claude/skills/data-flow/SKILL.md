@@ -274,8 +274,9 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   reconciles to.
 - **A priority from the server reaches the store only via the queue** — responses and realtime
   echoes alike (strip it from any other patch). Swaps are relative, so writes go one at a time in
-  click order; while any is outstanding the screen is ahead and incoming ranks are held; an older
-  `updated_at` is dropped. No per-row debounce: it reorders sends and loses them on unmount
+  click order; while any is outstanding the screen is ahead and incoming ranks are held; a lower
+  `priority_version` (bumped by trigger) is dropped. `code_items.updated_at` is writer-stamped and
+  rank writes leave it alone, so it orders nothing. No per-row debounce: it reorders sends and loses them on unmount
   (ALF-250).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
