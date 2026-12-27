@@ -37,3 +37,19 @@ The new Storybook baselines (new stories, so there are no before-and-after diffs
 ![](fyi-conversations-image-8.png)
 
 ![](fyi-conversations-image-9.png)
+
+After Show more on that same shelf: the one older conversation is appended below and the button is gone.
+
+![](fyi-conversations-image-10.png)
+
+Pressing j twice walks onto a conversation header and then into its first message. A flag two messages carry is counted on the header.
+
+![](fyi-conversations-image-11.png)
+
+Esc deselects, which closes it.
+
+![](fyi-conversations-image-12.png)
+
+Promoting one of two messages leaves the other as a plain row.
+
+![](fyi-conversations-image-13.png)
