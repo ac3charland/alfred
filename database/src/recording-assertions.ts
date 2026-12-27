@@ -152,11 +152,17 @@ interface Appended {
   repriced: number;
 }
 
-async function append(client: Client, rates: Row, role = WRITER): Promise<Appended> {
+async function append(
+  client: Client,
+  rates: Row,
+  role = WRITER,
+  tiered: string[] = [],
+): Promise<Appended> {
   const { rows } = await asRole(client, role, () =>
-    client.query<Appended>(`select * from append_model_prices($1::jsonb, $2)`, [
+    client.query<Appended>(`select * from append_model_prices($1::jsonb, $2, $3::text[])`, [
       JSON.stringify(rates),
       'https://example.test/pricing.md',
+      tiered,
     ]),
   );
   const result = rows[0];
@@ -360,6 +366,33 @@ export async function runRecordingAssertions(client: Client): Promise<AssertionR
       'reconstructed fill',
     );
     return 'backfill fills base and skills the hook never saw, in either order';
+  });
+
+  await check('a recorded prompt that names no skill keeps its empty list', async () => {
+    for (const [index, order] of (['before', 'after'] as const).entries()) {
+      const id = `session_rec_noskill${String(index)}`;
+      if (order === 'before') await upsert(client, backfill(id));
+      await record(client, stop(id, { skills: [] }));
+      if (order === 'after') await upsert(client, backfill(id));
+      expectFields(await read(client, id), { skills: [] }, `backfill ${order}`);
+    }
+    return 'the backfill’s guessed skills never replace a recorded empty list';
+  });
+
+  await check('a model that turns tiered stops being priced from then on', async () => {
+    await append(client, { 'claude-opus-9': OPUS, 'claude-haiku-9': HAIKU });
+    const before = await client.query<{ at: string }>(`select clock_timestamp()::text as at`);
+    const result = await append(client, { 'claude-opus-9': OPUS }, WRITER, ['claude-haiku-9']);
+    if (!result.appended || result.changed.join(',') !== 'claude-haiku-9')
+      throw new Error(JSON.stringify(result));
+    const byModel = { main: { 'claude-haiku-9': usage() }, subagents: {} };
+    const then = await cost(client, byModel, before.rows[0]?.at ?? '');
+    const now = await cost(client, byModel, '2999-01-01T00:00:00Z');
+    if (then !== 1.91 || now !== undefined)
+      throw new Error(`then ${String(then)}, now ${String(now)}`);
+    const again = await append(client, { 'claude-opus-9': OPUS }, WRITER, ['claude-haiku-9']);
+    if (again.appended) throw new Error('an already-removed model appended again');
+    return 'earlier sessions keep the flat price; later ones are unpriced';
   });
 
   await check('a shorter transcript never lowers recorded usage', async () => {

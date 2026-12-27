@@ -20,13 +20,17 @@
 alter table code_sessions
   add column subagent_count int,
   add column usage_by_model jsonb,
-  add column recorded_at    timestamptz;
+  add column recorded_at    timestamptz,
+  add column skills_recorded boolean;
 
 comment on column code_sessions.usage_by_model is
   '{main: {<model>: U}, subagents: {<model>: U}}, U = {requests, input, output, cache_read, '
   'cache_write_5m, cache_write_1h, web_search}. Non-null means a turn was recorded, so the usage '
   'columns are the hook''s. The token columns are main plus subagents.';
 comment on column code_sessions.recorded_at is 'The last write by the recording hook.';
+comment on column code_sessions.skills_recorded is
+  'Whether the hook''s own skills came with the recorded prompt. An empty list it did record '
+  'means the prompt named none; without this it could not be told from one never read.';
 
 -- The warning codes the recording side owns; every other code is the backfill's.
 create function code_session_hook_warnings() returns text[]
@@ -106,10 +110,12 @@ language sql immutable as $$
     ) as code
 $$;
 
--- Merge a fetched table over the latest entry (a model missing from one fetch keeps its rates),
--- append only if a rate changed, then re-price every recorded row. Re-pricing is a pure function
+-- Merge a fetched table over the latest entry (a model missing from one fetch keeps its rates,
+-- one the page now prices by prompt size is dropped from that point on), append only if a rate
+-- changed, then re-price every recorded row. Re-pricing is a pure function
 -- of stored usage and the history, so repeating it is harmless.
-create function append_model_prices(p_rates jsonb, p_source text)
+create function append_model_prices(p_rates jsonb, p_source text,
+                                    p_tiered text[] default '{}')
 returns table (appended boolean, changed text[], repriced int)
 language plpgsql security invoker as $$
 declare
@@ -121,13 +127,18 @@ begin
    order by h.effective_from desc limit 1;
   v_latest := coalesce(v_latest, '{}'::jsonb);
 
-  select coalesce(array_agg(f.key order by f.key), '{}'::text[]) into v_changed
-    from jsonb_each(p_rates) as f
-   where (f.value - 'name') is distinct from ((v_latest -> f.key) - 'name');
+  select coalesce(array_agg(c.id order by c.id), '{}'::text[]) into v_changed
+    from (
+      select f.key as id
+        from jsonb_each(p_rates) as f
+       where (f.value - 'name') is distinct from ((v_latest -> f.key) - 'name')
+      union
+      select t from unnest(p_tiered) as t where v_latest ? t
+    ) as c;
 
   if cardinality(v_changed) > 0 then
     insert into model_price_history (effective_from, fetched_at, source, rates)
-    values (clock_timestamp(), clock_timestamp(), p_source, v_latest || p_rates);
+    values (clock_timestamp(), clock_timestamp(), p_source, (v_latest || p_rates) - p_tiered);
   end if;
 
   with priced as (
@@ -186,6 +197,8 @@ begin
                          then s.prompt_source else 'recorded' end,
     skills = case when s.prompt_source = 'recorded' or not p_row ? 'skills' then s.skills
                   else coalesce(i.skills, s.skills) end,
+    skills_recorded = case when s.prompt_source = 'recorded' or i.prompt is null
+                           then s.skills_recorded else p_row ? 'skills' end,
     -- The first start commit the hook saw stays; before any hook write, the hook's beats a
     -- reconstructed one.
     base_sha = case when s.recorded_at is not null and not v_inserted
@@ -238,7 +251,7 @@ $$;
 
 -- ── The backfill's write, now sharing the table ──────────────────────────────
 -- Same signature as before, so `create or replace` swaps the body without a second overload.
--- It never writes subagent_count, usage_by_model or recorded_at.
+-- It never writes subagent_count, usage_by_model, recorded_at or skills_recorded.
 create or replace function upsert_code_sessions(p_rows jsonb)
 returns table (upserted int, kept_recorded int)
 language sql security invoker as $$
@@ -333,11 +346,11 @@ language sql security invoker as $$
               and excluded.prompt_source is distinct from 'recorded')
         then coalesce(code_sessions.base_sha, excluded.base_sha)
         else excluded.base_sha end,
-      -- Skills are resolved at the start commit, so a recorded row without one has none of its own.
+      -- Skills are read at the start commit; a hook that lost it recorded a prompt but no skills.
       skills = case
         when code_sessions.prompt_source = 'recorded'
          and excluded.prompt_source is distinct from 'recorded'
-         and (code_sessions.recorded_at is null or code_sessions.skills <> '[]'::jsonb)
+         and (code_sessions.recorded_at is null or code_sessions.skills_recorded)
         then code_sessions.skills
         else excluded.skills end,
       warnings = (
@@ -358,6 +371,6 @@ grant execute on function
   model_rates(text, timestamptz),
   code_session_cost(jsonb, timestamptz),
   code_session_priced_warnings(text[], jsonb, numeric),
-  append_model_prices(jsonb, text),
+  append_model_prices(jsonb, text, text[]),
   record_code_session(jsonb)
   to anon, authenticated, service_role;

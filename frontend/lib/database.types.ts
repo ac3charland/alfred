@@ -203,6 +203,7 @@ export type Database = {
           session_id: string
           session_record: Json | null
           skills: Json
+          skills_recorded: boolean | null
           spec_blob_sha: string | null
           spec_path: string | null
           status: string | null
@@ -240,6 +241,7 @@ export type Database = {
           session_id: string
           session_record?: Json | null
           skills?: Json
+          skills_recorded?: boolean | null
           spec_blob_sha?: string | null
           spec_path?: string | null
           status?: string | null
@@ -277,6 +279,7 @@ export type Database = {
           session_id?: string
           session_record?: Json | null
           skills?: Json
+          skills_recorded?: boolean | null
           spec_blob_sha?: string | null
           spec_path?: string | null
           status?: string | null
@@ -1722,7 +1725,7 @@ export type Database = {
         }
       }
       append_model_prices: {
-        Args: { p_rates: Json; p_source: string }
+        Args: { p_rates: Json; p_source: string; p_tiered?: string[] }
         Returns: {
           appended: boolean
           changed: string[]

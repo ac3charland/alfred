@@ -98,11 +98,13 @@ describe('runPriceRefresh', () => {
 
   it('names the models left unpriced for their prompt-size tiers', async () => {
     const tiered = readFileSync(path.join(__dirname, '__fixtures__', 'pricing-tiered.md'), 'utf8');
-    stub({ page: () => new Response(tiered) });
+    const calls = stub({ page: () => new Response(tiered) });
 
     expect(priceRefreshLine(await runPriceRefresh(env, NOW))).toBe(
       'model prices: appended · 22 models, 1 changed (claude-opus-5-5) · repriced 212 sessions · unpriced (tiered): claude-haiku-5-5',
     );
+    const rpc = calls.find((call) => call.url.endsWith('/rest/v1/rpc/append_model_prices'));
+    expect(JSON.parse(rpc?.init?.body as string)).toHaveProperty('p_tiered', ['claude-haiku-5-5']);
   });
 
   it('reports a database failure instead of throwing', async () => {

@@ -80,7 +80,11 @@ async function refresh(env: SupabaseEnv): Promise<PriceRefreshSummary> {
     `${env.SUPABASE_URL}/rest/v1/rpc/append_model_prices`,
     {
       method: 'POST',
-      body: JSON.stringify({ p_rates: parsed.rates, p_source: PRICING_PAGE_URL }),
+      body: JSON.stringify({
+        p_rates: parsed.rates,
+        p_source: PRICING_PAGE_URL,
+        p_tiered: parsed.tiered,
+      }),
     },
     'rpc append_model_prices',
   );

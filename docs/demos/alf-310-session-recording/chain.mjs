@@ -61,10 +61,11 @@ try {
       return new Response(page === undefined ? '# Pricing' : fixture(page));
     }
     if (String(url).includes('/rpc/append_model_prices')) {
-      const { p_rates, p_source } = JSON.parse(init.body);
-      const { rows } = await db.query('select * from append_model_prices($1, $2)', [
+      const { p_rates, p_source, p_tiered } = JSON.parse(init.body);
+      const { rows } = await db.query('select * from append_model_prices($1, $2, $3)', [
         p_rates,
         p_source,
+        p_tiered,
       ]);
       return Response.json(rows);
     }
