@@ -2246,3 +2246,29 @@ describe('PostRow — Add to Inbox', () => {
     expect(sent?.notes).toContain('“Second post”');
   });
 });
+
+describe('Add to Inbox', () => {
+  it.each([
+    [
+      'the post’s link when it has one',
+      'https://importai.substack.com/p/412',
+      '\nhttps://importai.substack.com/p/412',
+    ],
+    ['no link when it has none', null, ''],
+  ])('notes the title and author, and %s', async (_case, url, suffix) => {
+    mockApi.createItem.mockResolvedValue({ id: 'made' } as unknown as Item);
+    const user = userEvent.setup();
+    const row = post({ title: 'Import AI 412', author: 'Import AI', canonical_url: url });
+    renderReader(<PostRow post={row} now={NOW} selected={false} onSelect={jest.fn()} />, [row]);
+
+    await user.click(screen.getByRole('button', { name: 'Add to Inbox' }));
+    await user.keyboard('Look into it{Enter}');
+
+    expect(mockApi.createItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...(url !== null && { source_url: url }),
+        notes: `From the Reader: “Import AI 412” — Import AI${suffix}`,
+      }),
+    );
+  });
+});

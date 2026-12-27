@@ -1157,6 +1157,124 @@ export type Database = {
           },
         ]
       }
+      project_docs: {
+        Row: {
+          action_items: Json
+          attempts: number
+          body: string | null
+          created_at: string
+          gist: string | null
+          id: string
+          item_id: string | null
+          kind: string
+          landed_at: string | null
+          last_error: string | null
+          model: string | null
+          model_called_at: string | null
+          needs_fetch: boolean
+          path: string
+          pr_updated_at: string | null
+          pr_url: string | null
+          project_id: string
+          prompt_version: number | null
+          read_at: string | null
+          seen_at: string | null
+          sent_action_items: string[]
+          session_id: string | null
+          sha: string | null
+          state: string
+          summarized_at: string | null
+          summarizing_since: string | null
+          summary_state: string
+          title: string | null
+          updated_since_seen: boolean
+        }
+        Insert: {
+          action_items?: Json
+          attempts?: number
+          body?: string | null
+          created_at?: string
+          gist?: string | null
+          id?: string
+          item_id?: string | null
+          kind: string
+          landed_at?: string | null
+          last_error?: string | null
+          model?: string | null
+          model_called_at?: string | null
+          needs_fetch?: boolean
+          path: string
+          pr_updated_at?: string | null
+          pr_url?: string | null
+          project_id: string
+          prompt_version?: number | null
+          read_at?: string | null
+          seen_at?: string | null
+          sent_action_items?: string[]
+          session_id?: string | null
+          sha?: string | null
+          state?: string
+          summarized_at?: string | null
+          summarizing_since?: string | null
+          summary_state: string
+          title?: string | null
+          updated_since_seen?: boolean
+        }
+        Update: {
+          action_items?: Json
+          attempts?: number
+          body?: string | null
+          created_at?: string
+          gist?: string | null
+          id?: string
+          item_id?: string | null
+          kind?: string
+          landed_at?: string | null
+          last_error?: string | null
+          model?: string | null
+          model_called_at?: string | null
+          needs_fetch?: boolean
+          path?: string
+          pr_updated_at?: string | null
+          pr_url?: string | null
+          project_id?: string
+          prompt_version?: number | null
+          read_at?: string | null
+          seen_at?: string | null
+          sent_action_items?: string[]
+          session_id?: string | null
+          sha?: string | null
+          state?: string
+          summarized_at?: string | null
+          summarizing_since?: string | null
+          summary_state?: string
+          title?: string | null
+          updated_since_seen?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_docs_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: true
+            referencedRelation: "code_items"
+            referencedColumns: ["item_id"]
+          },
+          {
+            foreignKeyName: "project_docs_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: true
+            referencedRelation: "v_code_stories"
+            referencedColumns: ["item_id"]
+          },
+          {
+            foreignKeyName: "project_docs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           cloud_environment: string | null
@@ -2324,6 +2442,58 @@ export type Database = {
           title: string
         }[]
       }
+      land_project_doc: {
+        Args: {
+          p_body: string
+          p_gist: string
+          p_kind: string
+          p_landed_at: string
+          p_path: string
+          p_pr_updated_at: string
+          p_pr_url: string
+          p_ref: string
+          p_session_id: string
+          p_sha: string
+          p_state: string
+        }
+        Returns: {
+          action_items: Json
+          attempts: number
+          body: string | null
+          created_at: string
+          gist: string | null
+          id: string
+          item_id: string | null
+          kind: string
+          landed_at: string | null
+          last_error: string | null
+          model: string | null
+          model_called_at: string | null
+          needs_fetch: boolean
+          path: string
+          pr_updated_at: string | null
+          pr_url: string | null
+          project_id: string
+          prompt_version: number | null
+          read_at: string | null
+          seen_at: string | null
+          sent_action_items: string[]
+          session_id: string | null
+          sha: string | null
+          state: string
+          summarized_at: string | null
+          summarizing_since: string | null
+          summary_state: string
+          title: string | null
+          updated_since_seen: boolean
+        }
+        SetofOptions: {
+          from: "*"
+          to: "project_docs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       model_rates: { Args: { p_at: string; p_model: string }; Returns: Json }
       move_code_priority: {
         Args: { p_ref: string; p_to_top: boolean }
@@ -2388,6 +2558,46 @@ export type Database = {
         }
       }
       next_code_ref: { Args: { p_project: string }; Returns: number }
+      project_doc_new_text: {
+        Args: { p_gist: string; p_id: string; p_sha: string }
+        Returns: {
+          action_items: Json
+          attempts: number
+          body: string | null
+          created_at: string
+          gist: string | null
+          id: string
+          item_id: string | null
+          kind: string
+          landed_at: string | null
+          last_error: string | null
+          model: string | null
+          model_called_at: string | null
+          needs_fetch: boolean
+          path: string
+          pr_updated_at: string | null
+          pr_url: string | null
+          project_id: string
+          prompt_version: number | null
+          read_at: string | null
+          seen_at: string | null
+          sent_action_items: string[]
+          session_id: string | null
+          sha: string | null
+          state: string
+          summarized_at: string | null
+          summarizing_since: string | null
+          summary_state: string
+          title: string | null
+          updated_since_seen: boolean
+        }
+        SetofOptions: {
+          from: "*"
+          to: "project_docs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       reader_sweep_text: {
         Args: { p_days?: number; p_limit?: number }
         Returns: number
@@ -2406,6 +2616,10 @@ export type Database = {
           rank: number
           snippet: string
         }[]
+      }
+      send_doc_action_items: {
+        Args: { p_doc_id: string; p_titles: string[] }
+        Returns: Json
       }
       send_items_to_research: {
         Args: { p_ids: string[] }
@@ -2466,6 +2680,54 @@ export type Database = {
         }
       }
       send_items_to_wiki: { Args: { p_ids: string[] }; Returns: number }
+      store_project_doc_text: {
+        Args: {
+          p_body: string
+          p_gist: string
+          p_id: string
+          p_landed_at: string
+          p_pr_updated_at: string
+          p_sha: string
+          p_state: string
+        }
+        Returns: {
+          action_items: Json
+          attempts: number
+          body: string | null
+          created_at: string
+          gist: string | null
+          id: string
+          item_id: string | null
+          kind: string
+          landed_at: string | null
+          last_error: string | null
+          model: string | null
+          model_called_at: string | null
+          needs_fetch: boolean
+          path: string
+          pr_updated_at: string | null
+          pr_url: string | null
+          project_id: string
+          prompt_version: number | null
+          read_at: string | null
+          seen_at: string | null
+          sent_action_items: string[]
+          session_id: string | null
+          sha: string | null
+          state: string
+          summarized_at: string | null
+          summarizing_since: string | null
+          summary_state: string
+          title: string | null
+          updated_since_seen: boolean
+        }
+        SetofOptions: {
+          from: "*"
+          to: "project_docs"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       swap_code_priority: {
         Args: { p_a: string; p_b: string }
         Returns: {

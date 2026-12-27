@@ -613,6 +613,15 @@ describe('buildSpikeUrl', () => {
     expect(prompt).toMatch(/htmlpreview/i);
   });
 
+  it('turns on auto-merge once the PR is open, only for a findings-only diff', () => {
+    const prompt = parse(buildSpikeUrl(makeProject(), makeSpike())).prompt ?? '';
+    expect(prompt).toContain(
+      'turn on auto-merge for it if the findings document is the only file it changes',
+    );
+    expect(prompt).toContain('If it changes anything else, leave auto-merge off and tell me.');
+    expect(prompt.indexOf('turn on auto-merge')).toBeLessThan(prompt.indexOf('shepherd skill'));
+  });
+
   it('ends with the verbatim-block self-check', () => {
     const prompt = parse(buildSpikeUrl(makeProject(), makeSpike())).prompt ?? '';
     expect(prompt).toMatch(/not the placeholder/i);

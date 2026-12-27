@@ -746,6 +746,194 @@ describe('worker.fetch', () => {
     expect(snapshotBody).toContain('# ALF-42 — Spec');
   });
 
+  describe("landing a document in the Reader's list", () => {
+    const LAND_URL = 'https://proj.supabase.co/rest/v1/rpc/land_project_doc';
+    const SPEC = '<h1>Spec</h1><p id="change">The list gains a row.</p>';
+    const NONE: unknown = JSON.parse('null');
+    const HEAD = { sha: 'headsha', repo: { full_name: 'ac3charland/alfred' } };
+
+    /** Deliver one event for a ticket's document and report every call the Worker made, in order. */
+    async function deliver(
+      pullRequest: Record<string, unknown>,
+      options: { action?: string; phase?: string; tickets?: string; github?: () => Response } = {},
+    ): Promise<{
+      calls: { url: string; body: unknown }[];
+      landings: Record<string, unknown>[];
+      answer: unknown;
+    }> {
+      const { action = 'opened', phase = 'refinement', tickets = 'ALF-42' } = options;
+      const github =
+        options.github ??
+        (() => Response.json({ content: toBase64Utf8(SPEC), encoding: 'base64', sha: 'blobsha' }));
+      const spy = spyOnFetch().mockImplementation((input) => {
+        const url = input as string;
+        if (url.startsWith('https://api.github.com/')) return Promise.resolve(github());
+        if (url === LAND_URL) return Promise.resolve(Response.json({ id: 'doc-1' }));
+        return Promise.resolve(Response.json(url.includes('ALF-404') ? [] : [{ ref: 'x' }]));
+      });
+      const body = [
+        alfredBlock([
+          `alfred-ticket: ${tickets}`,
+          `phase: ${phase}`,
+          'spec-path: docs/specs/ALF-42.html',
+        ]),
+        'https://claude.ai/code/session_01ABC',
+      ].join('\n\n');
+      const { response, background } = await invoke(
+        await webhookRequest({
+          action,
+          pull_request: {
+            body,
+            html_url: 'https://github.com/ac3charland/alfred/pull/5',
+            merged: false,
+            merge_commit_sha: NONE,
+            state: 'open',
+            updated_at: '2026-12-24T10:00:00Z',
+            merged_at: NONE,
+            head: HEAD,
+            ...pullRequest,
+          },
+          repository: { full_name: 'ac3charland/alfred' },
+        }),
+      );
+      await background;
+      const calls = (spy.mock.calls as [string, RequestInit | undefined][]).map(([url, init]) => ({
+        url,
+        body: init?.body === undefined ? undefined : (JSON.parse(init.body as string) as unknown),
+      }));
+      return {
+        calls,
+        landings: calls
+          .filter(({ url }) => url === LAND_URL)
+          .map((call) => call.body as Record<string, unknown>),
+        answer: await response.json(),
+      };
+    }
+
+    const MERGED = {
+      merged: true,
+      merge_commit_sha: 'mergesha',
+      state: 'closed',
+      updated_at: '2026-12-24T12:00:05Z',
+      merged_at: '2026-12-24T12:00:00Z',
+    };
+
+    it("lists a spec in review when its PR opens, with the branch's text", async () => {
+      const { calls, landings } = await deliver({});
+      expect(landings).toEqual([
+        {
+          p_ref: 'ALF-42',
+          p_kind: 'spec',
+          p_state: 'in_review',
+          p_path: 'docs/specs/ALF-42.html',
+          p_pr_url: 'https://github.com/ac3charland/alfred/pull/5',
+          p_pr_updated_at: '2026-12-24T10:00:00Z',
+          p_landed_at: '2026-12-24T10:00:00Z',
+          p_sha: 'blobsha',
+          p_body: SPEC,
+          p_gist: 'The list gains a row.',
+          p_session_id: 'session_01ABC',
+        },
+      ]);
+      expect(calls.map(({ url }) => url)).toContain(
+        'https://api.github.com/repos/ac3charland/alfred/contents/docs/specs/ALF-42.html?ref=headsha',
+      );
+      // The story keeps the approved spec only: a draft under review never reaches it.
+      expect(JSON.stringify(calls[0]?.body)).not.toContain('spec_markdown');
+    });
+
+    it.each(['synchronize', 'edited', 'reopened'])(
+      "re-lands the spec on %s, leaving the story's own state alone",
+      async (action) => {
+        const { calls, landings, answer } = await deliver({}, { action });
+        expect(answer).toEqual({ ignored: `no-op for action '${action}'` });
+        expect(landings).toMatchObject([{ p_ref: 'ALF-42', p_state: 'in_review' }]);
+        expect(calls.filter(({ url }) => url.includes('/code_items'))).toEqual([]);
+      },
+    );
+
+    it('ignores an edit to a PR that has already merged', async () => {
+      const { calls } = await deliver(MERGED, { action: 'edited' });
+      expect(calls).toEqual([]);
+    });
+
+    it("lands a merge at the merge's instant, after the story has the text, on one fetch", async () => {
+      const { calls, landings } = await deliver(MERGED, { action: 'closed' });
+      expect(landings).toMatchObject([
+        {
+          p_state: 'merged',
+          p_pr_updated_at: '2026-12-24T12:00:05Z',
+          p_landed_at: '2026-12-24T12:00:00Z',
+          p_sha: 'blobsha',
+        },
+      ]);
+      expect(calls.map(({ url }) => url)).toEqual([
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42',
+        'https://api.github.com/repos/ac3charland/alfred/contents/docs/specs/ALF-42.html?ref=mergesha',
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42',
+        LAND_URL,
+      ]);
+    });
+
+    it.each([
+      ['opens', {}, 'opened'],
+      ['merges', MERGED, 'closed'],
+    ] as const)(
+      "still lands a document GitHub doesn't return when its PR %s",
+      async (_when, pullRequest, action) => {
+        for (const github of [
+          () => new Response('nope', { status: 503 }),
+          () => {
+            throw new Error('network');
+          },
+        ]) {
+          jest.spyOn(console, 'error').mockReturnValue();
+          const { landings } = await deliver(pullRequest, { action, github });
+          expect(landings).toMatchObject([{ p_ref: 'ALF-42', p_sha: NONE, p_body: NONE }]);
+          jest.restoreAllMocks();
+        }
+      },
+    );
+
+    it('takes a spec whose PR closed unmerged off the list, without fetching it', async () => {
+      const { calls, landings } = await deliver({ state: 'closed' }, { action: 'closed' });
+      expect(landings).toMatchObject([{ p_ref: 'ALF-42', p_state: 'closed', p_sha: NONE }]);
+      expect(calls.some(({ url }) => url.includes('api.github.com'))).toBe(false);
+    });
+
+    it("lists a spike's findings when its PR merges, and not before", async () => {
+      const opened = await deliver({}, { phase: 'spike' });
+      expect(opened.landings).toEqual([]);
+      jest.restoreAllMocks();
+      const { landings } = await deliver(MERGED, { action: 'closed', phase: 'spike' });
+      // No gist: the Reader tick writes a spike's.
+      expect(landings).toMatchObject([{ p_kind: 'spike', p_state: 'merged', p_gist: NONE }]);
+    });
+
+    it.each([
+      { sha: 'x', repo: { full_name: 'stranger/alfred' } },
+      { sha: 'x', repo: NONE },
+    ])('never lists a document from a fork (%j)', async (head) => {
+      for (const [pullRequest, action] of [
+        [{ head }, 'opened'],
+        [{ head }, 'synchronize'],
+        [{ ...MERGED, head }, 'closed'],
+      ] as const) {
+        const { landings } = await deliver(pullRequest, { action });
+        expect(landings).toEqual([]);
+        jest.restoreAllMocks();
+      }
+    });
+
+    it('gives each ticket of a batch PR its own row, bar one alfred has never heard of', async () => {
+      const { landings } = await deliver(MERGED, {
+        action: 'closed',
+        tickets: 'ALF-1, ALF-404, ALF-2',
+      });
+      expect(landings.map((landing) => landing['p_ref'])).toEqual(['ALF-1', 'ALF-2']);
+    });
+  });
+
   it('records the PR url on the EPICS row when an epic-refinement PR opens', async () => {
     const spy = spyOnFetch().mockResolvedValue(Response.json([{ ref: 'ALF-12' }], { status: 200 }));
 
@@ -1811,6 +1999,33 @@ describe('worker.scheduled', () => {
     expect(logged[1]).toBe('reader feed: pub-feed failed, 0 taken in');
     expect(logged[2]).toBe('reader instapaper: skipped (unconfigured)');
     expect(errors).toEqual(['reader: feed pub-feed: it answered 404']);
+  });
+
+  it('logs the document leg’s line, with each failure on stderr', async () => {
+    const { logged, errors } = captureConsole();
+    const tick = jest.spyOn(readerScheduled, 'runReaderTick');
+    const counts = {
+      discovered: 0,
+      intake: 0,
+      summarized: 0,
+      refused: 0,
+      countedFailures: 0,
+      uncountedFailures: 0,
+      pickFailures: [],
+      skippedForCap: 0,
+      skippedForBudget: 0,
+      failures: [],
+    };
+    tick.mockResolvedValueOnce({
+      ...counts,
+      docs: { doc: 'ALF-351', fetched: true, outcome: 'summarized', failures: ['no date'] },
+    });
+    tick.mockResolvedValueOnce({ ...counts, docs: { skipped: 'capped' } });
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+    expect(logged).toContain('reader docs: ALF-351 summarized, fetched');
+    expect(logged).toContain('reader docs: skipped (capped)');
+    expect(errors).toEqual(['reader: docs ALF-351: no date']);
   });
 
   it('logs why the feed leg polled nothing', async () => {

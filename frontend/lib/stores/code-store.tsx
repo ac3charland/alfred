@@ -1715,6 +1715,11 @@ export function useStorySessions(
   );
 }
 
+/** Every recorded Claude Code session, for a view that looks sessions up across stories. */
+export function useCodeSessions(): CodeSessionLink[] {
+  return useSessionsValue('useCodeSessions');
+}
+
 /**
  * A story's ordering key in the global Backlog rank. `priority` is non-null on the base table but
  * nominally nullable on the view row, so a missing value ranks last.
