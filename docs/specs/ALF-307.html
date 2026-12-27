@@ -402,7 +402,7 @@ shelfThreadCount: number;          // all threads
 <li>Sender grouping (D1); queue tiers keep one row per ask (epic §8, and the ticket names FYI only).</li>
 <li>Thread keys are only as good as the source. A mail client sending In-Reply-To without References splits an IMAP chain; an iMessage and an SMS chat with one person have different guids; chat rows with no chat or handle all carry <code>unknown</code> and would merge. None is fixed here.</li>
 <li>Migrations apply on merge beside the deploy; until the view exists the snapshot read fails and Comms shows “Not live”.</li>
-<li>Unmeasured: the view’s cost on each 30&nbsp;s poll over ~3,000 rows. Check <code>explain analyze</code> on seeded data; it should be a few milliseconds.</li>
+<li>Cost on each 30&nbsp;s poll: the view SQL above ran in about 15&nbsp;ms on Postgres 16 over 3,000 synthetic rows in 40 threads (no indexes or table statistics). The planner joined the two CTEs with a nested loop, so re-check <code>explain analyze</code> with many more threads.</li>
 <li>An unnamed group chat is labelled by its newest sender plus <code>+N</code> (only senders who have shelved messages are counted).</li>
 </ul>
 </section>
