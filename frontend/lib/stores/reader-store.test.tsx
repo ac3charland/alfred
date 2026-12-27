@@ -1661,10 +1661,12 @@ describe('sendFurtherReading', () => {
 
   it('takes only the marks and the overview, so a write made meanwhile survives', async () => {
     const row = roundup();
+    // A re-summarise ran under the tab: the server's list is the one the send was checked against.
+    const rewritten = makeReaderOverview({ further_reading: PIECES.slice(0, 1) });
     mockApi.sendFurtherReading.mockResolvedValue({
-      post: { ...row, further_sent_reader: [FIRST], opened_at: null },
+      post: { ...row, overview: rewritten, further_sent_reader: [FIRST], opened_at: null },
       unsent: [],
-    });
+    } as unknown as FurtherReadingSendResult);
     mockApi.patchReaderPost.mockResolvedValue({ ...row, opened_at: '2026-09-24T12:00:00.000Z' });
     const { result } = mountFurtherSends(row);
 
@@ -1675,6 +1677,7 @@ describe('sendFurtherReading', () => {
     });
 
     expect(result.current.posts[0]?.further_sent_reader).toEqual([FIRST]);
+    expect(result.current.posts[0]?.overview).toEqual(rewritten);
     expect(result.current.posts[0]?.opened_at).not.toBeNull();
   });
 

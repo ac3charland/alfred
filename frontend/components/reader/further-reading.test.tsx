@@ -271,6 +271,20 @@ describe('FurtherReading — sending', () => {
     expect(button('Send to Reader')).toBeEnabled();
   });
 
+  it('still holds them when the overview is closed and reopened mid-send', async () => {
+    const user = userEvent.setup();
+    mockApi.sendFurtherReading.mockReturnValue(new Promise(() => {}));
+    const view = renderSection();
+
+    await user.click(tick(GAP_TITLE));
+    await user.click(button('Send to Reader'));
+    view.rerender(<p>closed</p>);
+    view.rerender(<LiveSection />);
+
+    expect(button('Select all Further reading')).toBeDisabled();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+  });
+
   it('holds every control while a send is in the air', async () => {
     const user = userEvent.setup();
     const sending = deferred<FurtherReadingSendResult>();
