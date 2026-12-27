@@ -100,6 +100,32 @@ export async function recordFailedAttempt(
 }
 
 /**
+ * Count an attempt whose ping may have been delivered (a timeout, say) and abandon the claim, so
+ * no tick sends it again: at most once. `last_error` says why, for whoever reads the row.
+ */
+export async function recordUnconfirmed(
+  env: SupabaseEnv,
+  id: string,
+  attempts: number,
+  error: string,
+  at: Date,
+): Promise<void> {
+  await fetchJson<unknown[]>(
+    env,
+    restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        attempts: attempts + 1,
+        last_error: error,
+        abandoned_at: at.toISOString(),
+      }),
+    },
+    `PATCH notifications (${id})`,
+  );
+}
+
+/**
  * Hand claims back unsent and uncounted — the ones a tick was given but never got to, or stopped
  * on (a rate limit, a systemic failure) — so the next tick retries them. A claim left leased is
  * abandoned once its lease runs out: the RPC reads an unreleased lease as "may have been sent".

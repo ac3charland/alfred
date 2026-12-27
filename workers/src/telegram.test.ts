@@ -106,7 +106,8 @@ describe('sendTelegram', () => {
       { ok: false, description: 'Conflict' },
       { kind: 'rejected', error: 'HTTP 409: Conflict' },
     ],
-    [200, { ok: true }, { kind: 'rejected', error: 'HTTP 200' }],
+    // Telegram took it, but gave back no id: it may be on the phone, so it is never resent.
+    [200, { ok: true }, { kind: 'unconfirmed', error: 'HTTP 200' }],
   ])('maps HTTP %i to its outcome without a resend', async (status, body, outcome) => {
     const spy = spyOnFetch().mockResolvedValue(reply(status, body));
 
@@ -123,7 +124,7 @@ describe('sendTelegram', () => {
     });
   });
 
-  it('counts a network failure as transient, with the token scrubbed from its message', async () => {
+  it('reads a network failure as unconfirmed — it may have reached Telegram — with the token scrubbed', async () => {
     // Some runtimes build a fetch error's message from the URL — which carries the token.
     spyOnFetch().mockRejectedValue(
       new TypeError(`fetch failed: https://api.telegram.org/bot${TOKEN}/sendMessage`),
@@ -132,10 +133,25 @@ describe('sendTelegram', () => {
     const { outcome } = await sendTelegram(env, 'h', 'p');
 
     expect(outcome).toEqual({
-      kind: 'transient',
+      kind: 'unconfirmed',
       error: 'TypeError: fetch failed: https://api.telegram.org/bot<redacted>/sendMessage',
     });
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+  });
+
+  it('reads a timed-out send as unconfirmed, never as a failure worth resending', async () => {
+    // What production logged when Telegram delivered a digest but answered after the timeout.
+    spyOnFetch().mockRejectedValue(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+
+    await expect(sendTelegram(env, 'h', 'p')).resolves.toEqual({
+      outcome: {
+        kind: 'unconfirmed',
+        error: 'TimeoutError: The operation was aborted due to timeout',
+      },
+      requests: 1,
+    });
   });
 
   it('times a hung request out rather than holding the tick', async () => {

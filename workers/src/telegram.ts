@@ -20,8 +20,13 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** 5xx, a network failure or a timeout: worth another try on a later tick. */
+  /** A 5xx: Telegram answered that it failed, so another try on a later tick is safe. */
   | { kind: 'transient'; error: string }
+  /**
+   * The send may have been delivered: it timed out or the connection failed after the request
+   * left (fetch cannot say which), or a 2xx came back without a message id. Never resend it.
+   */
+  | { kind: 'unconfirmed'; error: string }
   /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
   | { kind: 'rejected'; error: string }
   /** 401/403/404, or a 400 "chat not found": a bad token or chat id, or a chat the bot can't write to. */
@@ -109,7 +114,7 @@ function isWrongChat(reply: Reply): boolean {
 }
 
 function toOutcome(reply: Reply): TelegramOutcome {
-  if (reply.status === 'network') return { kind: 'transient', error: reply.error };
+  if (reply.status === 'network') return { kind: 'unconfirmed', error: reply.error };
 
   const { status, body } = reply;
   const error = `HTTP ${String(status)}${body.description === undefined ? '' : `: ${body.description}`}`;
@@ -124,6 +129,7 @@ function toOutcome(reply: Reply): TelegramOutcome {
   }
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
   if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
+  // A 2xx without a message id: Telegram took the request, so it may well be on the phone.
+  if (status >= 200 && status < 300) return { kind: 'unconfirmed', error };
   return { kind: 'rejected', error };
 }
