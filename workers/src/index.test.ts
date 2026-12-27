@@ -610,6 +610,22 @@ describe('worker.fetch', () => {
     expect(init.body).toContain('"implementation_pr_url"');
   });
 
+  it("advances a ticket for a PR in another project repo, from that repo's own branch", async () => {
+    const spy = mockRoutedFetch();
+    const body = alfredBlock(['alfred-ticket: OTH-7', 'phase: implementation']);
+
+    const { response } = await invoke(
+      await webhookRequest(prPayload({ body, fullName: 'ac3charland/other-project' })),
+    );
+
+    expect(await response.json()).toEqual({
+      ok: true,
+      tickets: ['OTH-7'],
+      state: 'ready_for_review',
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
   describe('an implementation PR in draft (the agent review gate)', () => {
     const body = alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']);
 
