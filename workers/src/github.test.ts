@@ -57,6 +57,13 @@ describe('fetchSpec', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('returns undefined when GitHub is unreachable', async () => {
+    spyOnFetch().mockRejectedValue(new Error('network'));
+    await expect(
+      fetchSpec(env, 'ac3charland', 'alfred', 'docs/specs/ALF-99.md', 'sha'),
+    ).resolves.toBeUndefined();
+  });
+
   it('returns undefined when the encoding is not base64', async () => {
     mockFetch(Response.json({ content: '', encoding: 'none', sha: 'x' }, { status: 200 }));
     await expect(

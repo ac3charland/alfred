@@ -17,6 +17,7 @@ import {
 import { runInstapaperTodoAssertions } from './instapaper-todos-assertions.ts';
 import { applyMigrations, bootstrapSupabase } from './migrate.ts';
 import { runNotificationAssertions } from './notifications-assertions.ts';
+import { runProjectDocAssertions } from './project-docs-assertions.ts';
 import { runSessionLedgerAssertions } from './session-ledger-assertions.ts';
 
 const { Client } = pg;
@@ -94,6 +95,7 @@ async function main(): Promise<number> {
       ...(await runSessionLedgerAssertions(client)),
       ...(await runNotificationAssertions(client)),
       ...(await runInstapaperTodoAssertions(client)),
+      ...(await runProjectDocAssertions(client)),
       typesResult,
       freshnessResult,
       ...(await runDeployAssertions(cluster)),

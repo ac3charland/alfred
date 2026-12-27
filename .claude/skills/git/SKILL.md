@@ -3,7 +3,7 @@ name: git
 description: >
   Covers git CLI workflows in the monorepo: author/committer identity for verified commits,
   rewriting commit metadata, safe rebase patterns, resolving a conflicting pull so the branch
-  stays rebase-mergeable, and the "stale local main" trap. Use when running git rebase,
+  stays mergeable by any method, and the "stale local main" trap. Use when running git rebase,
   git merge, git filter-branch, git push --force, amending commits, resolving conflicts with
   main, or fixing unverified commit warnings from the stop hook.
 ---
@@ -161,13 +161,15 @@ hasn't been tested.
 
 ## Resolve a conflicting pull by rebasing, never merging
 
-PRs land via GitHub's **rebase** merge, which replays only **non-merge** commits. Resolve a
-conflict with `git merge origin/main` and the branch becomes un-mergeable: GitHub replays each
+PRs land as **merge commits**, but the repo also allows GitHub's **rebase** merge, which replays
+only **non-merge** commits. Resolve a conflict with `git merge origin/main` and a rebase merge of
+the branch can no longer land: GitHub replays each
 commit's *pre-merge* version into the changed base, hits the very conflict you fixed, and
 auto-merge stalls — your resolution lives only in the merge commit's tree, which is never
 replayed. `git rebase origin/main` puts it in ordinary commits, where it survives.
 
-Check a branch before relying on auto-merge: `git log --merges origin/main..HEAD` must be empty.
+A merge that resolved nothing is harmless: the `merge-conflicts` workflow makes one whenever it
+updates a branch waiting on auto-merge, and only when the two sides merge cleanly.
 
 To linearize a branch whose resolution is already trapped in a merge commit, don't re-resolve it
 commit by commit — lift the tree you already validated:
@@ -187,5 +189,5 @@ git push --force-with-lease -u origin <branch>
 
 **A force-push turns auto-merge off.** GitHub disables it whenever the head branch is
 force-pushed, so the branch you just made mergeable will sit there forever unless you re-enable
-it — `gh pr merge --auto --rebase`, or the `enable_pr_auto_merge` MCP tool in the web sandbox.
+it — `gh pr merge --auto --merge`, or the `enable_pr_auto_merge` MCP tool in the web sandbox.
 Re-enabling is part of the linearize, not a follow-up.

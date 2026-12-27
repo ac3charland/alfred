@@ -1,5 +1,5 @@
 /**
- * Reading the Reader's three deploy vars, and refusing to run on a bad one.
+ * Reading the Reader's four deploy vars, and refusing to run on a bad one.
  *
  * All arrive as strings, because every `[vars]` entry does, and all are checked here rather
  * than trusted from the `Env` type: wrangler.toml's own comments warn that a CLI `--var` can
@@ -21,6 +21,9 @@ import type { ReaderEnv } from './types';
  */
 export const READER_DEFAULT_DAILY_CAP = 30;
 
+/** The daily ceiling on findings summaries when `READER_DOC_DAILY_CAP` is absent. */
+export const READER_DEFAULT_DOC_DAILY_CAP = 20;
+
 /** The parsed vars the tick and the summariser build from. */
 export interface ReaderConfig {
   model: string;
@@ -28,6 +31,9 @@ export interface ReaderConfig {
   pickModel: string;
   /** A positive integer. */
   dailyCap: number;
+  /** The ceiling on calls that summarise a spike's findings. Its own, so a backlog of them can't
+   *  hold up the morning's posts. A positive integer. */
+  docDailyCap: number;
 }
 
 /** The vars, parsed — or the one-line reason the tick must not run. */
@@ -37,11 +43,14 @@ export type ReaderConfigResult = { ok: true; config: ReaderConfig } | { ok: fals
 const POSITIVE_INTEGER = /^\d+$/;
 
 /**
- * Parse `READER_MODEL`, `CLASSIFIER_MODEL` and `READER_DAILY_CAP`. A missing model — either one —
+ * Parse `READER_MODEL`, `CLASSIFIER_MODEL` and the two daily ceilings. A missing model — either one —
  * is fatal; a missing ceiling takes the default; a present ceiling that is not a positive integer is fatal.
  */
 export function readReaderConfig(
-  env: Pick<ReaderEnv, 'READER_MODEL' | 'CLASSIFIER_MODEL' | 'READER_DAILY_CAP'>,
+  env: Pick<
+    ReaderEnv,
+    'READER_MODEL' | 'CLASSIFIER_MODEL' | 'READER_DAILY_CAP' | 'READER_DOC_DAILY_CAP'
+  >,
 ): ReaderConfigResult {
   const model = env.READER_MODEL?.trim() ?? '';
   if (model === '') return { ok: false, error: 'READER_MODEL is not set' };
@@ -49,18 +58,23 @@ export function readReaderConfig(
   const pickModel = env.CLASSIFIER_MODEL?.trim() ?? '';
   if (pickModel === '') return { ok: false, error: 'CLASSIFIER_MODEL is not set' };
 
-  const raw = env.READER_DAILY_CAP;
-  if (raw === undefined) {
-    return { ok: true, config: { model, pickModel, dailyCap: READER_DEFAULT_DAILY_CAP } };
-  }
+  const dailyCap = readCap(env.READER_DAILY_CAP, READER_DEFAULT_DAILY_CAP);
+  if (dailyCap === undefined) return badCap('READER_DAILY_CAP', env.READER_DAILY_CAP);
 
+  const docDailyCap = readCap(env.READER_DOC_DAILY_CAP, READER_DEFAULT_DOC_DAILY_CAP);
+  if (docDailyCap === undefined) return badCap('READER_DOC_DAILY_CAP', env.READER_DOC_DAILY_CAP);
+
+  return { ok: true, config: { model, pickModel, dailyCap, docDailyCap } };
+}
+
+/** A ceiling var: its default when absent, undefined when it is not a positive integer. */
+function readCap(raw: string | undefined, fallback: number): number | undefined {
+  if (raw === undefined) return fallback;
   const trimmed = raw.trim();
-  const dailyCap = POSITIVE_INTEGER.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
-  if (!Number.isInteger(dailyCap) || dailyCap < 1) {
-    return {
-      ok: false,
-      error: `READER_DAILY_CAP is not a positive integer: ${JSON.stringify(raw)}`,
-    };
-  }
-  return { ok: true, config: { model, pickModel, dailyCap } };
+  const cap = POSITIVE_INTEGER.test(trimmed) ? Number.parseInt(trimmed, 10) : Number.NaN;
+  return Number.isInteger(cap) && cap >= 1 ? cap : undefined;
+}
+
+function badCap(name: string, raw: string | undefined): ReaderConfigResult {
+  return { ok: false, error: `${name} is not a positive integer: ${JSON.stringify(raw)}` };
 }
