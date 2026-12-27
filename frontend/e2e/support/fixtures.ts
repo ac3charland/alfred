@@ -53,6 +53,7 @@ export const test = base.extend<Fixtures>({
           wikiSync: state.wikiSync ?? [],
           githubInbox: state.githubInbox ?? [],
           codeSessions: state.codeSessions ?? [],
+          projectDocs: state.projectDocs ?? [],
         },
       });
       expect(response.ok()).toBeTruthy();

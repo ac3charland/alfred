@@ -295,6 +295,25 @@ already turns into a post. No `reader_*` table changes.
   all (a pinned publication, a research report, or a summary from before this column). Written in the
   same patch as the summary.
 
+### `0064_project_docs.sql` — specs and spike findings in the Reader (ALF-379)
+
+- **`project_docs`** — one row per spec or findings document: unique on `item_id`, or on
+  `(project_id, path)` for one from before tickets, which has no `item_id`.
+  `state` is `in_review | merged | closed`; `closed` (its PR closed unmerged) is listed nowhere.
+  `read_at` and `seen_at` are the owner's mark and last open, `updated_since_seen` the Updated badge.
+  Unread also depends on the story's `factory_state`, so it's computed in the browser, not stored.
+- **`body`** — null on a merged document whose text the story already holds (`code_items.spec_markdown`);
+  the read falls back to it. `sha` is the text last landed, and what "changed" compares.
+- **`summary_state` / `gist` / `action_items`** — written by the Reader tick for findings. A spec's
+  gist is its own `#change` sentence, taken as it lands. `sent_action_items` holds the titles sent.
+- **`land_project_doc(…)`** — the webhook's single write, which decides new, changed, superseded and
+  out-of-order events in one statement. **`store_project_doc_text(…)`** is the tick's half, for a
+  document whose text GitHub didn't return at the time.
+- **`send_doc_action_items(…)`** — creates the Inbox items and records them as sent under a row lock,
+  so two tabs can't create one twice.
+- **The seed** lists every project's finished spikes and unbuilt specs, plus alfred's ticketless
+  findings documents. Their bodies and dates fill in from the tick, one at a time.
+
 ## Applying on merge (the default path)
 
 **Merging a migration to `main` applies it.** `.github/workflows/migrate.yml` runs

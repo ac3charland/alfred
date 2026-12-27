@@ -12,6 +12,7 @@ use it to find where arms differ, and the ledger to decide.
 - [Which skills an arm read](#which-skills-an-arm-read)
 - [Judge the output](#judge-the-output)
 - [Replaying a review round](#replaying-a-review-round)
+- [Clean up](#clean-up)
 
 ## Set up the arms
 
@@ -148,3 +149,10 @@ To compare reviewer models or briefs on PRs whose review already ran (worked in 
   report labels major against the commit. A reviewer that sampled a GIF's frames reported a false major.
 - A child can stall in setup: it stays PENDING, with no events after the setup script's image pull.
   Archive it and relaunch.
+
+## Clean up
+
+- **Archive every arm once it is graded** (`archive_session`), without being asked, then check with
+  `list_sessions` (`children: true`) that none is left active. An archived session's transcript
+  stays readable, so the session ids in the findings' sources still resolve.
+- **Leave the `<spike-ref>/*` branches.** The findings cite them as evidence.

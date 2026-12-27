@@ -1,5 +1,5 @@
 import { checkPulls } from './check.ts';
-import { fetchPull, gitIn, repoRoot, tryMerge } from './git.ts';
+import { fetchPull, gitIn, isBehind, pushUpdate, repoRoot, tryMerge } from './git.ts';
 import { gitHubClient } from './github.ts';
 
 /** A variable GitHub Actions sets, or the workflow passes. */
@@ -27,6 +27,15 @@ const ok = await checkPulls({
     const sha = fetchPull(git, pull);
     return { sha, ...tryMerge(git, 'HEAD', sha) };
   },
+  // Set by the workflow when the checkout holds a key that may push.
+  ...(process.env['CAN_UPDATE'] === 'true' && {
+    update: {
+      isBehind: (sha: string) => isBehind(git, 'HEAD', sha),
+      push: (branch: string, head: string, tree: string) => {
+        pushUpdate(git, { base: 'HEAD', baseName: base, head, branch, tree });
+      },
+    },
+  }),
   log: (line) => {
     console.log(line);
   },
