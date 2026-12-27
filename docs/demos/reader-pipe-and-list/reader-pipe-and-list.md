@@ -12,7 +12,7 @@ The summariser itself needs a key and a real mailbox, so it belongs to the check
 
 ## 1 · Extraction, from real newsletter mail
 
-The eval script replays five committed Gmail `messages.get` fixtures through the same extractor the tick uses. Their SHAPE is taken from the owner's own Substack mail — the anchor order, the two hidden preheaders, the RFC 2047 subjects, the MIME layout — and every word inside that shape is invented. Each block is what the pipe would write to `reader_posts`: title from the Subject (decoded — the first one arrives as two adjacent encoded words split mid-word, carrying a curly apostrophe and an emoji), author from the From display name, the canonical URL by B8's rule (the first `/p/<slug>` link on any host, with an optional `/pub/<name>` in front of it, else an anchor whose text offers the web version, else the mailbox fallback), the word count off the stored text — with the preheaders' invisible padding already dropped — and whether HTML was found at all.
+The eval script replays six committed Gmail `messages.get` fixtures through the same extractor the tick uses. Their SHAPE is taken from the owner's own Substack mail — the anchor order, the two hidden preheaders, the RFC 2047 subjects, the MIME layout — and every word inside that shape is invented. Each block is what the pipe would write to `reader_posts`: title from the Subject (decoded — the first one arrives as two adjacent encoded words split mid-word, carrying a curly apostrophe and an emoji), author from the From display name, the canonical URL by B8's rule (the first `/p/<slug>` link on any host, with an optional `/pub/<name>` in front of it, else an anchor whose text offers the web version, else the mailbox fallback), the word count off the stored text — with the preheaders' invisible padding already dropped — and whether HTML was found at all. Each block also lists the links the summariser may pick Further reading from, numbered as its prompt numbers them (added later, with a sixth fixture, a link roundup).
 
 ```bash
 npm run eval:reader -w workers -- --fixtures --dry-run 2>/dev/null
@@ -23,7 +23,7 @@ npm run eval:reader -w workers -- --fixtures --dry-run 2>/dev/null
 > workers@0.0.0 eval:reader
 > node --import ./scripts/ts-resolve.mjs scripts/reader-eval.ts --fixtures --dry-run
 
-reader eval — 5 fixtures, extraction only
+reader eval — 6 fixtures, extraction only
 
 essay
   publication    Mira Vantz from Harborline
@@ -32,6 +32,11 @@ essay
   canonical URL  https://open.substack.com/pub/harborline/p/the-grain-ledger
   word count     268
   html_extracted true
+  links          4
+    [1] https://substack.com/redirect/8f2c0b7e-4d19-4a2b-9c51-6f0ab2e77d41
+    [2] https://substack.com/redirect/1b6d40aa-2f77-4c0e-8f13-9a5e2c1d3b88
+    [3] https://substack.com/redirect/6c3e19d5-70b8-4a51-bb2f-52f0c8e9a4d7
+    [4] https://substack.com/redirect/9a7f22c1-05de-4b39-8c64-1d33ba70e5f2
 
 read-in-app
   publication    The Cadence Weekly
@@ -40,6 +45,12 @@ read-in-app
   canonical URL  https://cadence.substack.com/i/149023188/9f2a?utm_source=email
   word count     95
   html_extracted true
+  links          5
+    [1] https://lateralnotes.example.com/2026/09/the-queue-is-the-product
+    [2] https://portstudies.example.org/2026/09/berth-occupancy
+    [3] https://slackwater.example.net/essays/against-the-sprint
+    [4] https://cadence.substack.com/subscribe
+    [5] https://cadence.substack.com/action/disable_email
 
 plain-text-only
   publication    tallowfield
@@ -48,6 +59,7 @@ plain-text-only
   canonical URL  none → mailbox
   word count     190
   html_extracted false
+  links          none
 
 platform-mail
   publication    Substack
@@ -56,6 +68,10 @@ platform-mail
   canonical URL  none → mailbox
   word count     33
   html_extracted true
+  links          3
+    [1] https://substack.com/redirect/harborline-latest
+    [2] https://substack.com/redirect/slackwater-latest
+    [3] https://substack.com/notifications
 
 reaction-notification
   publication    Pell Marrow
@@ -64,6 +80,25 @@ reaction-notification
   canonical URL  https://tidewrack.substack.com/p/berth-9-at-midnight
   word count     19
   html_extracted true
+  links          2
+    [1] https://open.substack.com/users/900012-pell-marrow
+    [2] https://tidewrack.substack.com/api/v1/post/900456/unsubscribe
+
+roundup
+  publication    Orrin Bale from Tidewater Weekly
+  title          Links for the week
+  author         Orrin Bale from Tidewater Weekly
+  canonical URL  https://open.substack.com/pub/tidewater/p/links-for-the-week
+  word count     169
+  html_extracted true
+  links          7
+    [1] https://substack.com/redirect/3c1f7a20-5b6e-4d0a-9e41-2a7c6b9d8e10
+    [2] https://substack.com/redirect/7d2e9b41-0c3a-4f58-b6e7-5a1d2c3e4f60
+    [3] https://substack.com/redirect/a90b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d
+    [4] https://substack.com/redirect/5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9
+    [5] https://substack.com/redirect/b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e
+    [6] https://substack.com/redirect/0f9e8d7c-6b5a-4c3d-9e2f-1a0b9c8d7e6f
+    [7] https://substack.com/redirect/e4d3c2b1-a0f9-4e8d-8c7b-6a5f4e3d2c1b
 ```
 
 The first fixture is the template Substack ships today: the post's own address appears only as `open.substack.com/pub/<name>/p/<slug>`, sitting behind two `substack.com/redirect/2/<base64>` wrappers that are never unwrapped — the second wrapper does carry the post's URL in its payload, but it expires. `publication` and `author` read alike here only because the eval has no roster: it takes the publication from the `From` display name, so there is no roster name for the `<Author> from <Publication>` strip to match against; the tick, which does hold the roster row, stores `Mira Vantz`.
