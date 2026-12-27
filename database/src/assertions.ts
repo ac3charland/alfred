@@ -3518,6 +3518,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     'comms: the 60-day sweep deletes messages and cascades verdicts but keeps example text; a purge nulls it (ALF-7)',
     async () => {
       const account = 'cccccccc-0000-4000-8000-000000000003';
+      // Earlier checks seed fixed-date messages, which age past the window; clear those first.
+      await client.query(`select comm_sweep_expired(60)`);
       await client.query(
         `insert into comm_accounts (id, key, kind, label, home)
            values ($1, 'gmail-old', 'gmail', 'Old', 'worker')`,
