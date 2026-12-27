@@ -266,12 +266,30 @@ export interface ReaderHealthSnapshot {
  */
 export type ReaderSummaryState = 'pending' | 'done' | 'refused' | 'failed';
 
+/** One linked piece worth reading in full. The URL is one the post itself links. */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
 /** The shape `reader_posts.overview` holds for a `done` post — the model's structured take. */
 export interface ReaderOverview {
   novel_ideas: string[];
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Absent on a post summarised before the section existed. */
+  further_reading?: ReaderFurtherReading[];
+}
+
+/** What a further-reading send answers: the row with its marks, and whatever did not go. */
+export interface FurtherReadingSendResult {
+  post: ReaderPostListItem;
+  /** The URLs Instapaper did not confirm. Empty when every one landed. */
+  unsent: string[];
+  /** Why they did not go, as a clause the toast can quote. Absent when everything landed. */
+  detail?: string;
 }
 
 // ── Wiki (the read-only snapshot of the knowledge repo's compiled pages) — ──

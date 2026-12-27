@@ -4,7 +4,10 @@ import {
   type BookmarkSource,
   addBookmark,
   buildBookmarkParams,
+  buildLinkBookmarkParams,
+  listFolders,
   restoreOrResave,
+  sendFailureCause,
   sendFailureResponse,
   unarchiveBookmark,
 } from './bookmark';
@@ -369,6 +372,21 @@ describe('restoreOrResave', () => {
     ]);
   });
 
+  it('never uploads an article’s stored HTML: it is Instapaper’s own text view', async () => {
+    const spy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json([{ type: 'error', error_code: 1241 }], { status: 400 }))
+      .mockResolvedValueOnce(Response.json([{ type: 'bookmark', bookmark_id: 79 }]));
+
+    await restoreOrResave(
+      CONFIG,
+      { ...ARTICLE, canonical_url: null, html: '<div>Instapaper’s text view</div>' },
+      42,
+    );
+
+    expect(forms(spy)[1]?.[1]?.['content']).toBe('<p>The article, as Instapaper had it.</p>');
+  });
+
   it('falls back to the stored text only for a bookmark that had no URL', async () => {
     const spy = jest
       .spyOn(globalThis, 'fetch')
@@ -407,5 +425,104 @@ describe('restoreOrResave', () => {
       code: undefined,
     });
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildLinkBookmarkParams', () => {
+  const PIECE = {
+    url: 'https://substack.com/redirect/22222222-2222-4222-8222-222222222222',
+    title: 'Why dredging schedules are a commons',
+    note: 'The argument the post rebuilds on.',
+  };
+
+  it('sends the link, its title and the note as description — no body, tags or folder', () => {
+    expect(buildLinkBookmarkParams(PIECE)).toEqual({
+      url: PIECE.url,
+      title: 'Why dredging schedules are a commons',
+      description: 'The argument the post rebuilds on.',
+    });
+  });
+
+  it('names the folder when given one', () => {
+    expect(buildLinkBookmarkParams(PIECE, 77)).toMatchObject({ folder_id: '77' });
+  });
+
+  it('leaves a blank note out', () => {
+    expect(buildLinkBookmarkParams({ ...PIECE, note: ' ' })).not.toHaveProperty('description');
+  });
+});
+
+describe('listFolders', () => {
+  it('POSTs a signed request to the 1.1 folders/list and reads each folder', async () => {
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json([
+          { type: 'folder', folder_id: 77, title: 'To Reader' },
+          { type: 'folder', folder_id: '78', title: 'To Wiki' },
+          { type: 'meta' },
+        ]),
+      );
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({
+      kind: 'listed',
+      folders: [
+        { folderId: 77, title: 'To Reader' },
+        { folderId: 78, title: 'To Wiki' },
+      ],
+    });
+
+    const [url, init] = fetchSpy.mock.calls[0] ?? [];
+    expect(url).toBe('https://www.instapaper.com/api/1.1/folders/list');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Authorization')).toMatch(/^OAuth /);
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('reads an owner with no folders as an empty list', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([]));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'listed', folders: [] });
+  });
+
+  it.each([
+    [
+      'a rate limit',
+      Response.json([{ type: 'error', error_code: 1040 }], { status: 400 }),
+      { kind: 'refused', refusal: 'rate-limited', code: 1040 },
+    ],
+    [
+      'a rejected credential',
+      new Response('no', { status: 403 }),
+      { kind: 'refused', refusal: 'credentials', code: undefined },
+    ],
+    [
+      'a body that is not JSON',
+      new Response('<html>', { status: 200 }),
+      { kind: 'unavailable', code: undefined },
+    ],
+  ])('reads %s as a failed send does', async (_name, response, outcome) => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+
+    await expect(listFolders(CONFIG)).resolves.toEqual(outcome);
+  });
+
+  it('reads a network failure as unavailable rather than throwing', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('socket hang up'));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'unavailable', code: undefined });
+  });
+});
+
+describe('sendFailureCause', () => {
+  it.each([
+    [{ kind: 'unavailable', code: undefined }, "Instapaper didn't answer"],
+    [{ kind: 'refused', refusal: 'rate-limited', code: 1040 }, 'Instapaper is rate-limiting'],
+    [
+      { kind: 'refused', refusal: 'opted-out', code: 1221 },
+      'the publisher has opted out of Instapaper',
+    ],
+  ] as const)('words %o as a clause a partial send can quote', (outcome, cause) => {
+    expect(sendFailureCause(outcome)).toBe(cause);
   });
 });

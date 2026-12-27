@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/database.types';
 import { makeReaderOverview } from '@/lib/reader/fixtures';
 
-import { isReaderOverview } from './overview';
+import { furtherReading, isReaderOverview } from './overview';
 
 /**
  * `ReaderOverview` (a plain interface) is not structurally `Json` (see `overview.ts`'s own
@@ -46,5 +46,45 @@ describe('isReaderOverview', () => {
   it('rejects a string where a paragraph field is required to be one but is a number', () => {
     const overview = { ...makeReaderOverview(), who_should_read: 7 };
     expect(isReaderOverview(asJson(overview))).toBe(false);
+  });
+});
+
+const PIECE = { url: 'https://example.com/a', title: 'A piece', note: 'Why it matters.' };
+
+/** An overview whose `further_reading` is whatever a stored row might hold. */
+function holding(value: unknown) {
+  return { ...makeReaderOverview(), further_reading: value } as ReturnType<
+    typeof makeReaderOverview
+  >;
+}
+
+describe('furtherReading', () => {
+  it('returns the list a post holds', () => {
+    expect(furtherReading(holding([PIECE]))).toEqual([PIECE]);
+  });
+
+  it('is empty for a post summarised before the section existed', () => {
+    const { further_reading: _none, ...older } = makeReaderOverview();
+
+    expect(furtherReading(older)).toEqual([]);
+  });
+
+  it.each([
+    ['not an array', 'https://example.com'],
+    ['an item that is a string', [PIECE, 'https://example.com']],
+    ['an item with no url', [{ title: 'A', note: 'n' }]],
+    ['a blank title', [{ ...PIECE, title: '  ' }]],
+    ['a note that is not a string', [{ ...PIECE, note: 3 }]],
+    ['a javascript: URL', [{ ...PIECE, url: 'javascript:alert(1)' }]],
+  ])('hides the whole list when it holds %s', (_name, value) => {
+    expect(furtherReading(holding(value))).toEqual([]);
+  });
+
+  it('leaves the rest of the overview usable when the list is malformed', () => {
+    expect(isReaderOverview(asJson(holding('nonsense')))).toBe(true);
+  });
+
+  it('lists one URL once', () => {
+    expect(furtherReading(holding([PIECE, { ...PIECE, title: 'Again' }]))).toEqual([PIECE]);
   });
 });

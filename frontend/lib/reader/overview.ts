@@ -1,5 +1,6 @@
 import type { Json } from '@/lib/database.types';
-import type { ReaderOverview } from '@/lib/types';
+import { isWebUrl } from '@/lib/reader/open-link';
+import type { ReaderFurtherReading, ReaderOverview } from '@/lib/types';
 
 /**
  * The type guard over `reader_posts.overview`'s jsonb — the generated row type is `Json | null`,
@@ -41,4 +42,33 @@ export function isReaderOverview(value: Json | null): value is JsonReaderOvervie
  */
 export function isBullet(bullet: string): boolean {
   return bullet.trim() !== '';
+}
+
+/** One stored further-reading item: a web address (it becomes an `href`), a title and a note. */
+function isFurtherReading(value: unknown): value is ReaderFurtherReading {
+  if (typeof value !== 'object' || value === null) return false;
+  const { url, title, note } = value as Partial<Record<keyof ReaderFurtherReading, unknown>>;
+  return (
+    typeof url === 'string' &&
+    isWebUrl(url) &&
+    typeof title === 'string' &&
+    title.trim() !== '' &&
+    typeof note === 'string'
+  );
+}
+
+/**
+ * The post's further reading, each URL once. The field is optional — a post summarised before it
+ * existed has none — and a malformed list reads as none too, so it hides its own section without
+ * taking the rest of the overview with it.
+ */
+export function furtherReading(overview: ReaderOverview): ReaderFurtherReading[] {
+  const list: unknown = overview.further_reading;
+  if (!Array.isArray(list) || !list.every((item) => isFurtherReading(item))) return [];
+  const seen = new Set<string>();
+  return list.filter((item) => {
+    if (seen.has(item.url)) return false;
+    seen.add(item.url);
+    return true;
+  });
 }

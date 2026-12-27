@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isWebUrl } from '@/lib/reader/open-link';
+
 /**
  * Request shapes for the Reader module's routes — its own file rather than a section of
  * `schemas.ts`, mirroring `comms-schemas.ts`: the reading list is built independently of the
@@ -78,3 +80,18 @@ export const updateReaderPublicationSchema = z
   .refine((body) => Object.keys(body).length > 0, { message: 'No fields to update' });
 
 export type UpdateReaderPublicationInput = z.infer<typeof updateReaderPublicationSchema>;
+
+/**
+ * Body for POST /api/reader/posts/[id]/further-reading — the ticked links and where they go: into
+ * Instapaper's "To Reader" folder (`reader`, so the Reader takes them in and summarises them) or
+ * its Unread list (`instapaper`). One to ten, the most a post's list holds; web addresses only.
+ */
+export const sendFurtherReadingSchema = z
+  .object({
+    destination: z.enum(['reader', 'instapaper']),
+    urls: z.array(z.string().refine(isWebUrl, 'Not a web address')).min(1).max(10),
+  })
+  .strict();
+
+export type SendFurtherReadingInput = z.infer<typeof sendFurtherReadingSchema>;
+export type FurtherReadingDestination = SendFurtherReadingInput['destination'];

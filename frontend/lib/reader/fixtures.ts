@@ -1,6 +1,7 @@
 import type { Json } from '@/lib/database.types';
 import type {
   ReaderCandidate,
+  ReaderFurtherReading,
   ReaderHealth,
   ReaderHealthSnapshot,
   ReaderOverview,
@@ -115,6 +116,8 @@ export function makeReaderPost(
     instapaper_bookmark_id: overrides.instapaper_bookmark_id ?? null,
     wiki_sent_ideas: overrides.wiki_sent_ideas ?? [],
     wiki_sent_evidence: overrides.wiki_sent_evidence ?? [],
+    further_sent_reader: overrides.further_sent_reader ?? [],
+    further_sent_instapaper: overrides.further_sent_instapaper ?? [],
     created_at: overrides.created_at ?? receivedAt,
   };
 }
@@ -338,7 +341,37 @@ export function makeReaderOverview(overrides: Partial<ReaderOverview> = {}): Rea
     who_should_read:
       overrides.who_should_read ??
       'Anyone tracking robotics benchmarks. Everyone else has the gist.',
+    // Left off unless asked for: a post summarised before the section existed has no key at all.
+    ...(overrides.further_reading === undefined
+      ? {}
+      : { further_reading: overrides.further_reading }),
   };
+}
+
+/** A roundup's further reading: four linked pieces, in the order the post links them. */
+export function makeFurtherReading(): ReaderFurtherReading[] {
+  return [
+    {
+      url: 'https://substack.com/redirect/1a2b3c4d-0000-4000-8000-000000000001',
+      title: 'The sim-to-real gap in dexterous manipulation',
+      note: 'The paper behind the lead item — per-task numbers for the folding benchmark.',
+    },
+    {
+      url: 'https://robotics.example.com/why-evals-dont-transfer',
+      title: 'Why most robotics evals don’t transfer',
+      note: 'An essay arguing the suite measures the simulator, not the policy.',
+    },
+    {
+      url: 'https://foldbench.example.org/releases/v2',
+      title: 'FoldBench v2 release notes',
+      note: 'The eval itself; skim it for the task list.',
+    },
+    {
+      url: 'https://sceptic.example.net/scale-the-simulator',
+      title: 'A sceptic’s reply to “scale the simulator”',
+      note: 'The counter-argument the author calls the best case against his own view.',
+    },
+  ];
 }
 
 /**

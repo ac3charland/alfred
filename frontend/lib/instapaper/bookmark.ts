@@ -20,6 +20,9 @@ import { signRequest } from './oauth';
  * bookmark — the Worker archived it when it took it in — so its send is `bookmarks/unarchive`:
  * the owner's own bookmark back at the top of Unread, with its progress and highlights, and no
  * body uploaded. Only when the owner has deleted that bookmark is it saved again, by URL.
+ *
+ * A post's further reading is saved link by link, with no body: Instapaper fetches each page
+ * itself. Saved into the "To Reader" folder, a link reaches the Reader through that same leg.
  */
 
 /** What a send reads off the post: the route's own select, never the list payload. */
@@ -74,6 +77,23 @@ export function buildBookmarkParams(post: BookmarkSource): Record<string, string
   return params;
 }
 
+/**
+ * The form parameters for one further-reading link: the address, the model's title for the piece
+ * and its note as the description. No `content` — Instapaper fetches the page — and no tags. A
+ * `folderId` files it there instead of Unread. `resolve_final_url` is left at Instapaper's default
+ * (resolve), so a Substack redirect wrapper lands as the page it points at.
+ */
+export function buildLinkBookmarkParams(
+  link: { url: string; title: string; note: string },
+  folderId?: number,
+): Record<string, string> {
+  const params: Record<string, string> = { url: link.url, title: link.title };
+  const note = link.note.trim();
+  if (note !== '') params['description'] = note;
+  if (folderId !== undefined) params['folder_id'] = String(folderId);
+  return params;
+}
+
 /** Why Instapaper said no, for the refusals the owner can be told something useful about. */
 export type InstapaperRefusal =
   | 'opted-out'
@@ -118,16 +138,28 @@ function answerItems(raw: string): Record<string, unknown>[] {
   );
 }
 
-/** Read Instapaper's answer into an outcome. */
-function readAnswer(status: number, raw: string): AddBookmarkOutcome {
-  const items = answerItems(raw);
+/** A call that did not do what was asked: refused, or unanswered. */
+export type InstapaperFailure = Exclude<AddBookmarkOutcome, { kind: 'saved' }>;
 
+/** Why an answer is a failure, or undefined when it is not one. */
+function readFailure(
+  status: number,
+  items: readonly Record<string, unknown>[],
+): InstapaperFailure | undefined {
   const error = items.find((item) => item['type'] === 'error');
   const code = typeof error?.['error_code'] === 'number' ? error['error_code'] : undefined;
   const refusal = code === undefined ? undefined : REFUSAL_BY_CODE.get(code);
   if (refusal !== undefined) return { kind: 'refused', refusal, code };
   if (status === 401 || status === 403) return { kind: 'refused', refusal: 'credentials', code };
   if (error !== undefined || status < 200 || status >= 300) return { kind: 'unavailable', code };
+  return undefined;
+}
+
+/** Read Instapaper's answer to a bookmark call into an outcome. */
+function readAnswer(status: number, raw: string): AddBookmarkOutcome {
+  const items = answerItems(raw);
+  const failure = readFailure(status, items);
+  if (failure !== undefined) return failure;
 
   const bookmark = items.find((item) => item['type'] === 'bookmark');
   const bookmarkId = bookmark?.['bookmark_id'];
@@ -182,16 +214,19 @@ export async function restoreOrResave(
   if (restored.kind !== 'gone') return restored;
 
   const byUrl = postWebUrl(post) !== undefined;
-  const params = buildBookmarkParams(byUrl ? { ...post, html: null, text: null } : post);
+  // Never the stored HTML: an article's is Instapaper's own text view, not a body to upload.
+  const params = buildBookmarkParams(
+    byUrl ? { ...post, html: null, text: null } : { ...post, html: null },
+  );
   return params === null ? null : addBookmark(config, params);
 }
 
-/** One signed form POST to Instapaper, read into an outcome. Never throws. */
-async function postForm(
+/** One signed form POST to Instapaper. Undefined when nothing answered in time. Never throws. */
+async function signedPost(
   config: InstapaperConfig,
   path: string,
   params: Readonly<Record<string, string>>,
-): Promise<AddBookmarkOutcome> {
+): Promise<{ status: number; raw: string } | undefined> {
   const url = `${config.apiUrl}${path}`;
   try {
     const response = await fetch(url, {
@@ -203,10 +238,54 @@ async function postForm(
       body: new URLSearchParams(params).toString(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return readAnswer(response.status, await response.text());
+    return { status: response.status, raw: await response.text() };
   } catch {
+    return undefined;
+  }
+}
+
+/** One bookmark call, read into an outcome. Never throws. */
+async function postForm(
+  config: InstapaperConfig,
+  path: string,
+  params: Readonly<Record<string, string>>,
+): Promise<AddBookmarkOutcome> {
+  const answer = await signedPost(config, path, params);
+  return answer === undefined
+    ? { kind: 'unavailable', code: undefined }
+    : readAnswer(answer.status, answer.raw);
+}
+
+/** One of the owner's Instapaper folders. */
+export interface InstapaperFolder {
+  folderId: number;
+  title: string;
+}
+
+/**
+ * The owner's folders, or why they could not be read. API 1.1, as the Worker's To Reader leg lists
+ * them, so both find the same folder the same way. Never throws.
+ */
+export async function listFolders(
+  config: InstapaperConfig,
+): Promise<{ kind: 'listed'; folders: InstapaperFolder[] } | InstapaperFailure> {
+  const answer = await signedPost(config, '/api/1.1/folders/list', {});
+  if (answer === undefined) return { kind: 'unavailable', code: undefined };
+
+  const items = answerItems(answer.raw);
+  const failure = readFailure(answer.status, items);
+  if (failure !== undefined) return failure;
+  // A body that is not JSON reads as no items; an owner with no folders answers `[]`.
+  if (items.length === 0 && answer.raw.trim() !== '[]') {
     return { kind: 'unavailable', code: undefined };
   }
+
+  const folders = items.flatMap((item) => {
+    const folderId = Number(item['folder_id']);
+    const title = item['title'];
+    return Number.isFinite(folderId) && typeof title === 'string' ? [{ folderId, title }] : [];
+  });
+  return { kind: 'listed', folders };
 }
 
 /** A failed send, as the route answers it: the status, and the sentence the owner's toast says. */
@@ -233,8 +312,21 @@ const SEND_FAILURES: Record<InstapaperRefusal | 'unavailable', SendFailure> = {
  * 502 about Instapaper or alfred's standing with it — and every one says, in the owner's terms,
  * what happened, because the owner is watching and a bare "failed" would leave them guessing.
  */
-export function sendFailureResponse(
-  outcome: Exclude<AddBookmarkOutcome, { kind: 'saved' }>,
-): SendFailure {
+export function sendFailureResponse(outcome: InstapaperFailure): SendFailure {
   return SEND_FAILURES[outcome.kind === 'refused' ? outcome.refusal : 'unavailable'];
+}
+
+/** The same failures as clauses, for a send where some links landed and the rest did not. */
+const SEND_FAILURE_CAUSES: Record<InstapaperRefusal | 'unavailable', string> = {
+  'opted-out': 'the publisher has opted out of Instapaper',
+  'needs-content': "Instapaper couldn't fetch the page",
+  'invalid-url': "Instapaper didn't accept the link",
+  'rate-limited': 'Instapaper is rate-limiting',
+  credentials: "Instapaper rejected alfred's credentials",
+  premium: 'Instapaper says this needs a Premium account',
+  unavailable: "Instapaper didn't answer",
+};
+
+export function sendFailureCause(outcome: InstapaperFailure): string {
+  return SEND_FAILURE_CAUSES[outcome.kind === 'refused' ? outcome.refusal : 'unavailable'];
 }

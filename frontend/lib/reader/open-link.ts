@@ -16,7 +16,7 @@ export type ReaderOpenLink =
  * `href` — so `javascript:` and `data:` are refused at the one place that decides what the verb
  * points at, rather than trusted because a `<link rel=canonical>` said so.
  */
-function isWebUrl(value: string): boolean {
+export function isWebUrl(value: string): boolean {
   try {
     const { protocol } = new URL(value);
     return protocol === 'http:' || protocol === 'https:';
