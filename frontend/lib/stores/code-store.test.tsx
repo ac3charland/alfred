@@ -3,12 +3,12 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
+import { JUMP_SYNC_DEBOUNCE_MS } from '@/lib/code/priority-writes';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
 import {
   ALL_FACTORY_STATES,
-  type CodeActions,
   CodeProvider,
   DEFAULT_BACKLOG_STATUSES,
   HAPPY_PATH_STATES,
@@ -238,6 +238,22 @@ function findStoryState(board: ReturnType<typeof useProjectBoard>): string | und
   return findStory(board)?.factory_state ?? undefined;
 }
 
+/** Let the jump debounce fire and the queued request answer (fake timers). */
+async function syncJumps() {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(JUMP_SYNC_DEBOUNCE_MS);
+  });
+}
+
+/** A request the test answers when it chooses to. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 /** Drive a simulated `code_items` UPDATE through the captured realtime handler. */
 function emitUpdate(row: CodeItem) {
   act(() => {
@@ -319,12 +335,6 @@ function prioritiesById(backlog: CodeStory[]): Record<string, number | null> {
     if (story.item_id !== null) out[story.item_id] = story.priority;
   }
   return out;
-}
-
-/** Narrow a possibly-null `apply*Optimistic` return for a test that expects it to resolve. */
-function unwrap<T>(value: T | null): T {
-  if (value === null) throw new Error('expected a non-null value');
-  return value;
 }
 
 describe('code-store', () => {
@@ -2114,88 +2124,22 @@ describe('code-store', () => {
       });
     });
 
-    describe('applyReorderOptimistic + commitReorderBatch (Backlog priority swap)', () => {
+    describe('reorderStory (Backlog priority swap)', () => {
       const epic = makeEpic('e1', 'p1');
       const high = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
       const low = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
+      const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+      const firstSwap = [
+        makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+        makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+      ];
+      const secondSwap = [
+        makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+        makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+      ];
 
-      it('applyReorderOptimistic swaps the pair instantly, with no network call', () => {
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }) },
-        );
-
-        let step: ReturnType<CodeActions['applyReorderOptimistic']> = null;
-        act(() => {
-          step = result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2');
-        });
-
-        expect(mockReorderCode).not.toHaveBeenCalled();
-        expect(step).toEqual({
-          ref: 'ALF-1',
-          neighbourRef: 'ALF-2',
-          aItemId: 'i1',
-          bItemId: 'i2',
-          aPriorityBefore: 1,
-          bPriorityBefore: 2,
-        });
-        // ALF-2 now outranks ALF-1, so the backlog order flips — instantly, before any network.
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1 });
-        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-1']);
-      });
-
-      it('applyReorderOptimistic returns null (and swaps nothing) when a ref is unknown', () => {
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high] }),
-        });
-
-        let step: ReturnType<CodeActions['applyReorderOptimistic']> = null;
-        act(() => {
-          step = result.current.applyReorderOptimistic('ALF-1', 'ALF-404');
-        });
-
-        expect(step).toBeNull();
-        expect(mockReorderCode).not.toHaveBeenCalled();
-      });
-
-      it('commitReorderBatch sends one call per step, in order, and reconciles from each response', async () => {
-        mockReorderCode.mockResolvedValue([
-          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
-          makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
-        ]);
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }) },
-        );
-
-        let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
-        act(() => {
-          step = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
-        });
-
-        await act(async () => {
-          await result.current.actions.commitReorderBatch([step]);
-        });
-
-        expect(mockReorderCode).toHaveBeenCalledWith('ALF-1', 'ALF-2');
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1 });
-      });
-
-      it('on a failed step, rolls back that step and everything queued behind it — earlier steps stay committed', async () => {
-        const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
-        mockReorderCode
-          .mockResolvedValueOnce([
-            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
-            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
-          ])
-          .mockRejectedValueOnce(new Error('swap failed'));
-        const { result } = renderHook(
+      function renderReorder() {
+        return renderHook(
           () => ({
             actions: useCodeActions(),
             backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
@@ -2208,145 +2152,248 @@ describe('code-store', () => {
             }),
           },
         );
+      }
 
-        // Two clicks in one burst, each its own `act` (so the second reads the FIRST swap's
-        // committed local state — exactly like two separate real clicks, re-rendered between):
-        // ALF-1 swaps up past ALF-2, then past ALF-3.
-        let stepOne!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
-        let stepTwo!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+      /** Two swaps of ALF-1, both answered. */
+      async function swapTwice() {
+        mockReorderCode.mockResolvedValueOnce(firstSwap).mockResolvedValueOnce(secondSwap);
+        const rendered = renderReorder();
         act(() => {
-          stepOne = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-2'));
+          rendered.result.current.actions.reorderStory('ALF-1', 'ALF-2');
         });
         act(() => {
-          stepTwo = unwrap(result.current.actions.applyReorderOptimistic('ALF-1', 'ALF-3'));
+          rendered.result.current.actions.reorderStory('ALF-1', 'ALF-3');
         });
+        await waitFor(() => {
+          expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        return rendered;
+      }
+
+      it('swaps the pair instantly, before the server has answered', async () => {
+        const { promise, resolve } = deferred<CodeItem[]>();
+        mockReorderCode.mockReturnValue(promise);
+        const { result } = renderReorder();
+
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+        });
+
+        expect(mockReorderCode).toHaveBeenCalledWith('ALF-1', 'ALF-2');
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-1', 'ALF-3']);
 
         await act(async () => {
-          await result.current.actions.commitReorderBatch([stepOne, stepTwo]);
+          resolve(firstSwap);
+          await promise;
+        });
+      });
+
+      it('swaps nothing and sends nothing when a ref is unknown', () => {
+        const { result } = renderReorder();
+
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-404');
         });
 
-        expect(mockReorderCode).toHaveBeenNthCalledWith(1, 'ALF-1', 'ALF-2');
-        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
-        // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
-        // swap rolls back, so ALF-3 is restored to its original priority.
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+        expect(mockReorderCode).not.toHaveBeenCalled();
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
+      });
+
+      it('shows the ranks the server returned once every queued swap has answered', async () => {
+        // The server disagrees with the optimistic guess (another device had moved i1).
+        mockReorderCode.mockResolvedValue([
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 9 }),
+          makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+        ]);
+        const { result } = renderReorder();
+
+        await act(async () => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+          await Promise.resolve();
+        });
+
+        await waitFor(() => {
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 9, i2: 1, i3: 3 });
+        });
+      });
+
+      it('on a failed swap, undoes it and every swap queued behind it — earlier ones stay', async () => {
+        mockReorderCode
+          .mockResolvedValueOnce(firstSwap)
+          .mockRejectedValueOnce(new Error('swap failed'));
+        const { result } = renderReorder();
+
+        // ALF-1 steps down twice, then ALF-2 once: three separate clicks.
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+        });
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-3');
+        });
+        act(() => {
+          result.current.actions.reorderStory('ALF-2', 'ALF-3');
+        });
+
+        await waitFor(() => {
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+        });
+        // The swap built on top of the failed one is dropped, never sent.
+        expect(mockReorderCode).toHaveBeenCalledTimes(2);
+      });
+
+      describe('realtime echoes of its own writes', () => {
+        it('ignores a late echo of an earlier swap instead of jumping back (ALF-250)', async () => {
+          const { result } = await swapTwice();
+
+          for (const row of firstSwap) emitUpdate(row);
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+
+          for (const row of secondSwap) emitUpdate(row);
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
+        });
+
+        it('still follows a re-rank made elsewhere', async () => {
+          const { result } = await swapTwice();
+          for (const row of [...firstSwap, ...secondSwap]) emitUpdate(row);
+
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0.5 }));
+
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 0.5, i2: 1, i3: 2 });
+        });
+
+        it('holds a re-rank that arrives mid-write until the write has answered', async () => {
+          const { promise, resolve } = deferred<CodeItem[]>();
+          mockReorderCode.mockReturnValue(promise);
+          const { result } = renderReorder();
+          act(() => {
+            result.current.actions.reorderStory('ALF-1', 'ALF-2');
+          });
+
+          emitUpdate(makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 0.5 }));
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+
+          await act(async () => {
+            resolve(firstSwap);
+            await promise;
+          });
+          await waitFor(() => {
+            expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 0.5 });
+          });
+        });
       });
     });
 
-    describe('applyMoveOptimistic + commitMove (Backlog jump to top/bottom)', () => {
+    describe('moveStory (Backlog jump to top/bottom)', () => {
       const epic = makeEpic('e1', 'p1');
       const a = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 10 });
       const b = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 20 });
       const c = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 30 });
 
-      it('applyMoveOptimistic jumps the last story to the top instantly (min-1), with no network call', () => {
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a, b, c] }),
-          },
-        );
-
-        let applied: ReturnType<CodeActions['applyMoveOptimistic']> = null;
-        act(() => {
-          applied = result.current.actions.applyMoveOptimistic('ALF-3', true);
-        });
-
-        expect(mockMoveCode).not.toHaveBeenCalled();
-        expect(applied).toEqual({ priorityBefore: 30 });
-        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
+      beforeEach(() => {
+        jest.useFakeTimers();
+        mockMoveCode.mockReset();
+        mockMoveCode.mockResolvedValue([]);
       });
 
-      it('applyMoveOptimistic jumps the first story to the bottom instantly (max+1)', () => {
-        const { result } = renderHook(
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      function renderMove() {
+        return renderHook(
           () => ({
             actions: useCodeActions(),
             backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
           }),
-          {
-            wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a, b, c] }),
-          },
+          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a, b, c] }) },
         );
+      }
+
+      it('jumps the last story to the top instantly (min-1), before any network call', async () => {
+        const { result } = renderMove();
 
         act(() => {
-          result.current.actions.applyMoveOptimistic('ALF-1', false);
+          result.current.actions.moveStory('ALF-3', true);
         });
 
         expect(mockMoveCode).not.toHaveBeenCalled();
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 20, i3: 9 });
+        await syncJumps();
+        expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
+      });
+
+      it('jumps the first story to the bottom instantly (max+1)', async () => {
+        const { result } = renderMove();
+
+        act(() => {
+          result.current.actions.moveStory('ALF-1', false);
+        });
+
         expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+        await syncJumps();
       });
 
-      it('applyMoveOptimistic returns null when the ref is unknown', () => {
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a] }),
-        });
+      it('moves nothing and sends nothing when the ref is unknown', async () => {
+        const { result } = renderMove();
 
-        let applied: ReturnType<CodeActions['applyMoveOptimistic']> = null;
         act(() => {
-          applied = result.current.applyMoveOptimistic('ALF-404', true);
+          result.current.actions.moveStory('ALF-404', true);
         });
+        await syncJumps();
 
-        expect(applied).toBeNull();
         expect(mockMoveCode).not.toHaveBeenCalled();
       });
 
-      it('commitMove sends the call and reconciles from the returned row', async () => {
+      it('sends one request for a burst, with the latest direction', async () => {
+        const { result } = renderMove();
+
+        act(() => {
+          result.current.actions.moveStory('ALF-2', true);
+        });
+        act(() => {
+          result.current.actions.moveStory('ALF-2', false);
+        });
+        await syncJumps();
+
+        expect(mockMoveCode).toHaveBeenCalledTimes(1);
+        expect(mockMoveCode).toHaveBeenCalledWith('ALF-2', false);
+      });
+
+      it('reconciles from the returned row', async () => {
         mockMoveCode.mockResolvedValue([
           makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: -1 }),
         ]);
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a, b, c] }),
-          },
-        );
+        const { result } = renderMove();
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-3', true));
+          result.current.actions.moveStory('ALF-3', true);
         });
+        await syncJumps();
 
-        await act(async () => {
-          await result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
-        });
-
-        expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 20, i3: -1 });
       });
 
-      it('commitMove rolls the priority back to priorityBefore on API failure', async () => {
+      it('rolls a failed burst back to the priority held before its first click', async () => {
         mockMoveCode.mockRejectedValue(new Error('move failed'));
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [a, b, c] }),
-          },
-        );
+        const { result } = renderMove();
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-3', true));
+          result.current.actions.moveStory('ALF-2', true);
         });
-
-        await act(async () => {
-          await result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
+        act(() => {
+          result.current.actions.moveStory('ALF-2', false);
         });
+        await syncJumps();
 
-        // Restored to the original ranking.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 20, i3: 30 });
       });
     });
 
-    describe('applyMoveInProjectOptimistic + commitMoveInProject (Backlog jump to top/bottom of project, ALF-110)', () => {
+    describe('moveStoryInProject (Backlog jump to top/bottom of project, ALF-110)', () => {
       // p1 has two stories (a, b); p2 has one story ranked better than both (otherBetter) and one
       // ranked worse than both (otherWorse), so a project-scoped jump must land next to a/b
       // without crossing either of the other project's ranks.
@@ -2358,8 +2405,18 @@ describe('code-store', () => {
       const otherWorse = makeStory('i4', 'e2', 'p2', { ref: 'RLP-2', priority: 40 });
       const allStories = [a, b, otherBetter, otherWorse];
 
-      it('applyMoveInProjectOptimistic jumps to the top of its project instantly, stopping short of another project’s better rank — no network call', () => {
-        const { result } = renderHook(
+      beforeEach(() => {
+        jest.useFakeTimers();
+        mockMoveCodeInProject.mockReset();
+        mockMoveCodeInProject.mockResolvedValue([]);
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      function renderMove(stories: CodeStory[] = allStories) {
+        return renderHook(
           () => ({
             actions: useCodeActions(),
             backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
@@ -2368,57 +2425,41 @@ describe('code-store', () => {
             wrapper: makeWrapper({
               projects: [PROJECT_A, PROJECT_B],
               epics: [epicA, epicB],
-              stories: allStories,
+              stories,
             }),
           },
         );
+      }
 
-        let applied: ReturnType<CodeActions['applyMoveInProjectOptimistic']> = null;
+      it('jumps to the top of its project instantly, stopping short of another project’s better rank', async () => {
+        const { result } = renderMove();
+
         act(() => {
-          applied = result.current.actions.applyMoveInProjectOptimistic('ALF-2', true);
+          result.current.actions.moveStoryInProject('ALF-2', true);
         });
 
         expect(mockMoveCodeInProject).not.toHaveBeenCalled();
-        expect(applied).toEqual({ priorityBefore: 30 });
         // b now outranks a (top of p1) but stays behind otherBetter's rank of 5 — the optimistic
         // midpoint between otherBetter (5) and a (10) is 7.5, never leapfrogging otherBetter.
-        const priorities = prioritiesById(result.current.backlog);
-        expect(priorities['i2']).toBeLessThan(priorities['i1'] ?? Number.POSITIVE_INFINITY);
-        expect(priorities['i2']).toBeGreaterThan(5);
-        expect(priorities['i3']).toBe(5);
-        expect(priorities['i4']).toBe(40);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 7.5, i3: 5, i4: 40 });
+        await syncJumps();
+        expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-2', true);
       });
 
-      it('applyMoveInProjectOptimistic jumps to the bottom of its project instantly, stopping short of another project’s worse rank', () => {
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({
-              projects: [PROJECT_A, PROJECT_B],
-              epics: [epicA, epicB],
-              stories: allStories,
-            }),
-          },
-        );
+      it('jumps to the bottom of its project instantly, stopping short of another project’s worse rank', async () => {
+        const { result } = renderMove();
 
         act(() => {
-          result.current.actions.applyMoveInProjectOptimistic('ALF-1', false);
+          result.current.actions.moveStoryInProject('ALF-1', false);
         });
 
-        expect(mockMoveCodeInProject).not.toHaveBeenCalled();
         // a now ranks worse than b (bottom of p1) but stays ahead of otherWorse's rank of 40 —
         // the optimistic midpoint between b (30) and otherWorse (40) is 35.
-        const priorities = prioritiesById(result.current.backlog);
-        expect(priorities['i1']).toBeGreaterThan(priorities['i2'] ?? Number.NEGATIVE_INFINITY);
-        expect(priorities['i1']).toBeLessThan(40);
-        expect(priorities['i3']).toBe(5);
-        expect(priorities['i4']).toBe(40);
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 35, i2: 30, i3: 5, i4: 40 });
+        await syncJumps();
       });
 
-      it('applyMoveInProjectOptimistic ignores a completed story when finding the top of the project (ALF-120)', () => {
+      it('ignores a completed story when finding the top of the project (ALF-120)', async () => {
         // p1 also holds a DONE story ranked better (2) than every VISIBLE row — hidden from the
         // Backlog but still in the table. Jumping b to the top of p1 must land above p1's top
         // OUTSTANDING story (a, 10), NOT above the completed story: the pre-ALF-120 math counted
@@ -2429,102 +2470,52 @@ describe('code-store', () => {
           priority: 2,
           factory_state: 'done',
         });
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({
-              projects: [PROJECT_A, PROJECT_B],
-              epics: [epicA, epicB],
-              stories: [...allStories, doneTop],
-            }),
-          },
-        );
+        const { result } = renderMove([...allStories, doneTop]);
 
         act(() => {
-          result.current.actions.applyMoveInProjectOptimistic('ALF-2', true);
+          result.current.actions.moveStoryInProject('ALF-2', true);
         });
 
         const priorities = prioritiesById(result.current.backlog);
-        // Above p1's top OUTSTANDING story (a, 10)…
-        expect(priorities['i2']).toBeLessThan(priorities['i1'] ?? Number.POSITIVE_INFINITY);
-        // …but NOT past the other project's better rank (5), and NOT past the hidden done story (2).
-        expect(priorities['i2']).toBeGreaterThan(5);
+        expect(priorities['i2']).toBe(7.5);
         expect(priorities['i5']).toBe(2);
         expect(priorities['i3']).toBe(5);
+        await syncJumps();
       });
 
-      it('applyMoveInProjectOptimistic returns null when the ref is unknown', () => {
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epicA], stories: [a] }),
-        });
+      it('moves nothing and sends nothing when the ref is unknown', async () => {
+        const { result } = renderMove();
 
-        let applied: ReturnType<CodeActions['applyMoveInProjectOptimistic']> = null;
         act(() => {
-          applied = result.current.applyMoveInProjectOptimistic('ALF-404', true);
+          result.current.actions.moveStoryInProject('ALF-404', true);
         });
+        await syncJumps();
 
-        expect(applied).toBeNull();
         expect(mockMoveCodeInProject).not.toHaveBeenCalled();
       });
 
-      it('commitMoveInProject sends the call and reconciles from the returned row', async () => {
+      it('reconciles from the returned row', async () => {
         mockMoveCodeInProject.mockResolvedValue([
-          makeSavedSidecar({ item_id: 'i2', project_id: 'p1', ref: 'ALF-2', priority: 7.5 }),
+          makeSavedSidecar({ item_id: 'i2', project_id: 'p1', ref: 'ALF-2', priority: 8 }),
         ]);
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({
-              projects: [PROJECT_A, PROJECT_B],
-              epics: [epicA, epicB],
-              stories: allStories,
-            }),
-          },
-        );
+        const { result } = renderMove();
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveInProjectOptimistic('ALF-2', true));
+          result.current.actions.moveStoryInProject('ALF-2', true);
         });
+        await syncJumps();
 
-        await act(async () => {
-          await result.current.actions.commitMoveInProject('ALF-2', true, applied.priorityBefore);
-        });
-
-        expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-2', true);
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 7.5, i3: 5, i4: 40 });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 8, i3: 5, i4: 40 });
       });
 
-      it('commitMoveInProject rolls the priority back to priorityBefore on API failure', async () => {
+      it('rolls the priority back on API failure', async () => {
         mockMoveCodeInProject.mockRejectedValue(new Error('move failed'));
-        const { result } = renderHook(
-          () => ({
-            actions: useCodeActions(),
-            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
-          }),
-          {
-            wrapper: makeWrapper({
-              projects: [PROJECT_A, PROJECT_B],
-              epics: [epicA, epicB],
-              stories: allStories,
-            }),
-          },
-        );
+        const { result } = renderMove();
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.actions.applyMoveInProjectOptimistic('ALF-2', true));
+          result.current.actions.moveStoryInProject('ALF-2', true);
         });
-
-        await act(async () => {
-          await result.current.actions.commitMoveInProject('ALF-2', true, applied.priorityBefore);
-        });
+        await syncJumps();
 
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 30, i3: 5, i4: 40 });
       });
@@ -3586,47 +3577,13 @@ describe('code-store', () => {
         expect(mockShowToast).toHaveBeenCalledWith("Couldn't start session");
       });
 
-      it('commitReorderBatch toasts "Couldn\'t reorder story"', async () => {
+      it.each([
+        ['reorderStory', "Couldn't reorder story"],
+        ['moveStory', "Couldn't move story"],
+        ['moveStoryInProject', "Couldn't move story"],
+      ] as const)('%s toasts "%s"', async (action, message) => {
         mockReorderCode.mockRejectedValue(new Error('swap failed'));
-        const high = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
-        const low = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }),
-        });
-
-        let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
-        act(() => {
-          step = unwrap(result.current.applyReorderOptimistic('ALF-1', 'ALF-2'));
-        });
-
-        await act(async () => {
-          await result.current.commitReorderBatch([step]);
-        });
-
-        expect(mockShowToast).toHaveBeenCalledWith("Couldn't reorder story");
-      });
-
-      it('commitMove toasts "Couldn\'t move story"', async () => {
         mockMoveCode.mockRejectedValue(new Error('move failed'));
-        const high = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
-        const low = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }),
-        });
-
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveOptimistic']>>;
-        act(() => {
-          applied = unwrap(result.current.applyMoveOptimistic('ALF-1', true));
-        });
-
-        await act(async () => {
-          await result.current.commitMove('ALF-1', true, applied.priorityBefore);
-        });
-
-        expect(mockShowToast).toHaveBeenCalledWith("Couldn't move story");
-      });
-
-      it('commitMoveInProject toasts "Couldn\'t move story"', async () => {
         mockMoveCodeInProject.mockRejectedValue(new Error('move failed'));
         const high = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
         const low = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
@@ -3634,16 +3591,14 @@ describe('code-store', () => {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [high, low] }),
         });
 
-        let applied!: NonNullable<ReturnType<CodeActions['applyMoveInProjectOptimistic']>>;
         act(() => {
-          applied = unwrap(result.current.applyMoveInProjectOptimistic('ALF-1', true));
+          if (action === 'reorderStory') result.current.reorderStory('ALF-1', 'ALF-2');
+          else result.current[action]('ALF-1', false);
         });
 
-        await act(async () => {
-          await result.current.commitMoveInProject('ALF-1', true, applied.priorityBefore);
+        await waitFor(() => {
+          expect(mockShowToast).toHaveBeenCalledWith(message);
         });
-
-        expect(mockShowToast).toHaveBeenCalledWith("Couldn't move story");
       });
     });
   });
