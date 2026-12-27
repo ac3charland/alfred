@@ -3517,6 +3517,11 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
   const commsRetentionResult = await attempt(
     'comms: the 60-day sweep deletes messages and cascades verdicts but keeps example text; a purge nulls it (ALF-7)',
     async () => {
+      // The sweep counts every expired row in the table, and earlier checks leave messages on
+      // fixed calendar dates that age past the window. Clear those so the count is this check's own.
+      await client.query(
+        `delete from comm_messages where received_at < now() - interval '60 days'`,
+      );
       const account = 'cccccccc-0000-4000-8000-000000000003';
       await client.query(
         `insert into comm_accounts (id, key, kind, label, home)
