@@ -25,8 +25,9 @@ How a session writes its own `code_sessions` row (`tools/session-ledger/src/hook
 
 ## What it writes
 
-`SessionStart` (startup) records `base_sha` and `builder_sha`; each `Stop` rewrites usage from the
-transcripts and records the prompt, which the first write freezes. Column ownership between the
+`SessionStart` (startup) records `base_sha` and `builder_sha`; each `Stop` repeats them, rewrites
+usage from the transcripts and records the prompt, which the first write freezes. A transcript with
+no readable main-thread response sends no usage, so the row's tokens stay null for the backfill. Column ownership between the
 hook and the backfill lives in SQL (`record_code_session`, `upsert_code_sessions`, migration
 `0050`). PR outcomes, lane, spec and `session_record` still come only from the backfill.
 
@@ -46,7 +47,8 @@ alfred prices `usage_by_model`, never the session: the Worker's daily tick reads
 pricing page into `model_price_history` and re-prices every recorded row (`wrangler tail` shows one
 `model prices:` line). Query with `model_rates(model, at)` and `code_session_cost(usage, at)`.
 Deliberately unpriced, so `price_unknown`: fast-mode requests (keyed `<model>/fast`), a model the
-page lists at more than one price (length tiers), and any id the page doesn't list. Web searches
+page lists at more than one price (length tiers), and any id the page doesn't list. A model priced
+before it became tiered keeps that earlier price. Web searches
 are counted but not priced.
 
 ## Transcript facts it rests on
