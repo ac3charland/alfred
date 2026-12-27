@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
+import { stableSorted } from '@/lib/sort';
 import { renderWithProviders } from '@/lib/test-utils';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -173,6 +174,41 @@ function seedTwoProjects() {
     ],
     { projects: [PROJECT, PROJECT_2], epics: [EPIC, EPIC_2] },
   );
+}
+
+/**
+ * A stand-in for the database behind `swap_code_priority`: a swap is RELATIVE (it exchanges
+ * whatever the two rows hold when it runs), and each response is held until the test releases it.
+ */
+function fakeSwapServer(seed: Record<string, number>) {
+  const ranks = new Map(Object.entries(seed));
+  const held: (() => void)[] = [];
+  mockReorderCode.mockImplementation(
+    (a, b) =>
+      new Promise((resolve) => {
+        held.push(() => {
+          const [idA, idB] = [a.replace('ALF-', ''), b.replace('ALF-', '')];
+          const rankA = ranks.get(idA) ?? 0;
+          const rankB = ranks.get(idB) ?? 0;
+          ranks.set(idA, rankB);
+          ranks.set(idB, rankA);
+          resolve([makeSidecar(idA, rankB), makeSidecar(idB, rankA)]);
+        });
+      }),
+  );
+  return {
+    order: () => stableSorted([...ranks], (x, y) => x[1] - y[1]).map(([id]) => `ALF-${id}`),
+    /** Answer the oldest unanswered request, waiting for one to be sent. */
+    async releaseNext() {
+      await waitFor(() => {
+        expect(held.length).toBeGreaterThan(0);
+      });
+      await act(async () => {
+        held.shift()?.();
+        await Promise.resolve();
+      });
+    },
+  };
 }
 
 describe('Backlog', () => {
@@ -373,6 +409,61 @@ describe('Backlog', () => {
     });
     expect(mockReorderCode).toHaveBeenNthCalledWith(1, 'ALF-b', 'ALF-a');
     expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-b', 'ALF-a');
+  });
+
+  it('a swap response arriving after a later click leaves the later click on screen (ALF-250)', async () => {
+    const user = userEvent.setup();
+    const server = fakeSwapServer({ a: 1, b: 2, c: 3 });
+    renderBacklog([
+      makeStory('a', { priority: 1 }),
+      makeStory('b', { priority: 2 }),
+      makeStory('c', { priority: 3 }),
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+    await waitFor(() => {
+      expect(mockReorderCode).toHaveBeenCalledTimes(1);
+    });
+    // The second click lands while the first is still in flight.
+    await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+    expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+
+    await server.releaseNext();
+    expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+
+    await server.releaseNext();
+    expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+    expect(server.order()).toEqual(rowOrder());
+  });
+
+  it('sends swaps clicked on different rows in click order, one at a time (ALF-250)', async () => {
+    const user = userEvent.setup();
+    const server = fakeSwapServer({ a: 1, b: 2, c: 3 });
+    renderBacklog([
+      makeStory('a', { priority: 1 }),
+      makeStory('b', { priority: 2 }),
+      makeStory('c', { priority: 3 }),
+    ]);
+
+    await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-c up' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-a up' }));
+    expect(rowOrder()).toEqual(['ALF-b', 'ALF-a', 'ALF-c']);
+
+    for (let sent = 1; sent <= 3; sent += 1) {
+      await waitFor(() => {
+        expect(mockReorderCode).toHaveBeenCalledTimes(sent);
+      });
+      await server.releaseNext();
+    }
+
+    expect(mockReorderCode.mock.calls).toEqual([
+      ['ALF-a', 'ALF-b'],
+      ['ALF-c', 'ALF-a'],
+      ['ALF-a', 'ALF-c'],
+    ]);
+    expect(rowOrder()).toEqual(['ALF-b', 'ALF-a', 'ALF-c']);
+    expect(server.order()).toEqual(rowOrder());
   });
 
   it('disables to-top-of-list on the first row and to-bottom-of-list on the last', () => {
