@@ -10,6 +10,7 @@ import { getFolders } from '@/lib/data/folders';
 import { getHabitSeed } from '@/lib/data/habits';
 import { getAllItems } from '@/lib/data/items';
 import { getReaderHealthSeed, getReaderSeed } from '@/lib/data/reader';
+import { getReaderDocsSeed } from '@/lib/data/reader-docs';
 import { getReaderSettingsSeed } from '@/lib/data/reader-publications';
 import { getLatestWeeklyPlan, getWeeklyPlanIndex } from '@/lib/data/weekly-plans';
 import { getWikiSeed } from '@/lib/data/wiki';
@@ -29,6 +30,7 @@ import { FoldersProvider } from '@/lib/stores/folders-store';
 import { HabitsProvider } from '@/lib/stores/habits-store';
 import { InboxSelectionProvider } from '@/lib/stores/inbox-selection-store';
 import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
+import { ReaderDocsProvider } from '@/lib/stores/reader-docs-store';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider } from '@/lib/stores/reader-store';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
@@ -76,6 +78,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     readerSeed,
     readerSettingsSeed,
     readerHealthSeed,
+    readerDocs,
     wikiSeed,
     digestPause,
   ] = await Promise.all([
@@ -102,6 +105,8 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     // clock, the roster only when the owner edits it, and health is its own surface.
     getReaderSettingsSeed(),
     getReaderHealthSeed(),
+    // The specs and spike findings, without their text: a body is fetched when it is opened.
+    getReaderDocsSeed(),
     // The wiki's page index, without bodies: a body is fetched when its page opens.
     getWikiSeed(),
     // The morning digest's pause, for the account menu: one row or none.
@@ -180,11 +185,15 @@ export default async function ShellLayout({ children }: { children: React.ReactN
                                               initialPublications={readerSettingsSeed.publications}
                                               initialCandidates={readerSettingsSeed.candidates}
                                             >
-                                              <DigestPauseProvider initialPause={digestPause}>
-                                                <AppShell email={user.email ?? null}>
-                                                  {children}
-                                                </AppShell>
-                                              </DigestPauseProvider>
+                                              {/* Inside CodeProvider: whether a spec is unread
+                                              depends on its story, which it reads from there. */}
+                                              <ReaderDocsProvider initialDocs={readerDocs}>
+                                                <DigestPauseProvider initialPause={digestPause}>
+                                                  <AppShell email={user.email ?? null}>
+                                                    {children}
+                                                  </AppShell>
+                                                </DigestPauseProvider>
+                                              </ReaderDocsProvider>
                                             </ReaderSettingsProvider>
                                           </ReaderProvider>
                                         </CommsSettingsProvider>

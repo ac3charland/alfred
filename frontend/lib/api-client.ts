@@ -21,10 +21,12 @@ import type {
   CreateReaderPublicationInput,
   CreateRubricVersionInput,
   ListItemsQuery,
+  PatchReaderDocInput,
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
   SendArticlesInput,
+  SendDocActionItemsInput,
   SendFurtherReadingInput,
   SendItemsToResearchInput,
   SendItemsToWikiInput,
@@ -50,6 +52,7 @@ import type {
   CommRubric,
   CommsSeed,
   DigestPause,
+  DocActionItemsResult,
   Epic,
   Folder,
   FurtherReadingSendResult,
@@ -59,6 +62,8 @@ import type {
   LocVelocityResponse,
   PrRatioResponse,
   Project,
+  ProjectDocBody,
+  ProjectDocListItem,
   ReaderCandidate,
   ReaderHealthSnapshot,
   ReaderPostListItem,
@@ -910,6 +915,39 @@ export function fetchReaderCandidates(): Promise<ReaderCandidate[]> {
  */
 export function fetchReaderHealth(): Promise<ReaderHealthSnapshot> {
   return apiRequest<ReaderHealthSnapshot>('/api/reader/health');
+}
+
+// ---------------------------------------------------------------------------
+// Specs & spikes — the documents Claude Code sessions write in the project repos
+// ---------------------------------------------------------------------------
+
+/** Every document, without its text: the store's own re-read, as the shell seeds the first one. */
+export function fetchReaderDocs(): Promise<ProjectDocListItem[]> {
+  return apiRequest<ProjectDocListItem[]>('/api/reader/docs');
+}
+
+/** One document's text, read when it is opened. Throws a 404 while neither copy is stored yet. */
+export function fetchReaderDocBody(id: string): Promise<ProjectDocBody> {
+  return apiRequest<ProjectDocBody>(`/api/reader/docs/${id}/body`);
+}
+
+/** Mark a document read or unread, note that it was opened, or queue its summary again. */
+export function patchReaderDoc(id: string, body: PatchReaderDocInput): Promise<ProjectDocListItem> {
+  return apiRequest<ProjectDocListItem>(`/api/reader/docs/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+/** Turn ticked action items into Inbox items, once each however often it is sent. */
+export function sendDocActionItems(
+  id: string,
+  body: SendDocActionItemsInput,
+): Promise<DocActionItemsResult> {
+  return apiRequest<DocActionItemsResult>(`/api/reader/docs/${id}/action-items`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 // ---------------------------------------------------------------------------

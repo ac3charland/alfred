@@ -26,6 +26,7 @@ import {
   tickRowClass,
   tickSlotClass,
 } from './reader-checklist.styles';
+import { toggled, useTickBar } from './use-tick-bar';
 
 /**
  * The links a post leans on that are worth reading in full — the model's picks from the post's
@@ -134,8 +135,6 @@ function FurtherReadingChecklist({
   const [sending, setSending] = React.useState<FurtherReadingDestination | undefined>();
   const idPrefix = React.useId();
   const rootRef = React.useRef<HTMLElement>(null);
-  /** Set by a landed send: the bar may have folded away, taking focus with it. */
-  const refocusRef = React.useRef(false);
 
   const reader = new Set(sentReader);
   const instapaper = new Set(sentInstapaper);
@@ -146,36 +145,10 @@ function FurtherReadingChecklist({
   const count = ticked.length;
   const busy = sending !== undefined || inFlight;
 
-  // The bar keeps its last count while it folds away, rather than reading "0 selected" for the
-  // length of the collapse.
-  const [shownCount, setShownCount] = React.useState(count);
-  if (count > 0 && count !== shownCount) setShownCount(count);
-
-  // After a send lands, focus follows it rather than dropping to the page: the pressed button may
-  // have folded away with the bar. The first link still to tick takes it, or the heading row once
-  // there is none. Runs after every render, and only acts on the one that follows a landed send.
-  React.useEffect(() => {
-    if (!refocusRef.current) return;
-    refocusRef.current = false;
-    // Only focus that was really lost moves: dropped to the page, or left inside the folded bar.
-    // Focus the owner took elsewhere mid-send stays exactly where it is.
-    const active = document.activeElement;
-    const lost =
-      active === null ||
-      active === document.body ||
-      (rootRef.current?.contains(active) === true && active.closest('[inert]') !== null);
-    if (!lost) return;
-    const next = rootRef.current?.querySelector<HTMLElement>('[role="checkbox"]');
-    (next ?? rootRef.current?.querySelector<HTMLElement>('[data-heading-row]'))?.focus();
-  });
+  const { shownCount, refocus } = useTickBar(rootRef, count);
 
   const toggle = (url: string) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(url)) next.delete(url);
-      else next.add(url);
-      return next;
-    });
+    setSelected((current) => toggled(current, url));
   };
 
   const allTicked = count === unsent.length;
@@ -188,7 +161,7 @@ function FurtherReadingChecklist({
       // What the server did not save stays ticked, so the retry is one press; everything it did
       // save is out of the selection.
       setSelected(new Set(result.unsent));
-      refocusRef.current = true;
+      refocus();
     } catch {
       // The store has toasted; the ticks stay exactly as they were, so the retry is one press.
     } finally {
