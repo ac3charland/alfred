@@ -166,8 +166,9 @@ $$;
 -- One body per event, shaped like the row (extra keys such as `event` are ignored; a cost is
 -- never taken from the caller).
 --
---   base_sha/builder_sha  from a session-start only: the one write that sees the starting commit.
---                         A recorded row keeps them, so a start firing again can't move them.
+--   base_sha/builder_sha  what the hook saw as the session started; every write repeats them, so
+--                         a lost session-start write is healed. A recorded row keeps the ones it
+--                         has, so a start firing again can't move them.
 --   prompt/skills         frozen once a prompt has been recorded.
 --   model, effort, ref,   filled only while null.
 --   session_created_at
@@ -178,7 +179,6 @@ returns table (inserted boolean)
 language plpgsql security invoker as $$
 declare
   v_row           code_sessions;
-  v_start         boolean := (p_row ->> 'event') = 'session-start';
   v_stored_usage  boolean;
   v_stored_output bigint;
   v_inserted      boolean;
@@ -206,8 +206,7 @@ begin
     subagent_count, usage_by_model, warnings, recorded_at, refreshed_at
   ) values (
     v_row.session_id, v_row.repo, v_row.session_created_at,
-    case when v_start then v_row.base_sha end,
-    case when v_start then v_row.builder_sha end,
+    v_row.base_sha, v_row.builder_sha,
     v_row.prompt,
     case when v_row.prompt is not null then 'recorded' end,
     case when v_row.prompt is not null then coalesce(v_row.skills, '[]'::jsonb)
@@ -254,10 +253,14 @@ begin
     usage_by_model     = case when v_take_usage then excluded.usage_by_model
                               else s.usage_by_model end,
     -- The backfill's codes stay, the hook's are replaced by this write's; a regression sticks.
+    -- A prompt recorded with its start keeps the skills it saw, so start state lost later is not
+    -- this row's gap.
     warnings = code_session_warning_set(
       array(select w from unnest(s.warnings) as w
              where w <> all (code_session_hook_warnings()) or w = 'transcript_regressed')
-      || excluded.warnings
+      || case when s.prompt_source = 'recorded' and not ('start_unrecorded' = any (s.warnings))
+              then array_remove(excluded.warnings, 'start_unrecorded')
+              else excluded.warnings end
       || case when v_regressed then array['transcript_regressed'] else '{}'::text[] end),
     recorded_at  = now(),
     refreshed_at = now();
@@ -273,9 +276,14 @@ $$;
 -- its usage and cost stay (once it has recorded usage), its platform-owned columns take a
 -- backfilled value but never a null, and its recorded-wins columns only fill gaps. The hook's
 -- warning codes survive; subagent_count, usage_by_model and recorded_at are never written here.
+-- A recorded row's cost is then re-priced: the backfill may have moved session_created_at, and
+-- the price depends on it.
 create or replace function upsert_code_sessions(p_rows jsonb)
 returns table (upserted int, kept_recorded int)
-language sql security invoker as $$
+language plpgsql security invoker as $$
+#variable_conflict use_column
+begin
+  return query
   with incoming as (
     select * from jsonb_populate_recordset(null::code_sessions, p_rows)
   ),
@@ -373,6 +381,12 @@ language sql security invoker as $$
     returning session_id
   )
   select (select count(*) from written)::int, (select count(*) from prior)::int;
+
+  perform price_code_sessions(s.session_id)
+     from code_sessions s
+    where s.recorded_at is not null
+      and s.session_id in (select r ->> 'session_id' from jsonb_array_elements(p_rows) as r);
+end;
 $$;
 
 grant execute on function

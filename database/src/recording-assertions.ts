@@ -424,7 +424,7 @@ export async function runRecordingAssertions(client: Client): Promise<AssertionR
           `${role} start`,
         );
 
-        // A stop's base_sha is ignored: only the session-start write sees the starting commit.
+        // A stop repeats the starting commit, and can never move the recorded one.
         const again = await record(
           client,
           role,
@@ -679,8 +679,80 @@ export async function runRecordingAssertions(client: Client): Promise<AssertionR
         );
         if (rows[0]?.created !== true) throw new Error(`${role}: session_created_at was erased`);
       }
+      for (const role of ROLES) {
+        await clear(client);
+        await historyEntry(client, '2026-09-01T00:00:00Z', RATES);
+
+        // A stop whose transcript it couldn't read carries no usage: the backfill's stands.
+        const {
+          input_tokens: _in,
+          output_tokens: _out,
+          cache_read_tokens: _read,
+          cache_write_tokens: _write,
+          subagent_count: _agents,
+          usage_by_model: _usage,
+          served_model: _served,
+          ...unreadable
+        } = stopRow('session_unreadable');
+        await record(client, role, unreadable);
+        await backfill(client, role, backfillRow('session_unreadable'));
+        expectColumns(
+          await stored(client, 'session_unreadable'),
+          { output_tokens: 999_999, served_model: 'claude-platform-served', usage_by_model: NONE },
+          `${role} usage-less stop`,
+        );
+        await expectCost(client, 'session_unreadable', '99.000000');
+
+        // The session-start write never arrived; the stop repeats what it saw, and that beats a
+        // reconstruction whichever lands first.
+        for (const id of ['session_healed_before', 'session_healed_after']) {
+          const stop = stopRow(id, { base_sha: 'base-hook', builder_sha: 'builder-hook' });
+          if (id === 'session_healed_before') await backfill(client, role, backfillRow(id));
+          await record(client, role, stop);
+          if (id === 'session_healed_after') await backfill(client, role, backfillRow(id));
+          expectColumns(
+            await stored(client, id),
+            { base_sha: 'base-hook', builder_sha: 'builder-hook' },
+            `${role} ${id}`,
+          );
+        }
+
+        // Start state lost mid-session: the prompt was already recorded with a start, so its
+        // empty skills list is what the session saw and no backfill may fill it.
+        await record(client, role, startRow('session_moved'));
+        await record(client, role, stopRow('session_moved', { skills: [] }));
+        const { skills: _skills, ...later } = stopRow('session_moved', {
+          warnings: ['start_unrecorded'],
+        });
+        await record(client, role, later);
+        await backfill(client, role, backfillRow('session_moved'));
+        expectColumns(
+          await stored(client, 'session_moved'),
+          { skills: [], warnings: ['builder_changed_near_start'] },
+          `${role} start state lost`,
+        );
+
+        // A price change between the two clocks' start times: the backfill moves
+        // session_created_at, so the cost must follow it in either order.
+        await clear(client);
+        await historyEntry(client, '2026-09-01T00:00:00Z', RATES);
+        await historyEntry(client, '2026-10-03T09:12:20Z', {
+          ...RATES,
+          [OPUS]: { ...OPUS_RATES, out: 30 },
+        });
+        const costs: (string | undefined)[] = [];
+        for (const id of ['session_priced_before', 'session_priced_after']) {
+          if (id === 'session_priced_before') await backfill(client, role, backfillRow(id));
+          await record(client, role, stopRow(id));
+          if (id === 'session_priced_after') await backfill(client, role, backfillRow(id));
+          costs.push(await costOf(client, id));
+        }
+        if (costs[0] !== USAGE_COST || costs[1] !== USAGE_COST) {
+          throw new Error(`${role}: cost depends on write order: ${costs.join(' vs ')}`);
+        }
+      }
       await clear(client);
-      return 'start-only rows keep backfill usage; null platform values erase nothing';
+      return 'backfill fills only what the hook never saw; null platform values erase nothing';
     },
   );
 
