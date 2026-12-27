@@ -93,6 +93,7 @@ function makeSidecar(itemId: string, refNumber: number): CodeItem {
     lane: 'human',
     requires_refinement: true,
     done_at: null,
+    priority_version: 0,
     spec_path: null,
     spec_sha: null,
     spec_markdown: null,

@@ -41,12 +41,16 @@ jest.mock('@/lib/stores/toast-store', () => ({
 }));
 
 const ranks = new Map<string, number>();
+// Bumped per row by a rank change, as the database's trigger does. `updated_at` stays put: no
+// rank write touches it.
+const versions = new Map<string, number>();
 let clock = 0;
 let latency = () => 50;
 let echo = false;
+let echoLatency = () => 50;
+let echoAt = 0;
 
 function row(ref: string): CodeItem {
-  const stamp = new Date(Date.UTC(2026, 0, 1) + clock * 1000).toISOString();
   return {
     item_id: ref,
     ref,
@@ -65,25 +69,28 @@ function row(ref: string): CodeItem {
     done_at: null,
     requires_refinement: true,
     created_at: '2025-01-01T00:00:00Z',
-    updated_at: stamp,
+    updated_at: '2025-01-01T00:00:00Z',
     priority: ranks.get(ref) ?? 0,
+    priority_version: versions.get(ref) ?? 0,
   };
 }
 
-/** Deliver `callback` after the current latency. */
-function later(callback: () => void) {
-  globalThis.setTimeout(() => {
-    act(callback);
-  }, latency());
+function setRank(ref: string, rank: number) {
+  clock += 1;
+  ranks.set(ref, rank);
+  versions.set(ref, clock);
 }
 
 function respond(refs: string[]): Promise<CodeItem[]> {
-  clock += 1;
   const rows = refs.map((ref) => row(ref));
   if (echo) {
-    later(() => {
-      for (const written of rows) mockRealtimeHandler?.({ new: written });
-    });
+    // Realtime is one ordered stream: an echo never overtakes an earlier one.
+    echoAt = Math.max(echoAt, Date.now() + echoLatency());
+    globalThis.setTimeout(() => {
+      act(() => {
+        for (const written of rows) mockRealtimeHandler?.({ new: written });
+      });
+    }, echoAt - Date.now());
   }
   return new Promise((resolve) => {
     globalThis.setTimeout(() => {
@@ -94,7 +101,7 @@ function respond(refs: string[]): Promise<CodeItem[]> {
 
 function jump(ref: string, toTop: boolean): Promise<CodeItem[]> {
   const others = [...ranks].filter(([other]) => other !== ref).map(([, rank]) => rank);
-  ranks.set(ref, toTop ? Math.min(...others) - 1 : Math.max(...others) + 1);
+  setRank(ref, toTop ? Math.min(...others) - 1 : Math.max(...others) + 1);
   return respond([ref]);
 }
 
@@ -158,13 +165,16 @@ beforeEach(() => {
   jest.useFakeTimers();
   ranks.clear();
   for (const [index, ref] of REFS.entries()) ranks.set(ref, index + 1);
+  versions.clear();
   clock = 0;
+  echoAt = 0;
+  echoLatency = () => 50;
   latency = () => 50;
   echo = false;
   jest.mocked(api.reorderCode).mockImplementation((a, b) => {
     const rankA = ranks.get(a) ?? 0;
-    ranks.set(a, ranks.get(b) ?? 0);
-    ranks.set(b, rankA);
+    setRank(a, ranks.get(b) ?? 0);
+    setRank(b, rankA);
     return respond([a, b]);
   });
   jest.mocked(api.moveCode).mockImplementation(jump);
@@ -219,6 +229,25 @@ describe('Backlog reordering against a slow server (ALF-250)', () => {
     expect(shown()).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
   });
 
+  it('does not jump back when echoes arrive after the responses', async () => {
+    const user = setup();
+    renderBacklog();
+    echo = true;
+    latency = () => 100;
+    echoLatency = () => 400;
+
+    await user.click(button('Move ALF-1 down'));
+    await wait(200);
+    await user.click(button('Move ALF-1 down'));
+    await wait(250); // the first echo lands; the second has not
+    expect(shown()).toEqual(['ALF-2', 'ALF-3', 'ALF-1', 'ALF-4']);
+
+    await user.click(button('Move ALF-1 down'));
+    await wait(2000);
+    expect(shown()).toEqual(['ALF-2', 'ALF-3', 'ALF-4', 'ALF-1']);
+    expect(served()).toEqual(shown());
+  });
+
   it('still saves a jump when the list closes straight after the click', async () => {
     const user = setup();
     const view = renderBacklog();
@@ -239,6 +268,7 @@ describe('Backlog reordering against a slow server (ALF-250)', () => {
         return state % limit;
       };
       latency = () => 10 + random(600);
+      echoLatency = () => 10 + random(900);
       echo = true;
       const user = setup();
       renderBacklog();

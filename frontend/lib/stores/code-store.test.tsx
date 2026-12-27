@@ -218,6 +218,7 @@ function makeSavedSidecar(overrides: Partial<CodeItem> = {}): CodeItem {
     blocked_from: null,
     requires_refinement: true,
     done_at: null,
+    priority_version: 0,
     created_at: '2025-01-01T00:00:00Z',
     updated_at: '2025-02-02T00:00:00Z',
     priority: 1,
@@ -1062,6 +1063,7 @@ describe('code-store', () => {
         blocked_from: null,
         requires_refinement: true,
         done_at: null,
+        priority_version: 0,
         created_at: '2025-01-04T00:00:00Z',
         updated_at: '2025-01-04T00:00:00Z',
         priority: 1,
@@ -1430,6 +1432,7 @@ describe('code-store', () => {
         requires_refinement: true,
         created_at: '2025-01-05T00:00:00Z',
         done_at: null,
+        priority_version: 0,
         updated_at: '2025-01-05T00:00:00Z',
         priority: 1,
       };
@@ -2191,7 +2194,7 @@ describe('code-store', () => {
       const b = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 20 });
       const c = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 30 });
 
-      it('moveStory jumps the last story to the top instantly (min-1), with no network call', () => {
+      it('moveStory jumps the last story to the top instantly (min-1), before the server answers', () => {
         mockMoveCode.mockReturnValue(new Promise(() => null));
         const { result } = renderHook(
           () => ({
@@ -2300,7 +2303,7 @@ describe('code-store', () => {
       const otherWorse = makeStory('i4', 'e2', 'p2', { ref: 'RLP-2', priority: 40 });
       const allStories = [a, b, otherBetter, otherWorse];
 
-      it('moveStoryInProject jumps to the top of its project instantly, stopping short of another project’s better rank — no network call', () => {
+      it('moveStoryInProject jumps to the top of its project instantly, stopping short of another project’s better rank — before the server answers', () => {
         mockMoveCodeInProject.mockReturnValue(new Promise(() => null));
         const { result } = renderHook(
           () => ({

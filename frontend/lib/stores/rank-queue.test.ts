@@ -67,7 +67,7 @@ describe('createRankQueue', () => {
     const pending = write();
     queue.enqueue(pending);
 
-    queue.receive({ item_id: 'i1', priority: 7, updated_at: '2026-01-01T00:00:00Z' } as CodeItem);
+    queue.receive({ item_id: 'i1', priority: 7, priority_version: 1 } as CodeItem);
     expect(applyPriority).not.toHaveBeenCalled();
 
     pending.finish([]);

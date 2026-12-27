@@ -128,6 +128,7 @@ function makeSidecar(itemId: string, priority: number): CodeItem {
     requires_refinement: true,
     created_at: '2025-01-01T00:00:00Z',
     done_at: null,
+    priority_version: 0,
     updated_at: '2025-01-02T00:00:00Z',
     priority,
   };
@@ -340,7 +341,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
     });
@@ -399,7 +399,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'ALF-b']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-c', true);
     });
@@ -419,7 +418,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-a', false);
     });
@@ -449,7 +447,6 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'RLP-1']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a delay.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-c', true);
       });

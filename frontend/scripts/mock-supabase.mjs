@@ -881,6 +881,7 @@ function newCodeItem(input) {
     updated_at: input.updated_at ?? now,
     // When the story last reached `done` (migration 0030's trigger); null until it does.
     done_at: input.done_at ?? null,
+    priority_version: 0,
     // Global Backlog rank (migration 0005): explicit when seeded, else the next sequence value.
     priority: input.priority ?? nextPriority++,
   };

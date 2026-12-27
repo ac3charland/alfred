@@ -272,6 +272,7 @@ export function makeCodeStory(overrides: Partial<CodeItem> = {}): CodeItem {
     blocked_from: overrides.blocked_from ?? null,
     requires_refinement: overrides.requires_refinement ?? true,
     done_at: overrides.done_at ?? null,
+    priority_version: 0,
     created_at: overrides.created_at ?? nextCreatedAt(),
     updated_at: overrides.updated_at ?? nextCreatedAt(),
     priority: overrides.priority ?? 1,

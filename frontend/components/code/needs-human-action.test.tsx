@@ -107,6 +107,7 @@ function makeSidecar(itemId: string, priority: number): CodeItem {
     requires_refinement: true,
     created_at: '2025-01-01T00:00:00Z',
     done_at: null,
+    priority_version: 0,
     updated_at: '2025-01-02T00:00:00Z',
     priority,
   };

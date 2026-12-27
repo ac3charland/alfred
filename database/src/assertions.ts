@@ -362,6 +362,51 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  // Open tabs order a story's realtime echoes against its write responses by this number
+  // (ALF-250), so every writer of `priority` must raise it and nothing else may.
+  const priorityVersionResult = await attempt(
+    'every rank write raises code_items.priority_version; other writes leave it (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'versioned A');
+      const b = await createStory(client, 'versioned B');
+      const versionOf = async (ref: string): Promise<number> => {
+        const { rows } = await client.query<{ version: string }>(
+          `select priority_version as version from code_items where ref = $1`,
+          [ref],
+        );
+        return Number(rows[0]?.version);
+      };
+      const raises = async (label: string, ref: string, sql: string, values: unknown[]) => {
+        const before = await versionOf(ref);
+        await asRole(client, 'authenticated', () => client.query(sql, values));
+        if (!((await versionOf(ref)) > before)) {
+          throw new Error(`${label} did not raise priority_version`);
+        }
+      };
+      await raises('swap', a.ref, `select swap_code_priority($1, $2)`, [a.ref, b.ref]);
+      await raises('jump', a.ref, `select move_code_priority($1, false)`, [a.ref]);
+      await raises('project jump', a.ref, `select move_code_priority_in_project($1, true)`, [
+        a.ref,
+      ]);
+      // A rank nothing else holds, so the respace below has to change this row.
+      await raises(
+        'plain update',
+        a.ref,
+        `update code_items set priority = -9000.5 where ref = $1`,
+        [a.ref],
+      );
+      await raises('respace', a.ref, `select respace_code_priorities()`, []);
+      const before = await versionOf(a.ref);
+      await asRole(client, 'authenticated', () =>
+        client.query(`update code_items set blocked_reason = 'x' where ref = $1`, [a.ref]),
+      );
+      if ((await versionOf(a.ref)) !== before) {
+        throw new Error('a write that left the rank alone raised priority_version');
+      }
+      return 'swap, both jumps, a plain update and the respace all raise it';
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4859,6 +4904,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     enterModuleResult,
     swapResult,
     swapWritesResult,
+    priorityVersionResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
