@@ -255,6 +255,15 @@ const scenarios = {
     await markRead();
     await deliver(506, 'synchronize');
     await show('You mark it read, and a push leaves the spec alone');
+    files['docs/specs/ALF-1.html'] = spec('Lists fit the phone.', 'Fourth draft.');
+    const fourthAt = (clock += 120_000);
+    await deliver(506, 'synchronize', { at: fourthAt });
+    await show('Still marked read, a push changes the spec: unread again');
+    files['docs/specs/ALF-1.html'] = spec('Lists fit the phone.', 'Third draft.');
+    await deliver(506, 'synchronize', { at: fourthAt - 60_000 });
+    await show('The push before it arrives late: ignored');
+    files['docs/specs/ALF-1.html'] = spec('Lists fit the phone.', 'Fourth draft.');
+    await markRead();
     await deliver(506, 'closed');
     await show('The PR closes unmerged');
     await deliver(506, 'reopened');

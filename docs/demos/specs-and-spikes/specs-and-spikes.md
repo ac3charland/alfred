@@ -4,7 +4,7 @@ branch: claude/brave-edison-ks29e8
 
 # Unread specs and spike findings in the Reader
 
-*2026-12-27T06:42:09.588Z*
+*2026-12-27T07:11:22.051Z*
 
 The Reader lists the specs and spike findings Claude Code sessions write, in every project: a spec from the moment its PR opens, findings once theirs merges. You read them full screen in alfred, mark them read, start the implementation, or send a spike's action items to the Inbox.
 
@@ -67,119 +67,139 @@ Closed again, it is still unread. New commits then change the spec, and the row 
 
 ![](specs-and-spikes-image-3.png)
 
-The PR merges: In review goes, and Implement replaces Review PR.
+Read opens the new text.
 
 ![](specs-and-spikes-image-4.png)
+
+The PR merges: In review goes, and Implement replaces Review PR.
+
+![](specs-and-spikes-image-5.png)
 
 ## Marking read
 
 Findings in the viewer, with Mark read.
 
-![](specs-and-spikes-image-5.png)
+![](specs-and-spikes-image-6.png)
 
 Marked read there, then the page reloaded: it is in the Read tab, with Mark unread, and the count is one lower.
 
-![](specs-and-spikes-image-6.png)
+![](specs-and-spikes-image-7.png)
+
+Mark unread there, and it is back in Unread with the count up again.
+
+![](specs-and-spikes-image-8.png)
 
 Mark read on a row collapses it.
 
-![A row collapsing as it is marked read](specs-and-spikes-video-7.gif)
+![A row collapsing as it is marked read](specs-and-spikes-video-9.gif)
 
 When the save fails, the row and the count come back with a message.
 
-![](specs-and-spikes-image-8.png)
+![](specs-and-spikes-image-10.png)
 
 ## Implementing a spec
 
 Implement on ALF-184: the spec has left Unread, and the count dropped.
 
-![](specs-and-spikes-image-9.png)
+![](specs-and-spikes-image-11.png)
 
 In the Read tab it names its story's state.
 
-![](specs-and-spikes-image-10.png)
-
-The implementation PR closes unmerged, which returns the story to Ready for Dev: the spec is unread again.
-
-![](specs-and-spikes-image-11.png)
-
-The story is abandoned: not in Unread…
-
 ![](specs-and-spikes-image-12.png)
 
-…and not in Read.
+The viewer has Implement too.
 
 ![](specs-and-spikes-image-13.png)
 
-Launched from the board instead, the story moves to In Development…
+Pressed there: the viewer closes and the spec leaves the list.
 
 ![](specs-and-spikes-image-14.png)
 
-…and the spec has left the list the same way.
+Either one opens this Claude Code tab (the address the app passed to the browser, cut short):
+
+`https://claude.ai/code?repo=ac3charland%2Falfred&q=ALF-184%3A+Schedule+monthly+database+secondary+backups+to+Google+Drive%0A%0AYou+are+implementing+the+ticket+ALF-184.+Implement+the+merged+spec+committed+at+%60docs%2Fspecs%2FALF-184.html%60+in+this+repo+%E2%80%94+read+it+first%2C+then+build+it.…`
+
+The implementation PR closes unmerged, which returns the story to Ready for Dev: the spec is unread again.
 
 ![](specs-and-spikes-image-15.png)
+
+The story is abandoned: not in Unread…
+
+![](specs-and-spikes-image-16.png)
+
+…and not in Read.
+
+![](specs-and-spikes-image-17.png)
+
+Launched from the board instead, the story moves to In Development…
+
+![](specs-and-spikes-image-18.png)
+
+…and the spec has left the list the same way.
+
+![](specs-and-spikes-image-19.png)
 
 ## Action items
 
 A spike's action items, one ticked.
 
-![](specs-and-spikes-image-16.png)
+![](specs-and-spikes-image-20.png)
 
 Sent: it says so and has no box to tick.
 
-![](specs-and-spikes-image-17.png)
+![](specs-and-spikes-image-21.png)
 
 It is in the Inbox as a code item for the project, with its notes.
 
-![](specs-and-spikes-image-18.png)
+![](specs-and-spikes-image-22.png)
 
 ## Inbox, ticket and session
 
 Add to Inbox on a row. The session link is named for the lane that wrote the document.
 
-![](specs-and-spikes-image-19.png)
+![](specs-and-spikes-image-23.png)
 
 The item notes the document's title, ref and link.
 
-![](specs-and-spikes-image-20.png)
+![](specs-and-spikes-image-24.png)
 
 The row's ref opens its ticket on the board.
 
-![](specs-and-spikes-image-21.png)
+![](specs-and-spikes-image-25.png)
 
 ⌘K finds the view.
 
-![](specs-and-spikes-image-22.png)
+![](specs-and-spikes-image-26.png)
 
 ## Summaries that aren't there
 
 Pending, failed and refused. The first has no known session and the last no ticket: neither shows an empty link. None has action items, so none offers them.
 
-![](specs-and-spikes-image-23.png)
+![](specs-and-spikes-image-27.png)
 
 Retry summary puts a failed one back to pending.
 
-![](specs-and-spikes-image-24.png)
+![](specs-and-spikes-image-28.png)
 
 The text isn't stored yet. Mark read still works.
 
-![](specs-and-spikes-image-25.png)
+![](specs-and-spikes-image-29.png)
 
 ## On a phone
 
 The verbs wrap.
 
-![](specs-and-spikes-image-26.png)
+![](specs-and-spikes-image-30.png)
 
 The viewer's buttons sit at the bottom.
 
-![](specs-and-spikes-image-27.png)
+![](specs-and-spikes-image-31.png)
 
 ## The selection ring
 
 The reading list's selected row before (top) and after (bottom). The box that collapses a row clipped the ring, so only its corners showed.
 
-![](specs-and-spikes-image-28.png)
+![](specs-and-spikes-image-32.png)
 
 ## What a spike session is told
 
@@ -271,6 +291,16 @@ You mark it read, and a push leaves the spec alone
     text: Lists fit the phone. Second draft.
     summary: none, gist: Lists fit the phone., 0 action items
 
+Still marked read, a push changes the spec: unread again
+  ALF-1 spec: in_review, not marked read, updated badge on; story in_refinement
+    text: Lists fit the phone. Fourth draft.
+    summary: none, gist: Lists fit the phone., 0 action items
+
+The push before it arrives late: ignored
+  ALF-1 spec: in_review, not marked read, updated badge on; story in_refinement
+    text: Lists fit the phone. Fourth draft.
+    summary: none, gist: Lists fit the phone., 0 action items
+
 The PR closes unmerged
   ALF-1 spec: closed, marked read, updated badge off; story needs_refinement
     text: (none stored; needs_fetch=false)
@@ -278,17 +308,17 @@ The PR closes unmerged
 
 …and reopens
   ALF-1 spec: in_review, marked read, updated badge off; story needs_refinement
-    text: Lists fit the phone. Second draft.
+    text: Lists fit the phone. Fourth draft.
     summary: none, gist: Lists fit the phone., 0 action items
 
 The PR merges: still marked read
   ALF-1 spec: merged, marked read, updated badge off; story ready_for_dev
-    text: Lists fit the phone. Second draft.
+    text: Lists fit the phone. Fourth draft.
     summary: none, gist: Lists fit the phone., 0 action items
 
 The merge is delivered again, then an old push arrives late
   ALF-1 spec: merged, marked read, updated badge off; story ready_for_dev
-    text: Lists fit the phone. Second draft.
+    text: Lists fit the phone. Fourth draft.
     summary: none, gist: Lists fit the phone., 0 action items
 ```
 
