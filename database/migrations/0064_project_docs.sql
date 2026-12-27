@@ -267,7 +267,11 @@ begin
   if not found then return null; end if;
 
   update project_docs d set
-    landed_at = coalesce(d.landed_at, p_landed_at),
+    -- A push GitHub failed on left its time in pr_updated_at. If the text did change, that push is
+    -- the document's date, as it would have been had the webhook read it.
+    landed_at = case when d.state = 'in_review' and d.sha is not null and p_sha is distinct from d.sha
+                          and p_sha is not null then d.pr_updated_at
+                     else coalesce(d.landed_at, p_landed_at) end,
     gist      = case when d.kind = 'spec' then coalesce(p_gist, d.gist) else d.gist end
   where d.id = p_id returning * into v_doc;
   if p_sha is null then return v_doc; end if;

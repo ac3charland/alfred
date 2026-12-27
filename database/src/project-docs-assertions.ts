@@ -571,6 +571,22 @@ export async function runProjectDocAssertions(client: Client): Promise<Assertion
     return 'nothing stored over the newer text';
   });
 
+  await check('a changed text the tick fetched moves the date to its push', async () => {
+    const ref = await story(client, 'Pushed while GitHub was down');
+    await land(client, ref, { at: 1 });
+    await land(client, ref, { at: 5, sha: NONE });
+    const doc = await docOf(client, ref);
+    expectDoc('changed', await store(doc, 'sha-2'), { sha: 'sha-2', landed_at: dated(5) });
+
+    const same = await story(client, 'Edited while GitHub was down');
+    const first = await land(client, same, { at: 1 });
+    await land(client, same, { at: 5, sha: NONE });
+    expectDoc('unchanged', await store(await docOf(client, same), 'sha-1'), {
+      landed_at: first?.landed_at ?? NONE,
+    });
+    return 'the push, not the first landing, and only when the text differs';
+  });
+
   await check('the tick dates an undated document without touching its text', async () => {
     const ref = await story(client, 'Undated');
     const doc = await land(client, ref, { state: 'merged' });
