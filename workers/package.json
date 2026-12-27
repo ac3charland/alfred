@@ -14,6 +14,7 @@
     "eval:reader": "node --import ./scripts/ts-resolve.mjs scripts/reader-eval.ts",
     "prompt:comms": "node --import ./scripts/ts-resolve.mjs scripts/comms-prompt-preview.ts",
     "digest:preview": "node --import ./scripts/ts-resolve.mjs scripts/digest-preview.ts",
+    "notify:timeout-demo": "node --import ./scripts/ts-resolve.mjs scripts/notify-timeout-demo.ts",
     "mutation": "stryker run",
     "check:fast": "npm run typecheck && npm run lint && npm run format && npm run test"
   },
