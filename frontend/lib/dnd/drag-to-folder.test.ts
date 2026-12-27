@@ -14,7 +14,7 @@ describe('resolveFolderDrop', () => {
   });
 
   it('no-ops on a null drop even when the task currently lives in a folder', () => {
-    // A non-null currentFolderId makes the `overId === null` guard the only thing returning
+    // A task resident in a folder makes the `overId === null` guard the only thing returning
     // null — without it the function would emit a spurious move to the Inbox.
     expect(resolveFolderDrop('t1', null, filedIn('f1'))).toBeNull();
   });
@@ -47,6 +47,10 @@ describe('resolveFolderDrop', () => {
       itemId: 't1',
       folderId: 'f1',
     });
+  });
+
+  it('files a labelled inbox task into a folder other than its label', () => {
+    expect(resolveFolderDrop('t1', 'f2', labelled('f1'))).toEqual({ itemId: 't1', folderId: 'f2' });
   });
 
   it('no-ops when a labelled inbox task is dropped on the Inbox, keeping the label', () => {
