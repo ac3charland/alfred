@@ -274,3 +274,10 @@ what a reader who wasn't here needs.
   folding comms' `AccountDot` onto the new `StatusDot`.
 - **The paywalled-teaser marker from Story 1's handoff was not built** — nothing detects the cut,
   and `headline` is still stored and unrendered.
+
+## Further reading (ALF-289)
+
+- **Unverified: whether `bookmarks/add` follows a `substack.com/redirect/<uuid>` wrapper.** Links are
+  saved as the post wrote them with `resolve_final_url` at Instapaper's default; no build session had
+  Instapaper credentials to check what URL the bookmark comes back with. If it keeps the wrapper, an
+  article sent to the Reader shows `substack.com` as its eyebrow (`siteOf` reads the bookmark's URL).
