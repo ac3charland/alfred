@@ -32,6 +32,7 @@ import { parseFrontmatter } from './frontmatter';
 import { fetchSpec } from './github';
 import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
+import { priceRefreshLine, runPriceRefresh } from './pricing/refresh';
 import { READER_DEFAULT_DAILY_CAP } from './reader/config';
 import {
   type ReaderRetentionSummary,
@@ -146,14 +147,16 @@ export const POLL_CRON = '*/3 * * * *';
 
 /**
  * The daily housekeeping run — the comms message sweep, then the Reader's 90-day text sweep, then
- * the wiki snapshot's safety-net sync, which repairs whatever a missed push webhook left stale.
+ * the model-price refresh, then the wiki snapshot's safety-net sync, which repairs whatever a
+ * missed push webhook left stale.
  * Housekeeping rather than triage, so it runs alone, overnight, and never drags a model call
  * along with it. Each unit is isolated in its own try/catch (the two sweeps inside their
- * wrappers, the sync in `runWikiSync`), so no unit's failure skips the ones after it; the sync
- * runs last so nothing waits on GitHub.
+ * wrappers, the price refresh inside its own, the sync in `runWikiSync`), so no unit's failure
+ * skips the ones after it; the sync runs last so nothing waits on GitHub.
  *
  * Budget: 50 subrequests per invocation. The comms sweep spends 1, the reader sweep at most 40
- * (its `MAX_BATCHES`), and the wiki sync at most 6 (`WIKI_SYNC_SUBREQUEST_CEILING`) — 47. CPU is
+ * (its `MAX_BATCHES`), the price refresh 3, and the wiki sync at most 6
+ * (`WIKI_SYNC_SUBREQUEST_CEILING`) — 50, so nothing more fits on this schedule. CPU is
  * dominated by the sync's page parsing, capped at ~6ms by `WIKI_SYNC_PAGE_CAP`; the sweeps are
  * database-side and cost next to none. These strings must match wrangler.toml's `crons`: the
  * runtime hands the handler the expression it fired, and that is all it has to dispatch on.
@@ -245,10 +248,11 @@ export default {
     const now = new Date();
 
     if (event.cron === RETENTION_CRON) {
-      // Three isolated units on one schedule: each owns its own try/catch, so no failure skips
+      // Four isolated units on one schedule: each owns its own try/catch, so no failure skips
       // the units after it. The wiki sync goes last: it is the only one that waits on GitHub.
       logRetention(await runCommsRetention(env, now));
       logReaderRetention(await runReaderRetention(env, now));
+      console.log(priceRefreshLine(await runPriceRefresh(env, now)));
       await runWikiSync(env, now);
       return;
     }
