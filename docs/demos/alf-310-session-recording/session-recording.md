@@ -100,3 +100,20 @@ model prices: appended · 22 models, 5 changed (claude-fable-5-2, claude-mythos-
 == after a backfill: recorded usage and prompt kept, PR fields filled
 {"cost_usd":"0.009849","output_tokens":"250","subagent_count":2,"served_model":"claude-opus-5-5","model":"claude-opus-5-5","prompt_source":"recorded","pr_number":7,"pr_state":"merged","warnings":["start_unrecorded"],"prompt":"ALF-9: a fixture story"}
 ```
+
+The session-start write, dry-run over a scripted fixture repo (fixed shas): the start commit, the last commit that touched the prompt builders, and the repo. Its timestamp is dropped, being the current time.
+
+```bash
+T=$(mktemp -d); npm run -s fixture-repo -w tools/session-ledger -- "$T/repo" >/dev/null && git -C "$T/repo" remote add origin https://github.com/ac3charland/alfred && echo "{}" | env -i PATH="$PATH" TMPDIR="$T" CLAUDE_PROJECT_DIR="$T/repo" CLAUDE_CODE_REMOTE_SESSION_ID=cse_01Demo ALFRED_BASE_URL=alfred.invalid node tools/session-ledger/src/hook/cli.ts session-start --dry-run | grep -v session_created_at; rm -rf "$T"
+```
+
+```output
+{
+  "event": "session-start",
+  "session_id": "session_01Demo",
+  "repo": "ac3charland/alfred",
+  "base_sha": "a50adf3ee6531d7f6e02bc35ac346397924932cd",
+  "builder_sha": "9c9c7d233ab7ccd047b1857649d2abe1c3eb52f7",
+  "warnings": []
+}
+```
