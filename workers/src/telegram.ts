@@ -8,6 +8,10 @@
  *
  * Outcomes branch on the HTTP status, not the body's `error_code`, which the Bot API documents as
  * "subject to change".
+ *
+ * `sendMessage` is not idempotent and takes no dedupe key, so the line that matters is whether a
+ * failure proves nothing was posted. Only a 4xx does. A timeout, a dropped connection, a 5xx or a
+ * success nobody could read may all come after the message reached the chat: `unknown`.
  */
 
 /** The bindings a send needs: the token BotFather issued and the owner's chat with the bot. */
@@ -20,9 +24,9 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** 5xx, a network failure or a timeout: worth another try on a later tick. */
-  | { kind: 'transient'; error: string }
-  /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
+  /** A timeout, a network failure, a 5xx or an unreadable success: it may have been posted. */
+  | { kind: 'unknown'; error: string }
+  /** 400 even as plain text, or another 4xx: refused, so nothing was posted. */
   | { kind: 'rejected'; error: string }
   /** 401/403/404, or a 400 "chat not found": a bad token or chat id, or a chat the bot can't write to. */
   | { kind: 'systemic'; error: string };
@@ -38,7 +42,10 @@ const API = 'https://api.telegram.org';
 /** A bad token (401; 404 when it names no bot) or a chat the bot may not write to (403). */
 const SYSTEMIC_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
 
-/** Long enough for a slow Telegram, short enough that a hung send cannot hold the tick. */
+/**
+ * Long enough for a slow Telegram, short enough that a hung send cannot hold the tick. Running out
+ * does not mean the message was not posted.
+ */
 const SEND_TIMEOUT_MS = 10_000;
 
 /** The response fields read — every one optional, because an error body need not carry them. */
@@ -109,7 +116,7 @@ function isWrongChat(reply: Reply): boolean {
 }
 
 function toOutcome(reply: Reply): TelegramOutcome {
-  if (reply.status === 'network') return { kind: 'transient', error: reply.error };
+  if (reply.status === 'network') return { kind: 'unknown', error: reply.error };
 
   const { status, body } = reply;
   const error = `HTTP ${String(status)}${body.description === undefined ? '' : `: ${body.description}`}`;
@@ -123,7 +130,6 @@ function toOutcome(reply: Reply): TelegramOutcome {
       : { kind: 'rate_limited', retryAfter };
   }
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
-  if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
-  return { kind: 'rejected', error };
+  if (status >= 400 && status < 500) return { kind: 'rejected', error };
+  return { kind: 'unknown', error };
 }

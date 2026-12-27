@@ -80,12 +80,8 @@ describe('sendTelegram', () => {
   it.each([
     [429, { ok: false, parameters: { retry_after: 7 } }, { kind: 'rate_limited', retryAfter: 7 }],
     [429, { ok: false }, { kind: 'rate_limited' }],
-    [
-      500,
-      { ok: false, description: 'Internal' },
-      { kind: 'transient', error: 'HTTP 500: Internal' },
-    ],
-    [502, {}, { kind: 'transient', error: 'HTTP 502' }],
+    [500, { ok: false, description: 'Internal' }, { kind: 'unknown', error: 'HTTP 500: Internal' }],
+    [502, {}, { kind: 'unknown', error: 'HTTP 502' }],
     [
       401,
       { ok: false, description: 'Unauthorized' },
@@ -106,7 +102,8 @@ describe('sendTelegram', () => {
       { ok: false, description: 'Conflict' },
       { kind: 'rejected', error: 'HTTP 409: Conflict' },
     ],
-    [200, { ok: true }, { kind: 'rejected', error: 'HTTP 200' }],
+    // A success nobody can read the id of may well have been posted.
+    [200, { ok: true }, { kind: 'unknown', error: 'HTTP 200' }],
   ])('maps HTTP %i to its outcome without a resend', async (status, body, outcome) => {
     const spy = spyOnFetch().mockResolvedValue(reply(status, body));
 
@@ -118,12 +115,12 @@ describe('sendTelegram', () => {
     spyOnFetch().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 }));
 
     await expect(sendTelegram(env, 'h', 'p')).resolves.toEqual({
-      outcome: { kind: 'transient', error: 'HTTP 502' },
+      outcome: { kind: 'unknown', error: 'HTTP 502' },
       requests: 1,
     });
   });
 
-  it('counts a network failure as transient, with the token scrubbed from its message', async () => {
+  it('counts a network failure as delivery unknown, with the token scrubbed from its message', async () => {
     // Some runtimes build a fetch error's message from the URL — which carries the token.
     spyOnFetch().mockRejectedValue(
       new TypeError(`fetch failed: https://api.telegram.org/bot${TOKEN}/sendMessage`),
@@ -132,7 +129,7 @@ describe('sendTelegram', () => {
     const { outcome } = await sendTelegram(env, 'h', 'p');
 
     expect(outcome).toEqual({
-      kind: 'transient',
+      kind: 'unknown',
       error: 'TypeError: fetch failed: https://api.telegram.org/bot<redacted>/sendMessage',
     });
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
