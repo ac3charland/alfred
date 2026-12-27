@@ -54,11 +54,14 @@ steps are in [`docs/telegram.md`](../../../docs/telegram.md); this skill is for 
 | 400 | plain-text resend, then `rejected` if it 400s again | count an attempt |
 | 401, 403, 404, or 400 "chat not found" | `systemic` (bad token or chat id / never started / blocked) | abort the tick, count nothing |
 | 429 | `rate_limited` (+ `retry_after`) | stop the tick, count nothing |
-| 5xx, network, 10 s timeout | `transient` | count an attempt; retried next tick |
+| 5xx | `transient` | count an attempt; retried next tick |
+| no answer (network error, 30 s timeout) | `unconfirmed` — Telegram may have delivered it | abandon the claim (never resend), stop the tick |
 
 Every claim a tick hands back unsent (counted failure, 429, systemic stop, never reached) is
 released (`leased_at` → NULL) and retried next tick. A lease that runs out unreleased means "sent,
-maybe, but unrecorded", and `claim_notifications` abandons it: at most once. A new failure path
+maybe, but unrecorded", and `claim_notifications` abandons it: at most once. A send with no answer
+is "sent, maybe" too — a timed-out `sendMessage` has delivered (ALF-345's duplicate digest) — and
+the Bot API has no idempotency key, so it is never retried. A new failure path
 must record or release its claim, or that ping is silently dropped.
 
 ## Common pitfalls
