@@ -640,8 +640,8 @@ string-match + DB write. Because both phases end in a PR, this single Worker tra
   response for `GET /`).
 - **Verify GitHub's HMAC first.** Read the raw body and `X-Hub-Signature-256`; compute
   `HMAC-SHA256(secret, rawBody)` with **Web Crypto** (`crypto.subtle` — no `nodejs_compat` needed for
-  this), and compare **constant-time**. Reject `401` on mismatch so status can't be forged. Secret =
-  `GITHUB_WEBHOOK_SECRET` (Worker secret).
+  this), and compare **constant-time**. Reject `401` on mismatch. Secret = `GITHUB_WEBHOOK_SECRET`
+  (Worker secret). A match proves GitHub sent it, not that the PR's author is trusted (§13.2).
 
 ### 13.2 Handling
 
