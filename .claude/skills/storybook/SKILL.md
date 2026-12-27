@@ -447,6 +447,10 @@ hover, focus or keys. Six hard-won rules:
   default. The baseline then captures the trigger with **no menu**, and the story passes forever:
   the failure is silent, not red. Set `parameters.visualTest = { target: 'body' }` on any story
   whose `play` opens portalled content, and eyeball the first baseline before committing it.
+- **A toast is `position: fixed` to the viewport, so a tight `target` crop misses it.** Render
+  `<ToastViewport />` inside the captured frame and give the frame `[transform:translateZ(0)]`:
+  a transform makes it the containing block for fixed descendants, so the toast lands in the
+  frame's corner and the crop (`further-reading.stories.tsx`). Leave bottom padding for it.
 - **`visualTest.viewport` is applied before the story mounts, so its `play` and any layout chosen
   in JS (`useMediaQuery`) run at that size** — not resized after the play, which would swap the
   layout and drop the state the play built. A deliberately short viewport stands in for a raised
