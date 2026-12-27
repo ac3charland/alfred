@@ -116,6 +116,12 @@ git rebase --onto origin/main ...                           # ✓
 git rebase main ...                                         # ✗ stale-main trap
 ```
 
+## `git log -- <path>` lies at a shallow clone's edge
+
+The oldest commit of a shallow clone has no parents, so it appears to add every file: `git log -1
+-- <path>` names it for any file unchanged within the fetched depth. Cloud containers clone
+shallow. Treat a result listed in `git rev-parse --git-path shallow` as "unknown".
+
 ## CI tests the merge with main, not your branch tip
 
 The `check-fast` CI job checks out `refs/pull/<n>/merge` — your branch **merged into

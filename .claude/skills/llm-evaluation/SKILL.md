@@ -2,11 +2,11 @@
 name: llm-evaluation
 description: >
   Covers evaluating Claude Code coding sessions — how models, effort levels, launch prompts and
-  subagent setups perform: the code_sessions ledger, experiment design, and seeding the ledger
-  with tools/session-ledger. Use when asking which model or effort to default to, what a lane
+  subagent setups perform: the code_sessions ledger, experiment design, the recording hook and
+  backfill in tools/session-ledger, and model pricing. Use when asking which model or effort to default to, what a lane
   costs, or whether a prompt or review change helped. Trigger on: "evaluate models", "model
   performance", "LLM eval", "LLM experiment", "session cost", "effort level", "A/B the prompt",
-  "session ledger", "code_sessions", "backfill the ledger". Not for the Worker's LLM features
+  "session ledger", "code_sessions", "backfill the ledger", "recording hook", "price_unknown". Not for the Worker's LLM features
   (classifier, comms, reader): use their eval:* scripts.
 ---
 
@@ -18,6 +18,7 @@ description: >
 
 - [The question this answers](#the-question-this-answers)
 - [The data: `code_sessions`](#the-data-code_sessions)
+- [Recording hook](#recording-hook)
 - [Pick the instrument for the question](#pick-the-instrument-for-the-question)
 - [Reading the numbers honestly](#reading-the-numbers-honestly)
 - [Running an experiment](#running-an-experiment)
@@ -45,10 +46,11 @@ One row per Claude Code session that worked on this repo (migration `0049_code_s
 | Columns | What they are |
 | --- | --- |
 | `configured_model`, `model`, `served_model`, `effort_level` | what was picked, and what actually served the last turn (a fallback shows as a mismatch) |
-| `cost_usd`, `*_tokens` | API-equivalent cost and tokens from the session record; whether they include subagents is unconfirmed |
+| `cost_usd`, `*_tokens` | API-equivalent cost and tokens. Recorded rows (`usage_by_model` not null): main thread plus subagents, priced by alfred. Backfill-only rows: the session record's, subagent inclusion unconfirmed |
+| `subagent_count`, `usage_by_model`, `recorded_at` | recording hook only: tokens per model, split `main` / `subagents` |
 | `launch_lane`, `ref` | which launch prompt started it, inferred from the PR's `alfred` block |
 | `pr_state`, `pr_*_at`, `human_commits_after_open` | the outcome: merged or not, and owner rework after the PR opened |
-| `prompt`, `prompt_source`, `builder_sha`, `spec_*`, `skills` | the launch prompt, spec and skills as of `base_sha` (main at session start); `builder_sha` groups rows by prompt version |
+| `prompt`, `prompt_source`, `builder_sha`, `spec_*`, `skills` | the launch prompt, spec and skills as of `base_sha` (the start commit); `builder_sha` groups rows by prompt version |
 | `warnings` | why any value above is null — filter on them rather than trusting a null |
 | `session_record` | the raw record, so a new metric can be derived in SQL without refetching |
 
@@ -56,6 +58,29 @@ One row per Claude Code session that worked on this repo (migration `0049_code_s
 "very likely", never as observed. Query the live table through `npm run psql -w database -- -c
 "<sql>"` (see the supabase skill when Postgres egress is blocked), or run `report` over the NDJSON
 a backfill wrote to the scratchpad.
+
+## Recording hook
+
+A cloud session with `ALFRED_BASE_URL` set writes its own row (`tools/session-ledger/src/hook`):
+the start commit at `SessionStart`, then prompt and usage at the end of every turn. The hook
+block is `tools/session-ledger/hooks.settings.json`; **it runs only once merged into
+`.claude/settings.json`**.
+
+- **It is silent.** Failures append one line to `$TMPDIR/alfred-session-ledger/hook.log`
+  (`time · event · session · status`). Disable it by unsetting `ALFRED_BASE_URL`.
+- **PR outcomes, lane, spec and `session_record` still come only from the backfill.** Re-running
+  it over recorded rows is safe: the column ownership is enforced in `record_code_session` and
+  `upsert_code_sessions` (migration `0050`).
+- **Cost** is computed in SQL from `model_price_history`, which the Worker's daily tick refreshes
+  from Anthropic's pricing page (`workers/src/pricing`). `price_unknown` means a model has no
+  rate: not fetched yet, a suffix other than a date (`/fast`), or priced by prompt size (the
+  refresh log names those).
+- **Transcript shape** (a CLI internal): one API response spans several `assistant` entries that
+  repeat its usage, so dedupe by `message.id`; subagents write their own files under
+  `<transcript>/subagents/`; `<synthetic>` entries are not model calls; no cost is recorded.
+- **Running it by hand:** `node tools/session-ledger/src/hook/cli.ts stop --dry-run` with
+  `{"transcript_path": …}` on stdin prints the row and sends nothing. Without `--dry-run`, in a
+  cloud session, it writes to the live ledger.
 
 ## Pick the instrument for the question
 
