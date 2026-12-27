@@ -10,13 +10,24 @@
  * Budgets (word counts, bullet counts) live in the field DESCRIPTIONS and in the prompt, never as
  * `maxItems` / `maxLength`. The structured-output grammar accepts a subset of JSON Schema, and a
  * keyword it rejects is a 400 — identical for every post, on every tick, until someone notices.
- * The one budget that has to hold is the bullet ceiling, so `normalizeReaderSummary` trims the
- * two lists after parsing instead of asking the grammar to enforce it.
+ * The budgets that have to hold are the list ceilings, so `normalizeReaderSummary` trims the
+ * lists after parsing instead of asking the grammar to enforce them. It also turns further
+ * reading's link numbers back into the post's own URLs, which is why it needs the numbered list.
  */
-import type { ReaderOverview, ReaderSummary } from './types';
+import type { NumberedLink } from './links';
+import type {
+  ReaderFurtherReading,
+  ReaderFurtherReadingPick,
+  ReaderModelOverview,
+  ReaderSummary,
+  StoredReaderSummary,
+} from './types';
 
 /** The most bullets either list may carry into the database. Over-long lists are trimmed, not rejected. */
 export const READER_MAX_BULLETS = 6;
+
+/** The most further-reading items one post keeps. Higher than the bullets': roundups run long. */
+export const READER_MAX_FURTHER_READING = 10;
 
 /**
  * The schema sent with every summarisation request. `additionalProperties: false` and an
@@ -38,7 +49,7 @@ export const READER_SUMMARY_SCHEMA = {
     overview: {
       type: 'object',
       additionalProperties: false,
-      required: ['novel_ideas', 'evidence', 'argument', 'who_should_read'],
+      required: ['novel_ideas', 'evidence', 'argument', 'who_should_read', 'further_reading'],
       properties: {
         novel_ideas: {
           type: 'array',
@@ -57,6 +68,24 @@ export const READER_SUMMARY_SCHEMA = {
         who_should_read: {
           type: 'string',
           description: 'Who the full post is worth the time for. ≤ 40 words.',
+        },
+        further_reading: {
+          type: 'array',
+          description:
+            'Linked pieces worth reading in full, by link number. 0–10 items; empty is a valid and common answer.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['link', 'title', 'note'],
+            properties: {
+              link: { type: 'integer', description: 'The link’s number, as in the links block.' },
+              title: {
+                type: 'string',
+                description: 'The name of the linked piece, not the anchor text.',
+              },
+              note: { type: 'string', description: 'What the post uses it for. ≤ 20 words.' },
+            },
+          },
         },
       },
     },
@@ -85,14 +114,26 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value != undefined && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The `overview` half of the guard: four required keys, two lists of strings, two strings. */
-function isReaderOverview(value: unknown): value is ReaderOverview {
+/** One further-reading pick: an integer link number, a title and a note. */
+function isFurtherReadingPick(value: unknown): value is ReaderFurtherReadingPick {
+  return (
+    isObject(value) &&
+    Number.isInteger(value['link']) &&
+    typeof value['title'] === 'string' &&
+    typeof value['note'] === 'string'
+  );
+}
+
+/** The `overview` half of the guard: five required keys, two lists of strings, two strings, picks. */
+function isReaderOverview(value: unknown): value is ReaderModelOverview {
   if (!isObject(value)) return false;
   return (
     isStringArray(value['novel_ideas']) &&
     isStringArray(value['evidence']) &&
     typeof value['argument'] === 'string' &&
-    typeof value['who_should_read'] === 'string'
+    typeof value['who_should_read'] === 'string' &&
+    Array.isArray(value['further_reading']) &&
+    value['further_reading'].every((pick) => isFurtherReadingPick(pick))
   );
 }
 
@@ -112,13 +153,42 @@ export function isReaderSummary(value: unknown): value is ReaderSummary {
 }
 
 /**
- * Apply the one budget the schema cannot: at most six bullets per list.
+ * The picks as stored: each number swapped for the URL it names. A number the list never held is
+ * dropped, as is a pick with a blank title; one link is kept once, the rest run in the order the
+ * post links them, and the list is cut at {@link READER_MAX_FURTHER_READING}.
+ */
+function resolveFurtherReading(
+  picks: readonly ReaderFurtherReadingPick[],
+  links: readonly NumberedLink[],
+): ReaderFurtherReading[] {
+  const urlByNumber = new Map(links.map((link) => [link.n, link.url]));
+  const kept = new Map<number, ReaderFurtherReading>();
+
+  for (const pick of picks) {
+    const url = urlByNumber.get(pick.link);
+    const title = pick.title.trim();
+    if (url === undefined || title === '' || kept.has(pick.link)) continue;
+    kept.set(pick.link, { url, title, note: pick.note.trim() });
+  }
+
+  // Sorted in place, on the fresh copy: `toSorted` is not in this package's ES2022 lib.
+  const inLinkOrder = [...kept];
+  inLinkOrder.sort(([left], [right]) => left - right);
+  return inLinkOrder.slice(0, READER_MAX_FURTHER_READING).map(([, item]) => item);
+}
+
+/**
+ * Apply the budgets the schema cannot — at most six bullets per list and ten further-reading
+ * items — and resolve further reading's link numbers against the list the model was shown.
  *
  * Returns a fresh object rather than mutating, so the caller can hand the parsed body straight in
  * and store what comes out. Everything else is passed through untouched — an over-long `argument`
  * is the prompt's problem, not a reason to cut a sentence in half.
  */
-export function normalizeReaderSummary(summary: ReaderSummary): ReaderSummary {
+export function normalizeReaderSummary(
+  summary: ReaderSummary,
+  links: readonly NumberedLink[],
+): StoredReaderSummary {
   return {
     headline: summary.headline,
     gist: summary.gist,
@@ -127,6 +197,7 @@ export function normalizeReaderSummary(summary: ReaderSummary): ReaderSummary {
       evidence: summary.overview.evidence.slice(0, READER_MAX_BULLETS),
       argument: summary.overview.argument,
       who_should_read: summary.overview.who_should_read,
+      further_reading: resolveFurtherReading(summary.overview.further_reading, links),
     },
   };
 }

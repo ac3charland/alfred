@@ -81,6 +81,11 @@ export interface ReaderArticleInsert {
   word_count: number;
   html_extracted: boolean;
   /**
+   * Instapaper's text-view HTML, kept so the article's links can be numbered for the model.
+   * Omitted when it produced no text or is past `READER_HTML_CHARS`.
+   */
+  html?: string | undefined;
+  /**
    * `pending` with the lease taken, for an article with text to summarise; `failed` with its
    * reason, filed in the same insert, for one Instapaper could make no text of.
    */

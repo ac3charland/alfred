@@ -33,12 +33,33 @@ import type { SupabaseEnv } from '../supabase';
  */
 export type ReaderSummaryState = 'pending' | 'done' | 'refused' | 'failed';
 
+/** One linked piece worth reading in full. The URL is always one the post itself links. */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
+/** The model's raw pick for further reading: a link NUMBER, resolved to a URL before storing. */
+export interface ReaderFurtherReadingPick {
+  link: number;
+  title: string;
+  note: string;
+}
+
 /** The shape `reader_posts.overview` holds for a `done` post — the model's structured take. */
 export interface ReaderOverview {
   novel_ideas: string[];
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Absent on a post summarised before the section existed. */
+  further_reading?: ReaderFurtherReading[];
+}
+
+/** The overview as the model answers it, before link numbers become URLs. */
+export interface ReaderModelOverview extends Omit<ReaderOverview, 'further_reading'> {
+  further_reading: ReaderFurtherReadingPick[];
 }
 
 /** One roster row: a publication the worklist view matches inbound mail against. */
@@ -179,6 +200,10 @@ export interface SummaryInput {
   receivedAt: string; // ISO, for the metadata block
   wordCount: number;
   text: string; // text already capped at READER_TEXT_CHARS; the summariser applies READER_MODEL_INPUT_CHARS
+  /** The body's HTML, when one is kept: what the model input and its link numbers are built from. */
+  html?: string;
+  /** The post's own address, which is never further reading of itself. */
+  canonicalUrl?: string;
 }
 
 export interface SummaryConfig {
@@ -186,7 +211,15 @@ export interface SummaryConfig {
   model: string;
 }
 
+/** The model's answer, parsed. */
 export interface ReaderSummary {
+  headline: string;
+  gist: string;
+  overview: ReaderModelOverview;
+}
+
+/** The answer as it is stored: link numbers resolved to URLs, lists held to their budgets. */
+export interface StoredReaderSummary {
   headline: string;
   gist: string;
   overview: ReaderOverview;
@@ -198,7 +231,7 @@ export interface SummaryUsage {
 }
 
 export type SummaryOutcome =
-  | { kind: 'done'; summary: ReaderSummary; usage?: SummaryUsage }
+  | { kind: 'done'; summary: StoredReaderSummary; usage?: SummaryUsage }
   /**
    * `explanation` carries the API's own `stop_details.explanation` when it supplied one — absent
    * when the response carried no explanation for the category, which the SDK types as possible.

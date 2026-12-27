@@ -15,8 +15,119 @@ function post(overrides: Partial<SummaryInput> = {}): SummaryInput {
 }
 
 describe('READER_PROMPT_VERSION', () => {
-  it('is 1 — the wording this module ships with', () => {
-    expect(READER_PROMPT_VERSION).toBe(1);
+  it('is 2 — the wording that asks for further reading', () => {
+    expect(READER_PROMPT_VERSION).toBe(2);
+  });
+});
+
+/** The user turn's two sections, cut apart at their headers. */
+function sections(user: string): { text: string; links: string } {
+  const after = user.slice(user.indexOf('--- post text ---\n') + '--- post text ---\n'.length);
+  const [text = '', links = ''] = after.split('\n\n--- links ---\n', 2);
+  return { text, links };
+}
+
+describe('buildReaderRequest — further reading in the system prompt', () => {
+  const system = buildReaderRequest(post()).system;
+  const lower = system.toLowerCase();
+
+  it('states both tests a link has to pass one of', () => {
+    expect(lower).toContain('argument rests on it or engages it at length');
+    expect(lower).toContain('builds on, rebuts, or quotes substantially');
+    expect(lower).toContain('link roundup and that item looks genuinely worth reading in full');
+  });
+
+  it.each([
+    'passing citations',
+    'a single fact or number',
+    'definitions and reference pages',
+    'homepages and product pages',
+    'own earlier posts',
+    'chrome',
+    'sponsors and ads',
+  ])('leaves out %s', (exclusion) => {
+    expect(lower).toContain(exclusion);
+  });
+
+  it('calls empty the common, right answer', () => {
+    expect(lower).toContain('most posts warrant none or a few');
+    expect(lower).toContain('empty is the right answer');
+    expect(lower).toContain('says "none"');
+  });
+
+  it('never makes a roundup count wholesale', () => {
+    expect(lower).toContain('not the whole list');
+    expect(lower).not.toMatch(/(include|keep|take|pick) (every|all|each)\b/);
+    expect(lower).not.toMatch(/(every|each|all) (link|item)s? in a roundup/);
+  });
+
+  it('asks for link numbers, and keeps the markers out of the prose fields', () => {
+    expect(lower).toContain('refer to links only by their numbers');
+    expect(lower).toContain('never copy a marker');
+  });
+});
+
+describe('buildReaderRequest — the links', () => {
+  const html =
+    '<p>See <a href="https://a.example.com/x">this essay</a> and ' +
+    '<a href="https://b.example.com/y">that one</a>. ' +
+    '<a href="https://c.example.com/self">Permalink</a></p>';
+
+  it('builds the text from the HTML, marking each link, and lists the numbers', () => {
+    const request = buildReaderRequest(post({ html, canonicalUrl: 'https://c.example.com/self' }));
+    const { text, links } = sections(request.user);
+
+    expect(text).toBe('See this essay [1] and that one [2] . Permalink');
+    expect(links).toBe('[1] https://a.example.com/x\n[2] https://b.example.com/y');
+    expect(request.links).toEqual([
+      { n: 1, url: 'https://a.example.com/x' },
+      { n: 2, url: 'https://b.example.com/y' },
+    ]);
+  });
+
+  it('says "none" for a post with no HTML, and keeps its stored text', () => {
+    const request = buildReaderRequest(post({ text: 'Plain mail. https://a.example.com/x' }));
+
+    expect(sections(request.user)).toEqual({
+      text: 'Plain mail. https://a.example.com/x',
+      links: 'none',
+    });
+    expect(request.links).toEqual([]);
+  });
+
+  it('says "none" for HTML that links nothing', () => {
+    const request = buildReaderRequest(post({ html: '<p>No links here.</p>' }));
+
+    expect(sections(request.user)).toEqual({ text: 'No links here.', links: 'none' });
+  });
+
+  it('gives the text its room first and cuts the list on a whole line', () => {
+    // Room left over for exactly one of the three 27-character lines.
+    const long = 'a'.repeat(READER_MODEL_INPUT_CHARS - 60);
+    const request = buildReaderRequest(
+      post({
+        html: `<p><a href="https://a.example.com/x">x</a> <a href="https://b.example.com/y">y</a> <a href="https://c.example.com/z">z</a> ${long}</p>`,
+      }),
+    );
+    const { text, links } = sections(request.user);
+
+    expect(text.length + links.length).toBeLessThanOrEqual(READER_MODEL_INPUT_CHARS);
+    expect(links).toBe('[1] https://a.example.com/x');
+    // Only what the model was shown can come back as a URL.
+    expect(request.links).toEqual([{ n: 1, url: 'https://a.example.com/x' }]);
+  });
+
+  it('lists no link once the text has filled the cap', () => {
+    const request = buildReaderRequest(
+      post({
+        html: `<p><a href="https://a.example.com/x">x</a> ${'a'.repeat(READER_MODEL_INPUT_CHARS)}</p>`,
+      }),
+    );
+    const { text, links } = sections(request.user);
+
+    expect(text).toHaveLength(READER_MODEL_INPUT_CHARS);
+    expect(links).toBe('none');
+    expect(request.links).toEqual([]);
   });
 });
 
@@ -116,9 +227,7 @@ describe('buildReaderRequest — the user turn', () => {
 
     const { user } = buildReaderRequest(post({ text: body }));
 
-    const marker = '--- post text ---\n';
-    const sent = user.slice(user.indexOf(marker) + marker.length);
-    expect(sent).toHaveLength(READER_MODEL_INPUT_CHARS);
+    expect(sections(user).text).toHaveLength(READER_MODEL_INPUT_CHARS);
   });
 
   it('truncates on a code-point boundary, never mid-surrogate-pair', () => {
@@ -127,8 +236,7 @@ describe('buildReaderRequest — the user turn', () => {
 
     const { user } = buildReaderRequest(post({ text: body }));
 
-    const marker = '--- post text ---\n';
-    const sent = user.slice(user.indexOf(marker) + marker.length);
+    const sent = sections(user).text;
     expect(sent).toHaveLength(READER_MODEL_INPUT_CHARS - 1);
     expect(sent).not.toContain('\uD83D');
     expect(/^a+$/u.test(sent)).toBe(true);

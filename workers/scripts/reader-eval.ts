@@ -37,8 +37,9 @@ import { headerValue, parseAddress } from '../src/comms/email-text.ts';
 import { type GmailMessage, gmailClient } from '../src/comms/gmail-api.ts';
 import { fetchAccessToken } from '../src/comms/gmail-oauth.ts';
 import { instapaperClient, instapaperCredentials } from '../src/instapaper/client.ts';
-import { type ExtractedPost, extractPost } from '../src/reader/extract.ts';
+import { type ExtractedPost, READER_HTML_CHARS, extractPost } from '../src/reader/extract.ts';
 import { READER_FIXTURES } from '../src/reader/fixtures/index.ts';
+import { numberLinks } from '../src/reader/links.ts';
 import { summarizePost } from '../src/reader/summarize.ts';
 import {
   NO_FOLDER_ERROR,
@@ -226,6 +227,8 @@ function toSummaryInput(post: ExtractedPost, publication: string): SummaryInput 
     receivedAt: post.received_at,
     wordCount: post.word_count,
     text: post.text,
+    ...(post.html === undefined ? {} : { html: post.html }),
+    ...(post.canonical_url === undefined ? {} : { canonicalUrl: post.canonical_url }),
   };
 }
 
@@ -242,6 +245,10 @@ function printExtraction(label: string, publication: string, post: ExtractedPost
   console.log(`  ${pad('canonical URL')}${post.canonical_url ?? 'none → mailbox'}`);
   console.log(`  ${pad('word count')}${String(post.word_count)}`);
   console.log(`  ${pad('html_extracted')}${String(post.html_extracted)}`);
+  // What further reading is picked from: the model answers with these numbers, never a URL.
+  const links = post.html === undefined ? [] : numberLinks(post.html, post.canonical_url).links;
+  console.log(`  ${pad('links')}${String(links.length)} numbered`);
+  for (const link of links) console.log(`    [${String(link.n)}] ${link.url}`);
 }
 
 /** The dollars one call cost at list price, or undefined for a model this file has no price for. */
@@ -270,6 +277,12 @@ function printSummary(model: string, outcome: SummaryOutcome): void {
       if (overview.evidence.length === 0) console.log('    (none)');
       console.log(`  ${pad('argument')}${overview.argument}`);
       console.log(`  ${pad('who should read')}${overview.who_should_read}`);
+      console.log('  further reading');
+      for (const item of overview.further_reading ?? []) {
+        console.log(`    - ${item.title} — ${item.note}`);
+        console.log(`      ${item.url}`);
+      }
+      if ((overview.further_reading ?? []).length === 0) console.log('    (none)');
 
       break;
     }
@@ -419,8 +432,19 @@ async function runInstapaper(options: Options, apiKey: string): Promise<boolean>
         `  ${pad('OUTCOME')}no readable body${html === undefined ? ' (error 1550)' : ''}`,
       );
     } else if (!options.dryRun) {
+      // As the tick keeps it: past the ceiling the model gets the text, with no links.
+      const keptHtml = html !== undefined && html.length <= READER_HTML_CHARS ? html : undefined;
+      const url = articleUrl(bookmark.url);
       const outcome = await summarizePost(
-        { publication, title, receivedAt, wordCount, text },
+        {
+          publication,
+          title,
+          receivedAt,
+          wordCount,
+          text,
+          ...(keptHtml === undefined ? {} : { html: keptHtml }),
+          ...(url === undefined ? {} : { canonicalUrl: url }),
+        },
         { apiKey, model: options.model },
       );
       printSummary(options.model, outcome);

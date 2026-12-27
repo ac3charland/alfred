@@ -33,6 +33,7 @@ function validSummary(): ReaderSummary {
       evidence: ['A 12× price drop against a 1.4× latency improvement.'],
       argument: 'Prices fell; latency did not; the hosting decision inverted.',
       who_should_read: 'Anyone choosing between hosted and self-run inference.',
+      further_reading: [],
     },
   };
 }
@@ -120,7 +121,8 @@ describe('summarizePost — the request', () => {
     const content = sentParams(spy).messages[0]?.content;
     expect(typeof content).toBe('string');
     const sent = typeof content === 'string' ? content : '';
-    expect(sent.split('--- post text ---\n', 2)[1]).toHaveLength(READER_MODEL_INPUT_CHARS);
+    const [text] = (sent.split('--- post text ---\n', 2)[1] ?? '').split('\n\n--- links ---', 1);
+    expect(text).toHaveLength(READER_MODEL_INPUT_CHARS);
   });
 
   it('builds the client with the reader timeout and one retry', async () => {
@@ -144,6 +146,29 @@ describe('summarizePost — reading a response', () => {
     mockCreate().mockResolvedValue(fakeMessage(textContent(JSON.stringify(summary)), 'end_turn'));
 
     await expect(summarizePost(post, config)).resolves.toEqual({ kind: 'done', summary });
+  });
+
+  it('stores further reading as the post’s own URLs, without a number it never listed', async () => {
+    const summary = validSummary();
+    summary.overview.further_reading = [
+      { link: 7, title: 'Invented', note: 'No such link.' },
+      { link: 1, title: 'The dredging commons', note: 'The essay this rests on.' },
+    ];
+    mockCreate().mockResolvedValue(fakeMessage(textContent(JSON.stringify(summary)), 'end_turn'));
+
+    const outcome = await summarizePost(
+      { ...post, html: '<p><a href="https://a.example.com/dredging">the essay</a></p>' },
+      config,
+    );
+
+    if (outcome.kind !== 'done') throw new Error('expected done');
+    expect(outcome.summary.overview.further_reading).toEqual([
+      {
+        url: 'https://a.example.com/dredging',
+        title: 'The dredging commons',
+        note: 'The essay this rests on.',
+      },
+    ]);
   });
 
   it('trims each bullet list to six on the way out', async () => {

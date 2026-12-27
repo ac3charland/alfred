@@ -1,11 +1,12 @@
 import type { GmailMessage } from '../comms/gmail-api';
 import { type FetchInit, type FetchInput, spyOnFetch } from '../fetch-stub';
 import { READER_DEFAULT_DAILY_CAP } from './config';
+import { READER_HTML_CHARS } from './extract';
 import { ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE, READ_IN_APP_MESSAGE } from './fixtures';
 import * as retention from './retention';
 import { READER_TICK_BUDGET_MS, runReaderRetention, runReaderTick } from './scheduled';
 import * as summarize from './summarize';
-import type { ReaderEnv, ReaderSummary, SummaryInput, SummaryOutcome } from './types';
+import type { ReaderEnv, StoredReaderSummary, SummaryInput, SummaryOutcome } from './types';
 
 const SUPABASE_URL = 'https://proj.supabase.co';
 const OAUTH_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -42,7 +43,7 @@ function without(
   return Object.fromEntries(entries) as unknown as ReaderEnv;
 }
 
-const SUMMARY: ReaderSummary = {
+const SUMMARY: StoredReaderSummary = {
   headline: 'Open port telemetry narrowed the routing spread',
   gist: 'Three ports published berth telemetry and the spread fell from $4.10 to $1.30 a tonne.',
   overview: {
@@ -50,6 +51,7 @@ const SUMMARY: ReaderSummary = {
     evidence: ['$4.10 → $1.30 a tonne over eighteen months'],
     argument: 'Publishing the feed destroyed an information rent and raised throughput.',
     who_should_read: 'Anyone running a queue with private state.',
+    further_reading: [],
   },
 };
 
@@ -456,6 +458,37 @@ describe('runReaderTick — ordering', () => {
     expect(summarized).toHaveBeenCalledTimes(1);
   });
 
+  it('hands the summariser a fresh post’s HTML and its own address, to number its links', async () => {
+    harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    const [input] = summarizedInputs(summarized);
+    expect(input?.canonicalUrl).toBe('https://open.substack.com/pub/harborline/p/the-grain-ledger');
+    expect(input?.html).toContain('berth-occupancy telemetry');
+    expect(input?.html).toContain('<a href=');
+  });
+
+  it('reads a retried post’s HTML and address back for the same numbering', async () => {
+    const calls = harness({
+      retries: [retryRow({ html: '<p><a href="https://a.example.com/x">the body</a></p>' })],
+    });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    const read = restCalls(calls, 'reader_posts', 'GET').find((call) =>
+      call.url.includes('summary_state=eq.pending'),
+    );
+    const columns = new URL(read?.url ?? SUPABASE_URL).searchParams.get('select')?.split(',');
+    expect(columns).toEqual(expect.arrayContaining(['html', 'canonical_url']));
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      html: '<p><a href="https://a.example.com/x">the body</a></p>',
+      canonicalUrl: 'https://harborline.substack.com/p/earlier',
+    });
+  });
+
   it('leases a fresh row with the insert itself', async () => {
     const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
     mockSummarize(DONE);
@@ -731,7 +764,7 @@ describe('runReaderTick — the terminal patch', () => {
       gist: SUMMARY.gist,
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
-      prompt_version: 1,
+      prompt_version: 2,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1387,6 +1420,8 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
       text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
       word_count: 10,
       html_extracted: true,
+      // Kept as a newsletter's is, so its links reach the model now and on a re-summarise.
+      html: ARTICLE_HTML,
       summary_state: 'pending',
       summarizing_since: NOW_ISO,
     });
@@ -1413,13 +1448,15 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
         receivedAt: NOW_ISO,
         wordCount: 10,
         text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+        html: ARTICLE_HTML,
+        canonicalUrl: 'https://www.worksinprogress.co/issue/quiet-cities',
       },
     ]);
     // The same terminal patch a newsletter gets, `model_called_at` included — which is what makes
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 1,
+      prompt_version: 2,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });
@@ -1431,6 +1468,17 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
       failures: [],
     });
     expect(healthWrites(calls).at(-1)).toMatchObject({ instapaper_last_success_at: NOW_ISO });
+  });
+
+  it('keeps no HTML past the ceiling a newsletter’s is held to, and summarises the text', async () => {
+    const huge = `<p>${'word '.repeat(READER_HTML_CHARS / 5)}</p>`;
+    const calls = harness({ instapaper: { bookmarks: [bookmarkRow()], texts: { 11: huge } } });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'POST')[0])).not.toHaveProperty('html');
+    expect(summarizedInputs(summarized)[0]).not.toHaveProperty('html');
   });
 
   it('files a bookmark Instapaper has no text for (1550) as failed, with no model call, and archives it', async () => {
