@@ -117,6 +117,90 @@ async function priorityOf(client: Client, ref: string): Promise<number> {
   return priority;
 }
 
+/**
+ * Every row write a swap makes is published to open tabs over realtime, so an intermediate rank
+ * (a parking value outside the live range) flashes a story to the top of the Backlog. Log the
+ * writes with a trigger and require exactly one per swapped row, carrying the other row's rank.
+ */
+async function assertSwapWritesEachRowOnce(client: Client): Promise<string> {
+  const a = await createStory(client, 'publish A');
+  const b = await createStory(client, 'publish B');
+  await client.query(`create table swap_log (ref text, priority double precision)`);
+  await client.query(`grant insert, select on swap_log to authenticated`);
+  await client.query(
+    `create function log_swap() returns trigger language plpgsql as
+       $$ begin insert into swap_log values (new.ref, new.priority); return new; end $$`,
+  );
+  await client.query(
+    `create trigger log_swap after update on code_items for each row execute function log_swap()`,
+  );
+  try {
+    await asRole(client, 'authenticated', () =>
+      client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+    );
+    const { rows } = await client.query<{ ref: string; priority: number }>(
+      `select ref, priority from swap_log order by ref`,
+    );
+    const writes = rows.map((row) => `${row.ref}=${String(row.priority)}`).join(', ');
+    const final = new Map([
+      [a.ref, Number(b.priority)],
+      [b.ref, Number(a.priority)],
+    ]);
+    if (rows.length !== 2 || rows.some((row) => final.get(row.ref) !== row.priority)) {
+      throw new Error(`expected one final-rank write per story, got ${writes}`);
+    }
+    return writes;
+  } finally {
+    await client.query(`drop trigger log_swap on code_items`);
+    await client.query(`drop function log_swap()`);
+    await client.query(`drop table swap_log`);
+  }
+}
+
+/**
+ * Two swaps sharing a row, the second sent while the first is still uncommitted (two tabs, or two
+ * requests in flight). The second must wait and then swap from the ranks the first left behind.
+ */
+async function assertOverlappingSwapsBothLand(client: Client): Promise<string> {
+  const a = await createStory(client, 'overlap A');
+  const b = await createStory(client, 'overlap B');
+  const c = await createStory(client, 'overlap C');
+  const other = new pg.Client({
+    host: client.host,
+    port: client.port,
+    user: client.user,
+    database: client.database,
+  });
+  await other.connect();
+  try {
+    await client.query('begin');
+    await client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
+    // Settle into a value straight away, so a rejection is never left unhandled while we wait.
+    const second = other.query(`select swap_code_priority($1, $2)`, [a.ref, c.ref]).then(
+      () => '',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await client.query('commit');
+    const failure = await second;
+    if (failure !== '') throw new Error(`the second swap failed: ${failure}`);
+  } finally {
+    await client.query('rollback');
+    await other.end();
+  }
+  // a↔b then a↔c: a ends on c's rank, b on a's, c on b's.
+  const ranks = [
+    await priorityOf(client, a.ref),
+    await priorityOf(client, b.ref),
+    await priorityOf(client, c.ref),
+  ];
+  const expected = [Number(c.priority), Number(a.priority), Number(b.priority)];
+  if (ranks.join(',') !== expected.join(',')) {
+    throw new Error(`expected ranks ${expected.join(',')}, got ${ranks.join(',')}`);
+  }
+  return `${a.ref}/${b.ref}/${c.ref} ranked ${ranks.join(', ')}`;
+}
+
 /** The migration that introduced `items.dispatched_at` — the split point of the backfill replay. */
 const DISPATCH_MIGRATION = '0026_inbox_dispatch.sql';
 
@@ -322,6 +406,16 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
       }
       return `${a.ref}:${beforeA}→${beforeB}, ${b.ref}:${beforeB}→${beforeA}`;
     },
+  );
+
+  const swapWritesResult = await attempt(
+    'swap_code_priority writes each row once, straight to its final rank (ALF-250)',
+    () => assertSwapWritesEachRowOnce(client),
+  );
+
+  const swapOverlapResult = await attempt(
+    'overlapping swap_code_priority calls queue on the shared row instead of 409ing (ALF-250)',
+    () => assertOverlappingSwapsBothLand(client),
   );
 
   const moveResult = await attempt(
@@ -4820,6 +4914,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapWritesResult,
+    swapOverlapResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
