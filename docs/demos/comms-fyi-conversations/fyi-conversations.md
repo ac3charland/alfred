@@ -39,3 +39,15 @@ New Storybook baselines (no existing baseline moved): a conversation collapsed, 
 ![](fyi-conversations-image-8.png)
 
 ![](fyi-conversations-image-9.png)
+
+"Show more" appends a whole conversation below the last one. Before the press, the page ends at the 50th receipt; after it, the two-message thread beneath arrives with both messages.
+
+![](fyi-conversations-image-10.png)
+
+![](fyi-conversations-image-11.png)
+
+A two-message conversation loses one to Today and what is left is a plain row. The shots were taken from a throwaway Playwright spec seeding the mock backend.
+
+![](fyi-conversations-image-12.png)
+
+![](fyi-conversations-image-13.png)
