@@ -63,6 +63,7 @@ export async function deliver({ action, merged }) {
       html_url: 'https://github.com/ac3charland/alfred/pull/247',
       merged,
       merge_commit_sha: '832fe360e52a9075bf0aa13aa2abdb0568209846',
+      head: { repo: { full_name: 'ac3charland/alfred' } },
     },
     repository: { full_name: 'ac3charland/alfred' },
   });
