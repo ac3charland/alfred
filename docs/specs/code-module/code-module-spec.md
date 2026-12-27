@@ -647,7 +647,8 @@ string-match + DB write. Because both phases end in a PR, this single Worker tra
 
 1. Handle only `pull_request` events (`X-GitHub-Event: pull_request`). Read `action`,
    `pull_request.merged`, `pull_request.draft` (absent reads as false), `pull_request.body`,
-   `pull_request.html_url`, `repository.full_name`.
+   `pull_request.html_url`, `pull_request.head.repo.full_name`, `repository.full_name`. Ignore a PR
+   whose head repo isn't the repo itself: a public repo takes PRs from anyone's fork, with any block.
 2. **Parse the frontmatter block** (regex over the body): extract `alfred-ticket` (→ list), `phase`,
    `spec-path`. Ignore PRs with no block (not ours).
 3. For **each** ref, load the `code_items` row (by `ref`) via Supabase REST using the
