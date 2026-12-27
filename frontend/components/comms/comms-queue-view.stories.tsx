@@ -447,3 +447,70 @@ export const RecoversAfterTimeAway: Story = {
     await canvas.findByLabelText('iMessage · live');
   },
 };
+
+/** One shelf row of a named conversation, judged and owing nothing. */
+function shelved(
+  accountId: string,
+  thread: string,
+  senderName: string,
+  line: string,
+  receivedAt: string,
+  overrides: Partial<CommMessage> = {},
+): CommMessage {
+  return makeCommMessage(accountId, {
+    id: `${thread}-${receivedAt}`,
+    thread_key: thread,
+    tier: 'fyi',
+    judged_by: 'model',
+    sender_handle: `${senderName.split(' ', 1).join('').toLowerCase()}@example.com`,
+    sender_name: senderName,
+    subject: accountId === PERSONAL.id ? line : null,
+    body: line,
+    received_at: receivedAt,
+    ...overrides,
+  });
+}
+
+const potluck = (name: string, line: string, at: string, overrides: Partial<CommMessage> = {}) =>
+  shelved(PERSONAL.id, 'potluck', name, line, at, overrides);
+const mom = (line: string, at: string) => shelved(IMESSAGE_LIVE.id, 'mom', 'Mom', line, at);
+
+/**
+ * A shelf with conversations in it: a four-message email thread with one refusal inside, a chat
+ * whose last two bursts are more than six hours apart, and two messages that stand alone.
+ */
+const CONVERSATION_SHELF: CommMessage[] = [
+  potluck('Dana Whitfield', 'Re: Saturday potluck — final headcount', todayAt(11, 40)),
+  potluck('Ana Ruiz', 'Re: Saturday potluck', todayAt(10, 31), { judged_by: 'refusal' }),
+  mom('Dad says the gutters are done', todayAt(9, 47)),
+  mom('he only fell off once', todayAt(9, 41)),
+  mom('morning!', todayAt(9, 30)),
+  shelved(PERSONAL.id, 'chase', 'Chase', 'Your September statement is ready', todayAt(9, 15)),
+  potluck('Lee Park', 'Re: Saturday potluck — count me in, +1', todayAt(8, 12)),
+  mom('did you get the package?', new Date(2026, 8, 8, 18, 5).toISOString()),
+  mom('sent it Monday', new Date(2026, 8, 8, 18, 4).toISOString()),
+  potluck('Dana Whitfield', 'Saturday potluck — who’s in?', new Date(2026, 8, 8, 9).toISOString()),
+  shelved(PERSONAL.id, 'parcel', 'Parcel Post', 'Your parcel is out for delivery', ago(3 * DAY)),
+];
+
+/** The opened shelf, drawn by conversation, with the email thread opened. */
+export const ShelfOpen: Story = {
+  parameters: {
+    store: {
+      comms: {
+        accounts: [PERSONAL, IMESSAGE_LIVE],
+        messages: [MARCUS, ...CONVERSATION_SHELF],
+        verdicts: VERDICTS,
+        health: makeCommHealth({ last_run_at: ago(MINUTE), last_success_at: ago(MINUTE) }),
+      },
+      commsSettings: { people: ROSTER },
+    },
+    visualTest: { target: '[data-testid="comms-frame"]' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /FYI · 11 messages/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: /4 messages/ }));
+    await canvas.findByRole('button', { name: /Ana Ruiz · personal/ });
+  },
+};

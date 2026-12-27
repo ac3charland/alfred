@@ -1,4 +1,5 @@
-import { resolvePerson } from '@/lib/comms/people';
+import { askLine } from '@/lib/comms/ask';
+import { normalizeHandle, resolvePerson } from '@/lib/comms/people';
 import type { CommAccount, CommMessage, CommPersonWithHandles, CommTier } from '@/lib/types';
 
 /**
@@ -70,6 +71,62 @@ export function senderLabel(message: CommMessage, people: CommPersonWithHandles[
   if (person !== undefined) return person.name;
   const name = message.sender_name?.trim();
   return name === undefined || name === '' ? message.sender_handle : name;
+}
+
+/** How many names a collapsed conversation spells out before it counts the rest. */
+const NAMES_SHOWN = 2;
+
+function namedUpToTwo(names: string[]): string {
+  const shown = names.slice(0, NAMES_SHOWN).join(', ');
+  const rest = names.length - NAMES_SHOWN;
+  return rest > 0 ? `${shown} +${String(rest)}` : shown;
+}
+
+/** A group member's name: the roster's, else the one they wrote under here, else the handle. */
+function participantLabel(
+  handle: string,
+  messages: readonly CommMessage[],
+  people: CommPersonWithHandles[],
+): string {
+  const person = resolvePerson(handle, people);
+  if (person !== undefined) return person.name;
+  const wrote = messages.find(
+    (message) => normalizeHandle(message.sender_handle) === normalizeHandle(handle),
+  );
+  return wrote === undefined ? handle : senderLabel(wrote, people);
+}
+
+/**
+ * What a collapsed conversation says: who is in it, and its newest message's line — prefixed with
+ * that message's sender when more than one person has written, so a group's line can be told
+ * apart.
+ *
+ * "Who" is the chat for a group chat (the daemon's own test: a chat name, or more than one
+ * participant besides the owner) and otherwise the people who wrote, newest first.
+ */
+export function describeConversation(
+  messages: readonly CommMessage[],
+  account: CommAccount | undefined,
+  people: CommPersonWithHandles[],
+): { who: string; line: string } {
+  const newest = messages[0];
+  if (newest === undefined) return { who: '', line: '' };
+
+  const senders = [...new Set(messages.map((message) => senderLabel(message, people)))];
+  const chatName = newest.chat_name?.trim() ?? '';
+  const group = account?.kind === 'imessage' && (chatName !== '' || newest.participants.length > 1);
+
+  let who = namedUpToTwo(senders);
+  if (group && chatName !== '') {
+    who = chatName;
+  } else if (group) {
+    who = namedUpToTwo(
+      newest.participants.map((handle) => participantLabel(handle, messages, people)),
+    );
+  }
+
+  const ask = askLine(newest);
+  return { who, line: senders.length > 1 ? `${senderLabel(newest, people)}: ${ask}` : ask };
 }
 
 /** The tier names as the owner reads them, section eyebrow and tier menu alike. */

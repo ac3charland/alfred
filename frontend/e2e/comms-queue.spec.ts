@@ -1,3 +1,5 @@
+import { SHELF_PAGE_SIZE } from '@/lib/comms/queue';
+
 import {
   MOCK_URL,
   makeCommAccount,
@@ -91,6 +93,20 @@ const SHELVED_ROW = makeCommMessage(PERSONAL.id, {
   ask: 'Nothing asked.',
 });
 
+const HOUR = 60 * 60 * 1000;
+
+/** A judged, owes-nothing row of one conversation that arrived `hours` ago. */
+function shelved(accountId: string, thread: string, hours: number, line: string) {
+  return makeCommMessage(accountId, {
+    thread_key: thread,
+    tier: 'fyi',
+    judged_by: 'model',
+    sender_handle: 'someone@example.com',
+    ask: line,
+    received_at: new Date(Date.now() - hours * HOUR).toISOString(),
+  });
+}
+
 /** The bad day, minus the failure surfaces — those are seeded per test that asserts them. */
 const BAD_DAY = {
   commAccounts: [PERSONAL, REALPLAY, IMESSAGE],
@@ -141,6 +157,69 @@ test.describe('the Comms triage queue', () => {
 
     await shelf.click();
     await expect(page.getByText('Nothing asked.')).toBeVisible();
+  });
+
+  test('rolls the shelf up by conversation, and opens one onto its messages', async ({
+    page,
+    seed,
+  }) => {
+    await seed({
+      commAccounts: [PERSONAL, IMESSAGE],
+      commMessages: [
+        shelved(PERSONAL.id, 'thread-potluck', 1, 'Re: potluck, final headcount'),
+        shelved(PERSONAL.id, 'thread-potluck', 2, 'Re: potluck, count me in'),
+        shelved(PERSONAL.id, 'thread-potluck', 30, 'Potluck: who is in?'),
+        // One chat, two bursts more than six hours apart.
+        shelved(IMESSAGE.id, 'chat-mom', 3, 'The gutters are done'),
+        shelved(IMESSAGE.id, 'chat-mom', 4, 'He only fell off once'),
+        shelved(IMESSAGE.id, 'chat-mom', 20, 'Did you get the package?'),
+        shelved(IMESSAGE.id, 'chat-mom', 21, 'Sent it Monday'),
+      ],
+    });
+    await page.goto('/comms');
+    await page.getByRole('button', { name: /FYI · 7 messages/ }).click();
+
+    const conversations = page.getByTestId('comms-conversation');
+    await expect(conversations).toHaveCount(3);
+    await expect(conversations.nth(0)).toContainText('3 messages');
+    await expect(conversations.nth(1)).toContainText('The gutters are done');
+    await expect(conversations.nth(2)).toContainText('Did you get the package?');
+
+    await conversations
+      .nth(0)
+      .getByRole('button', { name: /3 messages/ })
+      .click();
+
+    const rows = conversations.nth(0).getByTestId('comms-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toContainText('Potluck: who is in?');
+  });
+
+  // The shelf is read a page at a time, and a thread's first message can sit far below the page
+  // its newest reply is on. The count has to be right on first load, not after "Show more".
+  test('never cuts a conversation at the edge of a shelf page', async ({ page, seed }) => {
+    const singles = Array.from({ length: SHELF_PAGE_SIZE + 5 }, (_, index) =>
+      shelved(PERSONAL.id, `thread-${String(index)}`, index + 2, `Receipt ${String(index)}`),
+    );
+    await seed({
+      commAccounts: [PERSONAL],
+      commMessages: [
+        shelved(PERSONAL.id, 'thread-long', 1, 'Re: the lease'),
+        shelved(PERSONAL.id, 'thread-long', 500, 'The lease'),
+        ...singles,
+      ],
+    });
+    await page.goto('/comms');
+    await page.getByRole('button', { name: /FYI · 57 messages/ }).click();
+
+    await expect(page.getByTestId('comms-conversation')).toContainText('2 messages');
+    // The page's 50 newest, one of them the long thread's reply, and its opener brought along.
+    await expect(page.getByTestId('comms-row')).toHaveCount(SHELF_PAGE_SIZE - 1);
+
+    await page.getByRole('button', { name: /Show more/ }).click();
+
+    await expect(page.getByTestId('comms-row')).toHaveCount(singles.length);
+    await expect(page.getByRole('button', { name: /Show more/ })).toBeHidden();
   });
 
   test('expands a row to the ask, the reason and the verbs', async ({ page, seed }) => {
