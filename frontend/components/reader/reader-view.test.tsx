@@ -13,8 +13,17 @@ import { ReaderView } from './reader-view';
 jest.mock('@/lib/api-client');
 const mockApi = jest.mocked(api);
 
+// react-markdown is pure ESM, which Jest doesn't transform.
+jest.mock('react-markdown', () => ({
+  __esModule: true,
+  default: ({ children }: { children?: string }) => <div data-testid="markdown">{children}</div>,
+}));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
+
 beforeEach(() => {
   mockApi.fetchReaderPosts.mockResolvedValue([]);
+  mockApi.fetchReaderDocs.mockResolvedValue([]);
+  mockApi.listCode.mockResolvedValue([]);
   mockApi.fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
 });
 
@@ -32,6 +41,9 @@ describe('ReaderView navigation refetch (ALF-246)', () => {
       expect(mockApi.fetchReaderPosts).toHaveBeenCalledTimes(1);
     });
     expect(mockApi.fetchReaderHealth).toHaveBeenCalledTimes(1);
+    // The Specs & spikes count shows on every segment, and depends on the stories' states too.
+    expect(mockApi.fetchReaderDocs).toHaveBeenCalledTimes(1);
+    expect(mockApi.listCode).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes again on each reading-list ↔ settings navigation', async () => {
@@ -123,5 +135,11 @@ describe('ReaderView', () => {
     expect(screen.getByText(`${String(posts.length)} to read`)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Archive' })).toHaveLength(posts.length);
     expect(screen.queryByText('Nothing new to read.')).not.toBeInTheDocument();
+  });
+
+  it('renders Specs & spikes on its own segment', () => {
+    mockPathname.mockReturnValue('/reader/docs');
+    renderWithProviders(<ReaderView />);
+    expect(screen.getByRole('heading', { name: 'Specs & spikes' })).toBeInTheDocument();
   });
 });

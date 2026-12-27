@@ -56,6 +56,7 @@ const ICONS: Record<DestinationIcon, LucideIcon> = {
   'needs-human-action': UserCheck,
   people: Users,
   rubric: ScrollText,
+  docs: ScrollText,
   examples: BookMarked,
   ...MODULE_ICON,
   ...WIKI_SECTION_ICONS,

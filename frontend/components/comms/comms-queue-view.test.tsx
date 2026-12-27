@@ -347,6 +347,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     // automocked client has to answer both too — otherwise their `undefined` return is awaited
     // as a promise.
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchWikiPages.mockResolvedValue({ pages: [], sync: null });
     // What the poller has been doing the whole hour the tab was away.
@@ -375,6 +376,7 @@ describe('CommsQueueView — a tab that has been away', () => {
 
   it('brings in a message that arrived while it was away', async () => {
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchWikiPages.mockResolvedValue({ pages: [], sync: null });
     const arrived = makeCommMessage(LIVE.id, {
@@ -403,6 +405,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     jest.useFakeTimers();
     jest.setSystemTime(OPENED);
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchWikiPages.mockResolvedValue({ pages: [], sync: null });
     const account = makeCommAccount('RealPlay', {
@@ -446,6 +449,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     jest.useFakeTimers();
     jest.setSystemTime(OPENED);
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchCommsSnapshot.mockRejectedValue(new Error('offline'));
     // No `now` prop: liveness is `useCommsLive`'s own 1s re-check, independent of the pinned
@@ -465,6 +469,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     // (as late as ~120s here) instead of within 1s of `COMMS_LIVE_WINDOW_MS`.
     jest.setSystemTime(new Date(OPENED.getTime() + 26_000));
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchCommsSnapshot.mockRejectedValue(new Error('offline'));
     renderWithProviders(<CommsQueueView />, { comms: { accounts: [LIVE], messages: [] } });
@@ -481,6 +486,7 @@ describe('CommsQueueView — a tab that has been away', () => {
 
   it('shows nothing as the queue until a read lands when the shell could not load it', async () => {
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchWikiPages.mockResolvedValue({ pages: [], sync: null });
     const arrived = makeCommMessage(LIVE.id, {
@@ -531,6 +537,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     // itself is over a minute (`COMMS_LIVE_WINDOW_MS` = 65s) — the exact gap that read "just now".
     jest.setSystemTime(new Date(OPENED.getTime() + 3000));
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchCommsSnapshot.mockRejectedValue(new Error('offline'));
     // No `now` prop: the header's "ago" text has to come out right off the view's own ticking
@@ -564,6 +571,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     jest.useFakeTimers();
     jest.setSystemTime(OPENED);
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchCommsSnapshot.mockRejectedValue(new Error('offline'));
     renderWithProviders(<CommsQueueView />, { comms: { accounts: [LIVE], messages: [] } });
@@ -585,6 +593,7 @@ describe('CommsQueueView — a tab that has been away', () => {
     jest.useFakeTimers();
     jest.setSystemTime(OPENED);
     jest.mocked(api).fetchReaderPosts.mockResolvedValue([]);
+    jest.mocked(api).fetchReaderDocs.mockResolvedValue([]);
     jest.mocked(api).fetchReaderHealth.mockResolvedValue({ health: undefined, account: undefined });
     jest.mocked(api).fetchCommsSnapshot.mockRejectedValue(new Error('offline'));
     renderWithProviders(<CommsQueueView />, { comms: { accounts: [LIVE], messages: [] } });

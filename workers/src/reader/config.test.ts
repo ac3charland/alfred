@@ -1,22 +1,30 @@
-import { READER_DEFAULT_DAILY_CAP, readReaderConfig } from './config';
+import { READER_DEFAULT_DAILY_CAP, READER_DEFAULT_DOC_DAILY_CAP, readReaderConfig } from './config';
 
 const MODELS = { READER_MODEL: 'claude-sonnet-5', CLASSIFIER_MODEL: 'claude-haiku-5-5' };
 
 describe('readReaderConfig', () => {
-  it('parses both models and a positive-integer ceiling', () => {
-    expect(readReaderConfig({ ...MODELS, READER_DAILY_CAP: '30' })).toEqual({
+  it('parses both models and both positive-integer ceilings', () => {
+    expect(
+      readReaderConfig({ ...MODELS, READER_DAILY_CAP: '30', READER_DOC_DAILY_CAP: '12' }),
+    ).toEqual({
       ok: true,
-      config: { model: 'claude-sonnet-5', pickModel: 'claude-haiku-5-5', dailyCap: 30 },
+      config: {
+        model: 'claude-sonnet-5',
+        pickModel: 'claude-haiku-5-5',
+        dailyCap: 30,
+        docDailyCap: 12,
+      },
     });
   });
 
-  it('defaults the ceiling when the var is absent', () => {
+  it('defaults each ceiling when its var is absent', () => {
     expect(readReaderConfig({ ...MODELS })).toEqual({
       ok: true,
       config: {
         model: 'claude-sonnet-5',
         pickModel: 'claude-haiku-5-5',
         dailyCap: READER_DEFAULT_DAILY_CAP,
+        docDailyCap: READER_DEFAULT_DOC_DAILY_CAP,
       },
     });
   });
@@ -42,6 +50,8 @@ describe('readReaderConfig', () => {
       const result = readReaderConfig({ ...MODELS, READER_DAILY_CAP: raw });
       expect(result.ok).toBe(false);
       expect(result).toHaveProperty('error', expect.stringContaining('READER_DAILY_CAP'));
+      const docs = readReaderConfig({ ...MODELS, READER_DOC_DAILY_CAP: raw });
+      expect(docs).toHaveProperty('error', expect.stringContaining('READER_DOC_DAILY_CAP'));
     },
   );
 });

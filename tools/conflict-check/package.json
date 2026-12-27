@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Marks open pull requests that a merge to main put in conflict; runs in the Merge conflicts CI workflow.",
+  "description": "Marks open pull requests that a merge to main put in conflict, and updates the branches waiting on auto-merge; runs in the Merge conflicts CI workflow.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint --fix --cache --cache-location .eslintcache .",

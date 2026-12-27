@@ -6,6 +6,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CloseButton } from '@/components/atoms/close-button';
+import { MOBILE_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
 import { cn } from '@/lib/utils';
 
@@ -132,6 +133,12 @@ export interface FullScreenDialogProperties
   title: React.ReactNode;
   /** Overrides the × dismiss's label when "Close" isn't specific enough for the surface. */
   closeLabel?: string | undefined;
+  /**
+   * What can be done with the document: in the header from `md` up, and below it in a bar at the
+   * bottom, within a thumb's reach. The bar runs the other way round, so the action nearest the ×
+   * on a desktop is the one furthest from the thumb's corner on a phone.
+   */
+  actions?: React.ReactNode;
   /** Extra classes for the overlay — pass `z-[55]` here to match a deeper stacking context. */
   overlayClassName?: string | undefined;
 }
@@ -154,11 +161,13 @@ export function FullScreenDialog({
   onOpenChange,
   title,
   closeLabel,
+  actions,
   className,
   overlayClassName,
   children,
   ...contentProps
 }: FullScreenDialogProperties) {
+  const isPhone = useMediaQuery(MOBILE_QUERY);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -175,12 +184,30 @@ export function FullScreenDialog({
           {...contentProps}
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
-            <DialogPrimitive.Title className="font-serif text-lg text-foreground">
+            <DialogPrimitive.Title
+              className={cn(
+                'font-serif text-lg text-foreground',
+                actions !== undefined && 'min-w-0 flex-1 truncate',
+              )}
+            >
               {title}
             </DialogPrimitive.Title>
+            {actions !== undefined && !isPhone && (
+              <div className="flex shrink-0 items-center gap-2">{actions}</div>
+            )}
             <DialogCloseButton label={closeLabel} />
           </div>
           <div className="min-h-0 flex-1">{children}</div>
+          {actions !== undefined && isPhone && (
+            <div
+              data-testid="full-screen-actions"
+              className="shrink-0 border-t border-border pb-[env(safe-area-inset-bottom)]"
+            >
+              <div className="flex flex-row-reverse items-center gap-2 px-4 py-2 empty:hidden *:flex-1">
+                {actions}
+              </div>
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

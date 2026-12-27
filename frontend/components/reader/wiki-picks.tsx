@@ -24,6 +24,7 @@ import {
   tickRowClass,
   tickSlotClass,
 } from './reader-checklist.styles';
+import { toggled, useTickBar } from './use-tick-bar';
 
 /**
  * A post's Novel ideas and Evidence as two checklists over ONE selection with one dispatch: tick
@@ -113,8 +114,6 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
   const [sending, setSending] = React.useState(false);
   const inFlight = useWikiSendInFlight(postId);
   const rootRef = React.useRef<HTMLDivElement>(null);
-  /** Set by a landed send: the bar has folded away, taking focus with it. */
-  const refocusRef = React.useRef(false);
 
   const state: Readonly<Record<SectionKey, SectionState>> = {
     ideas: sectionState(ideas, selected.ideas),
@@ -125,38 +124,10 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
   // The bar sits under the last section that is a checklist.
   const barSection: SectionKey = state.evidence.isChecklist ? 'evidence' : 'ideas';
 
-  // The bar keeps its last count while it folds away, rather than reading "0 selected" for the
-  // length of the collapse.
-  const [shownCount, setShownCount] = React.useState(count);
-  if (count > 0 && count !== shownCount) setShownCount(count);
-
-  // After a send lands, focus follows it rather than dropping to the page: the pressed button has
-  // folded away with the bar. The first bullet still to tick, in either section, takes it, or the
-  // first checklist's heading row once there is none. Runs after every render, and only acts on
-  // the one that follows a landed send — by then the sent bullets are drawn and the controls
-  // re-enabled.
-  React.useEffect(() => {
-    if (!refocusRef.current) return;
-    refocusRef.current = false;
-    // Only focus that was really lost moves: dropped to the page, or left inside the folded bar.
-    // Focus the owner took elsewhere mid-send stays exactly where it is.
-    const active = document.activeElement;
-    const lost =
-      active === null ||
-      active === document.body ||
-      (rootRef.current?.contains(active) === true && active.closest('[inert]') !== null);
-    if (!lost) return;
-    const next = rootRef.current?.querySelector<HTMLElement>('[role="checkbox"]');
-    (next ?? rootRef.current?.querySelector<HTMLElement>('[data-heading-row]'))?.focus();
-  });
+  const { shownCount, refocus } = useTickBar(rootRef, count);
 
   const toggle = (key: SectionKey, bullet: string) => {
-    setSelected((current) => {
-      const next = new Set(current[key]);
-      if (next.has(bullet)) next.delete(bullet);
-      else next.add(bullet);
-      return { ...current, [key]: next };
-    });
+    setSelected((current) => ({ ...current, [key]: toggled(current[key], bullet) }));
   };
 
   /** Select all ticks every unsent bullet in its section; Deselect all unticks that section. */
@@ -178,7 +149,7 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
       // Not redundant with the sent filter: the server's row is the truth, and a tick on a
       // bullet it did not mark (a re-summarise reworded it, say) must not survive the send.
       setSelected(EMPTY_SELECTION);
-      refocusRef.current = true;
+      refocus();
     } catch {
       // The store has toasted; the ticks stay exactly as they were, so the retry is one press.
     } finally {

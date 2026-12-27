@@ -118,6 +118,8 @@ interface Scenario {
   web?: Record<string, () => Response>;
   /** Rows the feed leg's "already a post?" read answers with. */
   feedPosts?: { feed_entry_id: string }[];
+  /** The document the document leg finds due. */
+  dueDocs?: Record<string, unknown>[];
 }
 
 /** Instapaper, as the To Reader leg sees it. */
@@ -241,6 +243,16 @@ function harness(scenario: Scenario = {}): Call[] {
       );
     }
 
+    if (url.includes('rpc/store_project_doc_text')) {
+      return Promise.resolve(Response.json({ id: 'doc-1', summary_state: 'pending', attempts: 0 }));
+    }
+    if (url.includes('project_docs')) {
+      if (method === 'PATCH') return Promise.resolve(Response.json([{ id: 'doc-1' }]));
+      if (url.includes('model_called_at=')) {
+        return Promise.resolve(new Response('[]', { headers: { 'Content-Range': '0-0/0' } }));
+      }
+      return Promise.resolve(Response.json(scenario.dueDocs ?? []));
+    }
     if (url.includes('v_reader_discovery'))
       return Promise.resolve(Response.json(scenario.discovery ?? []));
     if (url.includes('reader_publications')) {
@@ -1156,6 +1168,7 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
       skippedForBudget: 0,
       failures: [],
       // No Instapaper secrets in this env, so the leg says it is off rather than going quiet.
+      docs: { skipped: 'unconfigured' },
       instapaper: { skipped: 'unconfigured' },
       // Three newsletters leave one slot, which is what a feed poll's own fetches would cost.
       feed: { skipped: 'no free slot' },
@@ -2928,5 +2941,114 @@ describe('runReaderTick — the feed leg’s subrequests', () => {
     const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
     expect(fetches).toBe(39);
     expect(fetches).toBeLessThanOrEqual(50);
+  });
+});
+
+/** Stub the call that summarises a document. */
+function mockDocModel(): jest.SpyInstance {
+  return jest.spyOn(summarize, 'requestSummary').mockResolvedValue({
+    kind: 'done',
+    summary: { gist: 'Yes.', action_items: [] },
+  });
+}
+
+describe('runReaderTick — the document leg', () => {
+  const docsEnv: ReaderEnv = { ...instapaperEnv, GITHUB_TOKEN: 'pat-123' };
+  const FILE = 'https://api.github.com/repos/o/r/contents/docs/spikes/a.md';
+  const COMMITS = 'https://api.github.com/repos/o/r/commits?path=docs%2Fspikes%2Fa.md&per_page=1';
+  /** A document that needs everything: its text, its date and a summary. */
+  const dueDoc = {
+    id: 'doc-1',
+    kind: 'spike',
+    state: 'merged',
+    path: 'docs/spikes/a.md',
+    title: 'A',
+    pr_url: WIRE_NULL,
+    pr_updated_at: WIRE_NULL,
+    body: WIRE_NULL,
+    sha: WIRE_NULL,
+    needs_fetch: true,
+    landed_at: WIRE_NULL,
+    summary_state: 'pending',
+    attempts: 0,
+    project: { name: 'alfred', repo_owner: 'o', repo_name: 'r' },
+    story: WIRE_NULL,
+  };
+  const web = {
+    [FILE]: () => Response.json({ content: btoa('Yes.'), encoding: 'base64', sha: 'blob' }),
+    [COMMITS]: () => Response.json([{ commit: { committer: { date: '2026-09-01T00:00:00Z' } } }]),
+  };
+  const discovery = [
+    {
+      handle: 'harborline@substack.com',
+      name: 'Harborline',
+      first_seen_at: '2026-09-12T00:00:00.000Z',
+      message_count: 1,
+    },
+  ];
+  const ids = [100, 101, 102, 103, 104, 105];
+  const instapaper: InstapaperWorld = {
+    bookmarks: ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id })),
+    texts: Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML])),
+  };
+
+  it.each([
+    ['with a document due', [dueDoc], undefined, 3, 45],
+    ['with none due', [], undefined, 4, 45],
+    ['with a document and a feed due', [dueDoc], [feedRow()], 2, 40],
+  ])(
+    'keeps the worst tick %s inside the 50 fetches',
+    async (_what, dueDocs, roster, bookmarks, worst) => {
+      const calls = harness({
+        discovery,
+        dueDocs,
+        instapaper,
+        ...(roster === undefined ? {} : { roster, feedPosts: [{ feed_entry_id: 'entry-0' }] }),
+        web: {
+          ...web,
+          [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))),
+        },
+      });
+      const summarized = mockSummarize();
+      const picked = mockPick(PICKED_ESSAY);
+      const docModel = mockDocModel();
+
+      const summary = await runReaderTick(docsEnv, NOW);
+
+      // The document takes one post's place.
+      expect(summary.instapaper).toMatchObject({ taken: bookmarks });
+      expect(docModel).toHaveBeenCalledTimes(dueDocs.length);
+      const models =
+        summarized.mock.calls.length + picked.mock.calls.length + docModel.mock.calls.length;
+      expect(calls.length + 2 * models).toBe(worst);
+    },
+  );
+
+  it('waits while newsletters and retries fill the tick', async () => {
+    const calls = harness({
+      dueDocs: [dueDoc],
+      retries: [1, 2, 3, 4].map((n) => retryRow({ id: `post-${String(n)}` })),
+    });
+    mockSummarize();
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(summary.docs).toEqual({ skipped: 'no free slot' });
+    expect(restCalls(calls, 'project_docs')).toEqual([]);
+  });
+
+  it("runs on a day the posts' own ceiling is spent", async () => {
+    harness({ dueDocs: [dueDoc], callsToday: 30, web });
+    const docModel = mockDocModel();
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(docModel).toHaveBeenCalledTimes(1);
+    expect(summary.docs).toMatchObject({ outcome: 'summarized' });
+  });
+
+  it("keeps a document's failure out of the tick's own, which still succeeds", async () => {
+    const calls = harness({ dueDocs: [dueDoc] });
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(summary.docs).toMatchObject({ outcome: 'counted', failures: ['GitHub answered 404'] });
+    expect(summary.failures).toEqual([]);
+    const closing = restCalls(calls, 'reader_health', 'PATCH').at(-1);
+    expect(payload(closing)).toHaveProperty('last_success_at', NOW_ISO);
   });
 });

@@ -12,7 +12,8 @@ import { cn } from '@/lib/utils';
  */
 export type CardChipTone = 'accent' | 'subordinate' | 'link';
 
-const TONE_CLASSES: Record<CardChipTone, string> = {
+/** Each tone's classes, for another control that must read as the same action as a chip. */
+export const CHIP_TONE_CLASSES: Record<CardChipTone, string> = {
   accent: 'border-accent-teal/40 bg-accent-teal/10 text-accent-teal hover:bg-accent-teal/20',
   subordinate:
     'border-border bg-transparent text-muted-foreground hover:bg-secondary hover:text-secondary-foreground',
@@ -52,7 +53,7 @@ export type CardChipProperties = CardChipButtonProperties | CardChipAnchorProper
  * icon, and whether they navigate (`href`) or act (`onClick`).
  */
 export function CardChip({ tone, className, children, ...rest }: CardChipProperties) {
-  const classes = cn(CARD_CHIP_CHROME, TONE_CLASSES[tone], className);
+  const classes = cn(CARD_CHIP_CHROME, CHIP_TONE_CLASSES[tone], className);
 
   if (rest.href !== undefined) {
     return (

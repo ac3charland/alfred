@@ -117,6 +117,8 @@ crons = ["*/2 * * * *", "*/3 * * * *", "17 9 * * *", "*/5 * * * *", "* * * * *"]
 #   about to be summarised and so is bounded by it too — and not HTTP requests: the SDK retries a
 #   transport failure once, so a day of bad luck can reach twice the cap in requests. 30 is sized
 #   with that headroom already in it.
+# READER_DOC_DAILY_CAP — the same ceiling for summaries of spike findings, about $0.04 each. Its own,
+#   so a backlog of findings can't spend the posts' budget.
 # WIKI_REPO — the knowledge wiki's repo as `owner/name`. Two jobs: the push webhook acts only on
 #   a push to THIS repo's main (every other push is ignored), and the wiki sync reads its page tree
 #   through GraphQL with the existing GITHUB_TOKEN, whose repository list must include it with
@@ -140,6 +142,7 @@ CLASSIFIER_MODEL = "claude-haiku-5-5"
 CLASSIFIER_TIMEZONE = "America/Chicago"
 READER_MODEL = "claude-sonnet-5-5"
 READER_DAILY_CAP = "30"
+READER_DOC_DAILY_CAP = "20"
 WIKI_REPO = "ac3charland/knowledge"
 ALFRED_APP_URL = "https://alfred-six-gamma.vercel.app"
 DIGEST_TIME = "07:10"

@@ -2,6 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
+import { makeProjectDoc } from '@/lib/reader/doc-fixtures';
 import { makeReaderPost } from '@/lib/reader/fixtures';
 import { renderWithProviders } from '@/lib/test-utils';
 
@@ -18,7 +19,7 @@ beforeEach(() => {
 });
 
 describe('ReaderNav', () => {
-  it('exposes a labelled nav with the three Reader links', () => {
+  it('exposes a labelled nav with the Reader links', () => {
     renderWithProviders(<ReaderNav />);
 
     const nav = screen.getByRole('navigation', { name: 'Reader' });
@@ -48,11 +49,24 @@ describe('ReaderNav', () => {
     expect(screen.getByLabelText('2 to read')).toHaveTextContent('2');
   });
 
+  it('badges Specs & spikes with its unread documents', () => {
+    const { body: _body, ...unread } = makeProjectDoc();
+    renderWithProviders(<ReaderNav />, {
+      readerDocs: [unread, { ...unread, id: 'read', read_at: '2026-12-26T00:00:00.000Z' }],
+    });
+
+    expect(screen.getByRole('link', { name: /Specs & spikes/ })).toHaveAttribute(
+      'href',
+      '/reader/docs',
+    );
+    expect(screen.getByLabelText('1 unread')).toHaveTextContent('1');
+  });
+
   it('hides the badge when there is nothing to read — the resting state', () => {
     renderWithProviders(<ReaderNav />);
 
     expect(screen.getByRole('link', { name: 'Reading list' })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/to read/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/to read|unread/)).not.toBeInTheDocument();
   });
 
   it('highlights the active route by exact match', () => {
