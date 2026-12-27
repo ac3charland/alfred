@@ -3,7 +3,7 @@ import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
 import * as api from '@/lib/api-client';
-import { JUMP_SYNC_DEBOUNCE_MS } from '@/lib/code/priority-writes';
+import { ECHO_TTL_MS, JUMP_SYNC_DEBOUNCE_MS, WRITE_TIMEOUT_MS } from '@/lib/code/priority-writes';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -2173,6 +2173,34 @@ describe('code-store', () => {
         return rendered;
       }
 
+      /** Two swaps of ALF-1, each echoed by realtime BEFORE its response lands. */
+      async function swapTwiceEchoFirst(beforeLastResponse: CodeItem[] = []) {
+        const first = deferred<CodeItem[]>();
+        const second = deferred<CodeItem[]>();
+        mockReorderCode.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const rendered = renderReorder();
+        act(() => {
+          rendered.result.current.actions.reorderStory('ALF-1', 'ALF-2');
+        });
+        act(() => {
+          rendered.result.current.actions.reorderStory('ALF-1', 'ALF-3');
+        });
+        for (const row of firstSwap) emitUpdate(row);
+        await act(async () => {
+          first.resolve(firstSwap);
+          await first.promise;
+        });
+        await waitFor(() => {
+          expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        });
+        for (const row of [...secondSwap, ...beforeLastResponse]) emitUpdate(row);
+        await act(async () => {
+          second.resolve(secondSwap);
+          await second.promise;
+        });
+        return rendered;
+      }
+
       it('swaps the pair instantly, before the server has answered', async () => {
         const { promise, resolve } = deferred<CodeItem[]>();
         mockReorderCode.mockReturnValue(promise);
@@ -2245,6 +2273,53 @@ describe('code-store', () => {
         expect(mockReorderCode).toHaveBeenCalledTimes(2);
       });
 
+      it('gives up on a request that never answers, and sends the next click', async () => {
+        jest.useFakeTimers();
+        try {
+          mockReorderCode.mockReset();
+          mockReorderCode.mockReturnValueOnce(deferred<CodeItem[]>().promise);
+          mockReorderCode.mockResolvedValue(firstSwap);
+          const { result } = renderReorder();
+
+          act(() => {
+            result.current.actions.reorderStory('ALF-1', 'ALF-2');
+          });
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
+          });
+
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
+          expect(mockShowToast).toHaveBeenCalledWith("Couldn't reorder story");
+          await act(async () => {
+            result.current.actions.reorderStory('ALF-1', 'ALF-2');
+            await Promise.resolve();
+          });
+          expect(mockReorderCode).toHaveBeenCalledTimes(2);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('a failed swap also undoes, and never sends, a jump still debouncing behind it', async () => {
+        jest.useFakeTimers();
+        try {
+          mockMoveCode.mockReset();
+          mockReorderCode.mockRejectedValueOnce(new Error('swap failed'));
+          const { result } = renderReorder();
+
+          await act(async () => {
+            result.current.actions.reorderStory('ALF-1', 'ALF-2');
+            result.current.actions.moveStory('ALF-3', true);
+            await jest.advanceTimersByTimeAsync(JUMP_SYNC_DEBOUNCE_MS);
+          });
+
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1, i2: 2, i3: 3 });
+          expect(mockMoveCode).not.toHaveBeenCalled();
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
       describe('realtime echoes of its own writes', () => {
         it('ignores a late echo of an earlier swap instead of jumping back (ALF-250)', async () => {
           const { result } = await swapTwice();
@@ -2263,6 +2338,37 @@ describe('code-store', () => {
           emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0.5 }));
 
           expect(prioritiesById(result.current.backlog)).toEqual({ i1: 0.5, i2: 1, i3: 2 });
+        });
+
+        it('still follows another tab swapping back when its echoes beat the responses', async () => {
+          const { result } = await swapTwiceEchoFirst();
+
+          // The other tab swaps ALF-1 and ALF-3 back: ALF-1 returns to a rank this tab wrote.
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+          emitUpdate(makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 3 }));
+
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+        });
+
+        it('keeps a newer re-rank that realtime delivered before the response', async () => {
+          const { result } = await swapTwiceEchoFirst([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0.5 }),
+          ]);
+
+          await waitFor(() => {
+            expect(prioritiesById(result.current.backlog)).toEqual({ i1: 0.5, i2: 1, i3: 2 });
+          });
+        });
+
+        it('stops waiting for an echo that never arrived', async () => {
+          const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
+          const { result } = await swapTwice();
+          now.mockReturnValue(1000 + ECHO_TTL_MS);
+
+          emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+
+          expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 2 });
+          now.mockRestore();
         });
 
         it('holds a re-rank that arrives mid-write until the write has answered', async () => {

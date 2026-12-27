@@ -531,8 +531,9 @@ export function CodeProvider({
   // and feed each UPDATE through the SAME sidecar→story projection the reconcile uses, less any
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
-  // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent).
+  // for a story this tab doesn't hold — or one already removed — is harmlessly ignored.
+  // `priority` alone is gated by the write queue: a tab writes it several times in quick
+  // succession, so an echo may carry an older value than the screen does.
   React.useEffect(() => {
     const supabase = createClient();
 
