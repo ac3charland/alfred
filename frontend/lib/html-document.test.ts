@@ -1,4 +1,16 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+
 import { isHtmlDocument, looksLikeHtmlDocument } from './html-document';
+
+const REPO_ROOT = path.resolve(__dirname, '../..');
+
+/** The specs and findings committed here: the app renders these, however they happen to open. */
+const COMMITTED_DOCUMENTS = ['docs/specs', 'docs/spikes'].flatMap((folder) =>
+  readdirSync(path.join(REPO_ROOT, folder), { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.(?:html|md)$/.test(file))
+    .map((file) => `${folder}/${file}`),
+);
 
 describe('looksLikeHtmlDocument', () => {
   it('accepts a document opening with a doctype', () => {
@@ -59,5 +71,18 @@ describe('isHtmlDocument', () => {
   it('sniffs the content when the name does not settle it', () => {
     expect(isHtmlDocument('<!doctype html><html></html>', null)).toBe(true);
     expect(isHtmlDocument(BARE, null)).toBe(false);
+  });
+});
+
+describe('the documents committed to this repo', () => {
+  it('finds both formats', () => {
+    expect(COMMITTED_DOCUMENTS.some((file) => file.endsWith('.html'))).toBe(true);
+    expect(COMMITTED_DOCUMENTS.some((file) => file.endsWith('.md'))).toBe(true);
+  });
+
+  it.each(COMMITTED_DOCUMENTS)('renders %s in the mode its name says', (file) => {
+    const content = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+
+    expect(isHtmlDocument(content, file)).toBe(file.endsWith('.html'));
   });
 });
