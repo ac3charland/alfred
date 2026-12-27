@@ -5,6 +5,8 @@
  * (plus the task's current folder) into the move it should trigger, or a no-op. Keeping
  * it pure makes it unit-testable, since jsdom can't measure layout to drive a real drag.
  */
+import { residentFolderId } from '@/lib/tasks/residency';
+import type { Item } from '@/lib/types';
 
 /**
  * Droppable id for the sidebar Inbox target. dnd-kit ids must be defined, so the Inbox
@@ -22,19 +24,20 @@ export interface FolderMove {
 
 /**
  * Resolve a drag-to-folder drop into the move it should trigger, or `null` for a no-op
- * (dropped on nothing, or onto the task's current location).
+ * (dropped on nothing, or onto where the task already lives). An Inbox row's `folder_id` is only
+ * a label (the classifier's guess), so dropping it on that very folder still files it.
  *
- * @param itemId           the dragged task's id (`active.id`)
- * @param overId           the drop target's id (`over.id`), or `null` if dropped on nothing
- * @param currentFolderId  the dragged task's current `folder_id`
+ * @param itemId  the dragged task's id (`active.id`)
+ * @param overId  the drop target's id (`over.id`), or `null` if dropped on nothing
+ * @param item    the dragged task's location and residency
  */
 export function resolveFolderDrop(
   itemId: string,
   overId: string | null,
-  currentFolderId: string | null,
+  item: Pick<Item, 'dispatched_at' | 'folder_id'>,
 ): FolderMove | null {
   if (overId === null) return null;
   const folderId = overId === INBOX_DROP_ID ? null : overId;
-  if (folderId === currentFolderId) return null;
+  if (folderId === residentFolderId(item)) return null;
   return { itemId, folderId };
 }

@@ -85,6 +85,31 @@ test.describe('drag a task to a folder', () => {
     ).toBeVisible();
   });
 
+  test('files an inbox item into the folder it is already labelled with (ALF-216)', async ({
+    page,
+    seed,
+  }) => {
+    // The classifier writes `folder_id` as a label while the item still waits in the Inbox.
+    // Dropping onto that very folder is a filing, not a "move to where it already is".
+    const work = makeFolder('Work');
+    await seed({
+      folders: [work],
+      items: [makeItem('Labelled thought', { folder_id: work.id, dispatched_at: null })],
+    });
+    await page.goto('/?view=inbox');
+
+    const source = page.getByRole('list', { name: 'Tasks' }).getByText('Labelled thought');
+    const workFolder = page.getByRole('link', { name: 'Work' });
+
+    await dragOnto(page, source, workFolder);
+    await expect(source).toBeHidden();
+
+    await workFolder.click();
+    await expect(
+      page.getByRole('list', { name: 'Tasks' }).getByText('Labelled thought'),
+    ).toBeVisible();
+  });
+
   test('a code-classified inbox item is not draggable onto a folder (ALF-239)', async ({
     page,
     seed,
