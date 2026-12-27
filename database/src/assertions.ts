@@ -756,6 +756,147 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapWritesResult = await attempt(
+    'swap_code_priority writes each story once, straight to its final rank (ALF-250)',
+    async () => {
+      // Realtime delivers every row WRITE, not just the committed end state. A swap that parks one
+      // story on a temporary rank broadcasts that rank, and an open Backlog flings the row to it.
+      const a = await createStory(client, 'swap once A');
+      const b = await createStory(client, 'swap once B');
+      await client.query(`create table swap_write_log (ref text, priority float8)`);
+      await client.query(
+        `create function log_swap_write() returns trigger language plpgsql security definer as
+           $$ begin insert into swap_write_log values (new.ref, new.priority); return new; end $$`,
+      );
+      await client.query(
+        `create trigger log_swap_write after update on code_items
+           for each row execute function log_swap_write()`,
+      );
+      try {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+        const { rows } = await client.query<{ ref: string; priority: number }>(
+          `select ref, priority from swap_write_log order by ref`,
+        );
+        const written = rows.map((row) => `${row.ref}=${String(row.priority)}`);
+        const expected = [`${a.ref}=${b.priority}`, `${b.ref}=${a.priority}`];
+        if (written.length !== 2 || !expected.every((write) => written.includes(write)))
+          throw new Error(`expected writes ${expected.join(', ')}, got ${written.join(', ')}`);
+        return `two writes, both final: ${written.join(', ')}`;
+      } finally {
+        await client.query(`drop trigger log_swap_write on code_items`);
+        await client.query(`drop function log_swap_write()`);
+        await client.query(`drop table swap_write_log`);
+      }
+    },
+  );
+
+  const concurrentSwapResult = await attempt(
+    'two chevron swaps in flight at once both land (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'concurrent A');
+      const b = await createStory(client, 'concurrent B');
+      const c = await createStory(client, 'concurrent C');
+      const connectionConfig = {
+        host: client.host,
+        port: client.port,
+        user: client.user,
+        database: client.database,
+      };
+      const first = new pg.Client(connectionConfig);
+      const second = new pg.Client(connectionConfig);
+      await first.connect();
+      await second.connect();
+      try {
+        await first.query('begin');
+        await first.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]);
+        // Sent while the first swap is still uncommitted; it shares story B with it.
+        const secondSwap = second
+          .query(`select swap_code_priority($1, $2)`, [b.ref, c.ref])
+          .then(() => 'ok')
+          .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await first.query('commit');
+        const outcome = await secondSwap;
+        if (outcome !== 'ok') throw new Error(`the second swap failed: ${outcome}`);
+      } finally {
+        await first.end();
+        await second.end();
+      }
+      const landed = [
+        await priorityOf(client, a.ref),
+        await priorityOf(client, b.ref),
+        await priorityOf(client, c.ref),
+      ].map(String);
+      // A↔B, then B↔C over what the first one left.
+      const expected = [b.priority, c.priority, a.priority].map(String);
+      if (landed.join(',') !== expected.join(','))
+        throw new Error(`expected ${expected.join(',')}, got ${landed.join(',')}`);
+      return 'the second swap waited for the first and swapped its results';
+    },
+  );
+
+  const wirePrecisionResult = await attempt(
+    'no ranking RPC ever leaves two ranks a browser reads as equal (ALF-250)',
+    async () => {
+      // Supabase runs with extra_float_digits = 0, so a float8 reaches the client rounded to 15
+      // significant digits. Two ranks that agree to 15 digits tie in the browser, where swapping
+      // them changes nothing: the chevrons go dead on that pair, reload or not.
+      const projectNear = 'fa111111-1111-4111-8111-111111111111';
+      const epicNear = 'fa222222-2222-4222-8222-222222222222';
+      const projectFar = 'fa333333-3333-4333-8333-333333333333';
+      const epicFar = 'fa444444-4444-4444-8444-444444444444';
+      await client.query(
+        `insert into projects (id, key, name, repo_owner, repo_name)
+           values ($1, 'NEA', 'Near', 'ac3charland', 'near'),
+                  ($2, 'FAR', 'Far', 'ac3charland', 'far')`,
+        [projectNear, projectFar],
+      );
+      await client.query(
+        `insert into epics (id, project_id, name, ref_number, ref)
+           values ($1, $2, 'Near Epic', 1, 'NEA-1'), ($3, $4, 'Far Epic', 1, 'FAR-1')`,
+        [epicNear, projectNear, epicFar, projectFar],
+      );
+      const above = await createStory(client, 'the rank above', projectFar, epicFar);
+      const first = await createStory(client, 'near first', projectNear, epicNear);
+      await client.query(`update code_items set priority = 50000 where ref = $1`, [above.ref]);
+      await client.query(`update code_items set priority = 50001 where ref = $1`, [first.ref]);
+
+      const assertDistinct = async (step: string): Promise<void> => {
+        await client.query('set extra_float_digits = 0');
+        try {
+          const { rows } = await client.query<{ shown: string; refs: string }>(
+            `select priority::text as shown, string_agg(ref, ' and ') as refs
+               from code_items group by 1 having count(*) > 1`,
+          );
+          const clash = rows[0];
+          if (clash) throw new Error(`${step}: ${clash.refs} both read as ${clash.shown}`);
+        } finally {
+          await client.query('reset extra_float_digits');
+        }
+      };
+
+      // Each new story halves the gap between the project's top and the rank above it.
+      let latest = first;
+      let previous = first;
+      for (let index = 1; index <= 45; index += 1) {
+        previous = latest;
+        latest = await createStory(client, `near ${String(index)}`, projectNear, epicNear);
+        await assertDistinct(`create #${String(index)}`);
+      }
+      // So does each "to top of project" bump, alternating the same two stories.
+      for (let index = 1; index <= 45; index += 1) {
+        const bumped = index % 2 === 1 ? previous : latest;
+        await asRole(client, 'authenticated', () =>
+          client.query(`select move_code_priority_in_project($1, $2)`, [bumped.ref, true]),
+        );
+        await assertDistinct(`bump #${String(index)}`);
+      }
+      return '45 creations and 45 bumps into one gap, every rank distinct at 15 digits';
+    },
+  );
+
   const taskItemsColumnsResult = await attempt(
     'task_items view surfaces late-added items columns (priority, recurrence) (0011)',
     async () => {
@@ -4828,6 +4969,9 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     outstandingProjectMoveResult,
     respaceOnCreateResult,
     respaceOnMoveResult,
+    swapWritesResult,
+    concurrentSwapResult,
+    wirePrecisionResult,
     taskItemsColumnsResult,
     intendedProjectResult,
     intendedEpicResult,
