@@ -266,12 +266,36 @@ export interface ReaderHealthSnapshot {
  */
 export type ReaderSummaryState = 'pending' | 'done' | 'refused' | 'failed';
 
+/**
+ * One Further reading item: a link the post really contains (the summariser picks by number and
+ * the Worker maps it to the post's own URL), what the linked piece is, and what the post uses it
+ * for.
+ */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
+/** Where a Further reading send goes: Instapaper's "To Reader" folder, or its Unread list. */
+export type FurtherReadingDestination = 'reader' | 'instapaper';
+
+/** What a Further reading send answers: the row, the links that didn't go, and why. */
+export interface ReaderFurtherReadingSent {
+  post: ReaderPostListItem;
+  unsent: string[];
+  /** Present when `unsent` is not empty: the first failure, e.g. "Instapaper didn't answer". */
+  reason?: string;
+}
+
 /** The shape `reader_posts.overview` holds for a `done` post — the model's structured take. */
 export interface ReaderOverview {
   novel_ideas: string[];
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Absent on a summary written before the prompt asked for it (prompt v1). */
+  further_reading?: ReaderFurtherReading[];
 }
 
 // ── Wiki (the read-only snapshot of the knowledge repo's compiled pages) — ──

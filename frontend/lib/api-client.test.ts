@@ -17,6 +17,7 @@ import {
   moveCodeInProject,
   reorderCode,
   searchWikiBodies,
+  sendFurtherReading,
   sendItemsToWiki,
   sendReaderPicksToWiki,
   sendReaderPostToInstapaper,
@@ -190,6 +191,22 @@ describe('sendReaderPicksToWiki', () => {
         ideas: ['A new habit needs an existing cue.'],
         evidence: ['Lally et al. (2010): median 66 days.'],
       },
+    });
+  });
+});
+
+describe('sendFurtherReading', () => {
+  it('posts the destination and links to the post’s further-reading route', async () => {
+    const answer = { post: { id: 'post-1' }, unsent: [] };
+    const spy = stubFetch(answer);
+
+    await expect(
+      sendFurtherReading('post-1', { destination: 'reader', urls: ['https://example.com/a'] }),
+    ).resolves.toEqual(answer);
+    expect(requested(spy)).toEqual({
+      path: '/api/reader/posts/post-1/further-reading',
+      method: 'POST',
+      body: { destination: 'reader', urls: ['https://example.com/a'] },
     });
   });
 });

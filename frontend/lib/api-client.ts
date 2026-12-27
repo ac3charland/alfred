@@ -23,6 +23,7 @@ import type {
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
+  SendFurtherReadingInput,
   SendItemsToWikiInput,
   SendReaderPicksInput,
   UpdateEpicInput,
@@ -53,6 +54,7 @@ import type {
   PrRatioResponse,
   Project,
   ReaderCandidate,
+  ReaderFurtherReadingSent,
   ReaderHealthSnapshot,
   ReaderPostListItem,
   ReaderPublication,
@@ -873,6 +875,22 @@ export function sendReaderPicksToWiki(
   body: SendReaderPicksInput,
 ): Promise<ReaderPostListItem> {
   return apiRequest<ReaderPostListItem>(`/api/reader/posts/${postId}/wiki`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Send ticked Further reading links from a post to Instapaper's "To Reader" folder (`reader`) or
+ * to Unread (`instapaper`). Returns the post's list row with the destination's sent list extended,
+ * the URLs that didn't go, and — when some didn't — why. A send where nothing landed is an error:
+ * Instapaper's mapped status, or a 409 when there is no "To Reader" folder.
+ */
+export function sendFurtherReading(
+  postId: string,
+  body: SendFurtherReadingInput,
+): Promise<ReaderFurtherReadingSent> {
+  return apiRequest<ReaderFurtherReadingSent>(`/api/reader/posts/${postId}/further-reading`, {
     method: 'POST',
     body: JSON.stringify(body),
   });

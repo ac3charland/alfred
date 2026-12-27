@@ -78,3 +78,21 @@ export const updateReaderPublicationSchema = z
   .refine((body) => Object.keys(body).length > 0, { message: 'No fields to update' });
 
 export type UpdateReaderPublicationInput = z.infer<typeof updateReaderPublicationSchema>;
+
+/**
+ * Body for POST /api/reader/posts/[id]/further-reading — the ticked Further reading links and
+ * where they go. Up to ten, workers/src/reader/schema.ts `READER_MAX_FURTHER_READING` (the two
+ * packages share no code, so the number is repeated here), each an http(s) URL — the route still
+ * sends only URLs the post's current overview lists. `.strict()`, so a stray key is a 400.
+ */
+export const sendFurtherReadingSchema = z
+  .object({
+    destination: z.enum(['reader', 'instapaper']),
+    urls: z
+      .array(z.url({ protocol: /^https?$/, error: 'Not a web link' }))
+      .min(1, 'Pick at least one link')
+      .max(10),
+  })
+  .strict();
+
+export type SendFurtherReadingInput = z.infer<typeof sendFurtherReadingSchema>;

@@ -4,6 +4,8 @@ import {
   type BookmarkSource,
   addBookmark,
   buildBookmarkParams,
+  buildLinkBookmarkParams,
+  listFolders,
   restoreOrResave,
   sendFailureResponse,
   unarchiveBookmark,
@@ -369,6 +371,22 @@ describe('restoreOrResave', () => {
     ]);
   });
 
+  it('never uploads the article’s stored HTML — it is Instapaper’s own text view', async () => {
+    const spy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json([{ type: 'error', error_code: 1241 }], { status: 400 }))
+      .mockResolvedValueOnce(Response.json([{ type: 'bookmark', bookmark_id: 79 }]))
+      .mockResolvedValueOnce(Response.json([{ type: 'error', error_code: 1241 }], { status: 400 }))
+      .mockResolvedValueOnce(Response.json([{ type: 'bookmark', bookmark_id: 80 }]));
+    const withHtml = { ...ARTICLE, html: '<h1>Cities</h1><p>The text view.</p>' };
+
+    await restoreOrResave(CONFIG, withHtml, 42);
+    await restoreOrResave(CONFIG, { ...withHtml, canonical_url: null }, 42);
+
+    expect(forms(spy)[1]?.[1]).not.toHaveProperty('content');
+    expect(forms(spy)[3]?.[1]['content']).toBe('<p>The article, as Instapaper had it.</p>');
+  });
+
   it('falls back to the stored text only for a bookmark that had no URL', async () => {
     const spy = jest
       .spyOn(globalThis, 'fetch')
@@ -407,5 +425,82 @@ describe('restoreOrResave', () => {
       code: undefined,
     });
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildLinkBookmarkParams', () => {
+  const LINK = {
+    url: 'https://substack.com/redirect/3c1f7a20',
+    title: 'Queueing without a harbour master',
+    note: 'The paper the lead item rests on.',
+  };
+
+  it('saves the link by URL with the title and the note as description, to Unread', () => {
+    expect(buildLinkBookmarkParams(LINK)).toEqual({
+      url: 'https://substack.com/redirect/3c1f7a20',
+      title: 'Queueing without a harbour master',
+      description: 'The paper the lead item rests on.',
+    });
+  });
+
+  it('files it into a folder when given one', () => {
+    expect(buildLinkBookmarkParams(LINK, 77)).toEqual({
+      url: 'https://substack.com/redirect/3c1f7a20',
+      title: 'Queueing without a harbour master',
+      description: 'The paper the lead item rests on.',
+      folder_id: '77',
+    });
+  });
+
+  it('carries no content, no tags and no resolve_final_url, and drops a blank note', () => {
+    expect(buildLinkBookmarkParams({ ...LINK, note: '  ' })).toStrictEqual({
+      url: 'https://substack.com/redirect/3c1f7a20',
+      title: 'Queueing without a harbour master',
+    });
+  });
+});
+
+describe('listFolders', () => {
+  it('POSTs folders/list on the API version the Worker uses, and reads each folder', async () => {
+    const spy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        answer([
+          { type: 'folder', folder_id: 77, title: 'To Reader' },
+          { type: 'folder', folder_id: '78', title: 'To Wiki' },
+          { type: 'meta' },
+          { type: 'folder', title: 'no id' },
+        ]),
+      );
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({
+      kind: 'listed',
+      folders: [
+        { folderId: 77, title: 'To Reader' },
+        { folderId: 78, title: 'To Wiki' },
+      ],
+    });
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(urlOf(url ?? '')).toBe('https://www.instapaper.com/api/1.1/folders/list');
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Authorization')).toMatch(/^OAuth /);
+  });
+
+  it('answers a failure as a send failure the route can say', async () => {
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(answer([{ type: 'error', error_code: 1040 }], 400));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({
+      kind: 'refused',
+      refusal: 'rate-limited',
+      code: 1040,
+    });
+  });
+
+  it('answers a network failure as unavailable rather than throwing', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('boom'));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'unavailable', code: undefined });
   });
 });

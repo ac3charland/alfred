@@ -4,7 +4,12 @@ import 'server-only';
 import type { PatchReaderPostInput, ReaderPostsQuery } from '@/lib/api/reader-schemas';
 import type { Database, Json } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
-import type { ReaderHealthSnapshot, ReaderPostListItem, ReaderPostUpdate } from '@/lib/types';
+import type {
+  FurtherReadingDestination,
+  ReaderHealthSnapshot,
+  ReaderPostListItem,
+  ReaderPostUpdate,
+} from '@/lib/types';
 import type { ReaderPicks, ReaderPostForWiki } from '@/lib/wiki/writer/envelope';
 
 /**
@@ -33,6 +38,8 @@ export const READER_POST_LIST_COLUMNS = [
   'canonical_url',
   'comm_message_id',
   'created_at',
+  'further_sent_instapaper',
+  'further_sent_reader',
   'gist',
   'gmail_message_id',
   'headline',
@@ -247,6 +254,47 @@ export async function appendWikiSentPicks(
       p_post: id,
       p_ideas: [...picks.ideas],
       p_evidence: [...picks.evidence],
+    })
+    .select(READER_POST_LIST_COLUMNS)
+    .single<ReaderPostListItem>();
+}
+
+/** What a Further reading send reads: the overview whose links it may send, and where each went. */
+export interface ReaderPostFurtherReadingRow {
+  overview: Json | null;
+  further_sent_reader: string[];
+  further_sent_instapaper: string[];
+}
+
+/** The Further reading send's pre-read. `.maybeSingle()`, so a missing row is the route's 404. */
+export async function getReaderPostForFurtherReading(
+  supabase: SupabaseClient<Database>,
+  id: string,
+): Promise<{ data: ReaderPostFurtherReadingRow | null; error: PostgrestError | null }> {
+  return supabase
+    .from('reader_posts')
+    .select('overview,further_sent_reader,further_sent_instapaper')
+    .eq('id', id)
+    .maybeSingle();
+}
+
+/**
+ * Record a Further reading send's confirmed saves through the `append_further_reading_sent` RPC:
+ * one atomic update adding to the destination's column only the URLs not already in it — no
+ * read-modify-write, so two tabs sending from one post can't erase each other's marks. The row
+ * comes back through the shared list columns.
+ */
+export async function appendFurtherReadingSent(
+  supabase: SupabaseClient<Database>,
+  id: string,
+  destination: FurtherReadingDestination,
+  urls: readonly string[],
+): Promise<{ data: ReaderPostListItem | null; error: PostgrestError | null }> {
+  return supabase
+    .rpc('append_further_reading_sent', {
+      p_post: id,
+      p_destination: destination,
+      p_urls: [...urls],
     })
     .select(READER_POST_LIST_COLUMNS)
     .single<ReaderPostListItem>();

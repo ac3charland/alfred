@@ -9,16 +9,23 @@ import {
   makeReaderPublication,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import type { ReaderHealthSnapshot, ReaderOverview, ReaderPostListItem } from '@/lib/types';
+import type {
+  ReaderFurtherReadingSent,
+  ReaderHealthSnapshot,
+  ReaderOverview,
+  ReaderPostListItem,
+} from '@/lib/types';
 
 import {
   ARCHIVE_READ_LIMIT,
   ReaderProvider,
   type ReaderState,
+  partialSendToast,
   readerReducer,
   useActiveCount,
   useArchiveStatus,
   useArchivedPosts,
+  useFurtherReadingSendInFlight,
   useInstapaperConfigured,
   useReaderActions,
   useReaderHealth,
@@ -35,6 +42,7 @@ jest.mock('@/lib/api-client', () => ({
   fetchReaderHealth: jest.fn(),
   patchReaderPost: jest.fn(),
   sendReaderPicksToWiki: jest.fn(),
+  sendFurtherReading: jest.fn(),
   sendReaderPostToInstapaper: jest.fn(),
 }));
 const mockApi = jest.mocked(api);
@@ -94,6 +102,7 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     archiveFull: false,
     healthReconcileStartedAt: null,
     wikiSendsInFlight: [],
+    furtherReadingSendsInFlight: [],
     instapaperConfigured: true,
   };
 }
@@ -1424,6 +1433,141 @@ describe('sendPicksToWiki', () => {
     });
 
     expect(result.current.posts[0]?.wiki_sent_ideas).toEqual(['Idea one']);
+  });
+});
+
+const FURTHER_URLS = ['https://example.org/a', 'https://example.org/b'];
+
+/** A summarised post for the Further reading sends. */
+function furtherPost(): ReaderPostListItem {
+  return post({ id: 'p-1', summary_state: 'done' });
+}
+
+describe('sendFurtherReading', () => {
+  const URLS = FURTHER_URLS;
+  const done = furtherPost;
+
+  it('is not optimistic, then takes the server row and toasts nothing when every link went', async () => {
+    const row = done();
+    const answer: ReaderFurtherReadingSent = {
+      post: { ...row, further_sent_reader: URLS },
+      unsent: [],
+    };
+    const sending = deferred<ReaderFurtherReadingSent>();
+    mockApi.sendFurtherReading.mockReturnValue(sending.promise);
+    const { result } = renderHook(
+      () => ({ ...useStore(), inFlight: useFurtherReadingSendInFlight('p-1') }),
+      { wrapper: makeWrapper([row]) },
+    );
+
+    let send: Promise<ReaderFurtherReadingSent> | undefined;
+    act(() => {
+      send = result.current.actions.sendFurtherReading('p-1', 'reader', URLS);
+    });
+    expect(result.current.inFlight).toBe(true);
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([]);
+
+    await act(async () => {
+      sending.settle(answer);
+      await send;
+    });
+
+    expect(mockApi.sendFurtherReading).toHaveBeenCalledWith('p-1', {
+      destination: 'reader',
+      urls: URLS,
+    });
+    expect(result.current.posts[0]?.further_sent_reader).toEqual(URLS);
+    expect(result.current.inFlight).toBe(false);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it('marks what landed and toasts how many went and why the other did not', async () => {
+    const row = done();
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: { ...row, further_sent_reader: [URLS[0] ?? ''] },
+      unsent: [URLS[1] ?? ''],
+      reason: "Instapaper didn't answer",
+    });
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
+
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'reader', URLS),
+      ).resolves.toMatchObject({ unsent: [URLS[1]] });
+    });
+
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([URLS[0]]);
+    expect(mockShowToast).toHaveBeenCalledWith(
+      "Sent 1 of 2 to Reader — Instapaper didn't answer for the other",
+    );
+  });
+
+  it.each([
+    [409, 'There is no “To Reader” folder in Instapaper'],
+    [422, "Instapaper didn't accept this post's link"],
+    [429, 'Instapaper is rate-limiting — try again in a minute'],
+    [502, "Instapaper didn't answer — try again"],
+  ])('toasts the route’s %i sentence, rethrows, and leaves the row', async (status, sentence) => {
+    const row = done();
+    mockApi.sendFurtherReading.mockRejectedValue(new api.ApiError('failed', status, sentence));
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
+
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'instapaper', URLS),
+      ).rejects.toThrow();
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith(sentence);
+    expect(result.current.posts[0]).toEqual(row);
+  });
+
+  it('toasts its own line for a fault with no sentence', async () => {
+    mockApi.sendFurtherReading.mockRejectedValue(new Error('network down'));
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([done()]) });
+
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'reader', URLS),
+      ).rejects.toThrow('network down');
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith("Couldn't send those links");
+  });
+
+  it('refuses a second send for the same post while the first is in flight', async () => {
+    const row = done();
+    const sending = deferred<ReaderFurtherReadingSent>();
+    mockApi.sendFurtherReading.mockReturnValue(sending.promise);
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper([row]) });
+
+    let first: Promise<ReaderFurtherReadingSent> | undefined;
+    act(() => {
+      first = result.current.actions.sendFurtherReading('p-1', 'reader', URLS);
+    });
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'instapaper', URLS),
+      ).rejects.toThrow('already in flight');
+    });
+    expect(mockApi.sendFurtherReading).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      sending.settle({ post: row, unsent: [] });
+      await first;
+    });
+  });
+});
+
+describe('partialSendToast', () => {
+  it('says "the rest" when more than one link missed, and names Instapaper', () => {
+    expect(
+      partialSendToast('instapaper', 3, {
+        post: post(),
+        unsent: ['a', 'b'],
+        reason: 'Instapaper is rate-limiting',
+      }),
+    ).toBe('Sent 1 of 3 to Instapaper — Instapaper is rate-limiting for the rest');
   });
 });
 
