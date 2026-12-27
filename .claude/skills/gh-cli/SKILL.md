@@ -117,6 +117,17 @@ A plain `fetch`/`curl` to `api.github.com` from the cloud container can answer *
 egress IP, which the container shares. It isn't the proxy and a retry won't help. Send
 `GITHUB_TOKEN` when one is set, or fetch what you need through the GitHub MCP tools instead.
 
+## Landing several PRs in a chosen order
+
+`main` requires an up-to-date branch, and the `merge-conflicts` workflow updates **every** behind PR
+that has auto-merge on. The fastest CI therefore wins each round, and a code PR loses to docs-only
+ones. Keep auto-merge on for the next PR in line only:
+
+```bash
+gh api -X DELETE repos/ac3charland/alfred/pulls/<n>/ccr/auto_merge                        # hold
+gh api -X PUT repos/ac3charland/alfred/pulls/<n>/ccr/auto_merge -f merge_method=merge     # release
+```
+
 ## What still works fine (don't over-correct)
 
 Only the project-card-fetching porcelain paths are affected. In this repo these worked

@@ -40,8 +40,9 @@ already public that day (2026-06-15) is unknown.
   too.
 - **Applied:** sections 13.1 and 13.2 of the code module spec now say what the signature proves and
   what it doesn't.
-- **Raised with the owner:** a line in `CLAUDE.md` that anyone can open a PR or comment here; the same
-  check for comments in the `shepherd` skill; and `linkSessions` in `tools/session-ledger/src/prs.ts`,
-  which also reads any PR's description, so a fork's PR could claim a session's ledger row at the next
-  backfill.
+- **Applied afterwards, a gate:** `linkSessions` in `tools/session-ledger/src/prs.ts` also read any PR's
+  description, so a fork's PR could claim a session's ledger row at the next backfill. It now skips
+  forks, with tests.
+- **Applied afterwards, conventions:** `CLAUDE.md` says strangers can write here too, and the `shepherd`
+  skill and launch prompts act only on comments from people with write access.
 - **Declined:** a lint rule. There is one webhook, and its tests cover it.
