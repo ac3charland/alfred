@@ -30,11 +30,14 @@ calls `claim_notifications` (migration `0054_notifications.sql`), sends each cla
   is. If you travel, a 3 PM task still pings at 3 PM Chicago time.
 - **Once each:** a message pings at most once. A task pings once per date and time, so a reschedule
   re-arms it.
-- **Failures:** a 5xx is retried on the next tick, up to 3 attempts within an hour. A 429 waits
-  for the next tick. Delivery is at most once: if Telegram accepted a ping but alfred failed to
-  record it (or the Worker died mid-tick), the claim is abandoned five minutes later rather than
-  resent, so a database blip can cost a ping but never doubles one. A 401/403, or a 400 "chat not found" (bad token, wrong chat id, chat never
-  started, bot blocked) stops the tick with a `notify: aborting the tick` line in `wrangler tail`.
+- **Failures:** delivery is at most once, so only a send Telegram refused is retried: a 429 on the
+  next tick, another 4xx up to 3 attempts within an hour. A timeout, a dropped connection, a 5xx or
+  an unreadable reply may come after the message arrived, so it is never resent: the row is
+  abandoned with `last_error` starting `delivery unknown:`, and the rest of that tick waits a
+  minute. Likewise if Telegram accepted a ping but alfred failed to record it (or the Worker died
+  mid-tick). So a bad network can cost a ping (the app still shows the item) but never doubles one.
+  A 401/403, or a 400 "chat not found" (bad token, wrong chat id, chat never started, bot blocked)
+  stops the tick with a `notify: aborting the tick` line in `wrangler tail`.
 - **Digest:** claimed by the first tick in the hour after `DIGEST_TIME`, once per local date, so a
   deploy after 8 AM starts tomorrow. Only the opener comes from the model (`DIGEST_MODEL`, with
   today's week-plan lines and theme as context); if the call fails or the key is missing, the
