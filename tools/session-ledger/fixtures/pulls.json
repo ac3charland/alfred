@@ -8,7 +8,11 @@
     "closed_at": "2026-07-03T13:00:00Z",
     "body": "Summary.\n\n```alfred\nalfred-ticket: ALF-9\nphase: implementation\nspec-path: docs/specs/ALF-9.html\n```\n\nhttps://claude.ai/code/session_02ImplOld",
     "head": {
-      "sha": "16bda30ebbd5f147e638b4cfa71ce38d9a6a8e5c"
+      "sha": "16bda30ebbd5f147e638b4cfa71ce38d9a6a8e5c",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -20,7 +24,11 @@
     "closed_at": "2026-07-10T03:00:00Z",
     "body": "```alfred\nalfred-ticket: ALF-9\nphase: implementation\nspec-path: docs/specs/ALF-9.html\n```\n\nhttps://claude.ai/code/session_01ImplSpec\nhttps://claude.ai/code/session_19Second",
     "head": {
-      "sha": "b5795c6d332e74c3068487b78d0ee595339f40d9"
+      "sha": "b5795c6d332e74c3068487b78d0ee595339f40d9",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -32,7 +40,11 @@
     "closed_at": "2026-07-04T01:00:00Z",
     "body": "Follow-up to #1.\nhttps://claude.ai/code/session_02ImplOld",
     "head": {
-      "sha": "9aa7cc97f70ae03b8258689a7f885fb30b2d888e"
+      "sha": "9aa7cc97f70ae03b8258689a7f885fb30b2d888e",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -44,7 +56,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-10\nphase: implementation\n```\nhttps://claude.ai/code/session_03Stale",
     "head": {
-      "sha": "77665917815245e7b257ebdfce97d561eba8a2a7"
+      "sha": "77665917815245e7b257ebdfce97d561eba8a2a7",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -56,7 +72,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-11\nphase: implementation\n```\nhttps://claude.ai/code/session_04Bug",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -68,7 +88,11 @@
     "closed_at": "2026-07-03T10:45:00Z",
     "body": "```alfred\nalfred-ticket: ALF-13\nphase: implementation\n```\nhttps://claude.ai/code/session_05BugOld",
     "head": {
-      "sha": "b5b0d89be579249066eda9a42966752733070e4f"
+      "sha": "b5b0d89be579249066eda9a42966752733070e4f",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -80,7 +104,11 @@
     "closed_at": "2026-07-03T11:20:00Z",
     "body": "No block here.\nhttps://claude.ai/code/session_06NoBlock",
     "head": {
-      "sha": "9aa7cc97f70ae03b8258689a7f885fb30b2d888e"
+      "sha": "9aa7cc97f70ae03b8258689a7f885fb30b2d888e",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -92,7 +120,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-4\nphase: epic-implementation\n```\nhttps://claude.ai/code/session_07EpicImpl",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -104,7 +136,11 @@
     "closed_at": "2026-07-10T00:00:00Z",
     "body": "```alfred\nalfred-ticket: ALF-4\nphase: epic-refinement\nspec-path: docs/specs/epics/ALF-4.html\n```\nhttps://claude.ai/code/session_08EpicRefine",
     "head": {
-      "sha": "9c9c7d233ab7ccd047b1857649d2abe1c3eb52f7"
+      "sha": "9c9c7d233ab7ccd047b1857649d2abe1c3eb52f7",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -116,7 +152,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-14\nphase: refinement\nspec-path: docs/specs/ALF-14.html\n```\nhttps://claude.ai/code/session_09Refine",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -128,7 +168,11 @@
     "closed_at": "2026-07-11T04:00:00Z",
     "body": "```alfred\nalfred-ticket: ALF-404\nphase: implementation\nspec-path: docs/specs/ALF-404.html\n```\nhttps://claude.ai/code/session_10Missing",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -140,7 +184,11 @@
     "closed_at": "2026-07-10T00:30:00Z",
     "body": "```alfred\nalfred-ticket: ALF-15\nphase: spike\nspec-path: docs/spikes/ALF-15.html\n```\nhttps://claude.ai/code/session_11NearStart",
     "head": {
-      "sha": "b2e6e0a158cacc03d20e96332220972da43b88a4"
+      "sha": "b2e6e0a158cacc03d20e96332220972da43b88a4",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -152,7 +200,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-16\nphase: implementation\n```\nhttps://claude.ai/code/session_12Throws",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -164,7 +216,11 @@
     "closed_at": null,
     "body": "```alfred\nalfred-ticket: ALF-10\nphase: implementation\n```\nhttps://claude.ai/code/session_16Unavailable",
     "head": {
-      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920"
+      "sha": "7714f29bbcc440bca4da2171b81dfe5802eea920",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -176,7 +232,11 @@
     "closed_at": "2026-07-10T00:20:00Z",
     "body": "```alfred\nalfred-ticket: ALF-10\nphase: implementation\n```\nhttps://claude.ai/code/session_20SkillLater",
     "head": {
-      "sha": "b2e6e0a158cacc03d20e96332220972da43b88a4"
+      "sha": "b2e6e0a158cacc03d20e96332220972da43b88a4",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   },
   {
@@ -188,7 +248,11 @@
     "closed_at": "2026-07-05T09:00:00Z",
     "body": "```alfred\nalfred-ticket: ALF-4\nphase: epic-implementation\n```\nhttps://claude.ai/code/session_21EpicEarly",
     "head": {
-      "sha": "9c9c7d233ab7ccd047b1857649d2abe1c3eb52f7"
+      "sha": "9c9c7d233ab7ccd047b1857649d2abe1c3eb52f7",
+      "repo": { "full_name": "ac3charland/alfred" }
+    },
+    "base": {
+      "repo": { "full_name": "ac3charland/alfred" }
     }
   }
 ]
