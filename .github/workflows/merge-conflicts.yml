@@ -1,15 +1,30 @@
 name: Merge conflicts
 
-# GitHub sends no event when a merge to `main` puts another pull request in conflict, so whoever is
-# watching that PR never hears about it. This job tells them: it puts a failed `merge-conflict` check
-# on a PR that no longer merges, which wakes a subscribed Claude session the way any CI failure does.
-# The check belongs to one commit, so pushing the fix clears it. The logic is in tools/conflict-check.
+# Two jobs that GitHub leaves undone when `main` moves under an open pull request. The logic for both
+# is in tools/conflict-check.
 #
-# It runs on pushes to `main` only. A PR pushed while already in conflict is for its own session to
-# catch (see the shepherd skill): `pull_request` workflows don't run on a conflicting PR, and GitHub
-# blocks `pull_request_target` in public repos by default, ending each run in `startup_failure`.
+# It flags conflicts. GitHub sends no event when a merge puts another pull request in conflict, so
+# whoever is watching that PR never hears about it. A failed `merge-conflict` check on a PR that no
+# longer merges wakes a subscribed Claude session the way any CI failure does. The check belongs to
+# one commit, so pushing the fix clears it. A PR pushed while already in conflict is for its own
+# session to catch (see the shepherd skill): `pull_request` workflows don't run on a conflicting PR,
+# and GitHub blocks `pull_request_target` in public repos by default, ending each run in
+# `startup_failure`.
+#
+# It updates branches. `main` requires a PR's branch to be up to date, and auto-merge waits for that
+# without ever doing it. So this merges `main` into the branch of each PR in this repository that has
+# auto-merge on, merges cleanly and is behind. It also runs when auto-merge is turned on, so a PR
+# that is already behind doesn't wait for the next merge.
+#
+# The updates are pushed with BRANCH_UPDATE_KEY, a deploy key with write access: a push made with the
+# workflow's own token doesn't start CI, so the required checks would never run on the new commit.
+# Without the key, updates are off and conflicts are still flagged. Keep it off the ruleset's bypass
+# list.
 on:
   push:
+    branches: [main]
+  pull_request:
+    types: [auto_merge_enabled]
     branches: [main]
 
 permissions:
@@ -24,22 +39,27 @@ concurrency:
 
 jobs:
   flag-conflicts:
+    # A fork's pull request gets a read-only token and no key, so its run could do neither job.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       # `main` as it is now, with full history: a merge can't be computed without the commit the two
-      # branches forked from.
+      # branches forked from. Always `main`, whatever started the run, so the job never runs a pull
+      # request's code. The key, when there is one, is what the tool's `git push` authenticates with.
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
+          ssh-key: ${{ secrets.BRANCH_UPDATE_KEY }}
 
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
 
       # No `npm ci`: the tool is dependency-free Node, so the job takes seconds.
-      - name: Flag pull requests that conflict with main
+      - name: Flag conflicts with main and update branches waiting on auto-merge
         env:
           BASE_BRANCH: main
           GITHUB_TOKEN: ${{ github.token }}
+          CAN_UPDATE: ${{ secrets.BRANCH_UPDATE_KEY != '' }}
         run: npm run conflicts -w tools/conflict-check
