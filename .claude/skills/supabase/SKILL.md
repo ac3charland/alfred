@@ -141,6 +141,8 @@ useEffect(() => {
 
 ## Common Pitfalls
 
+- **A realtime UPDATE's `payload.new` can be missing columns, whatever its type says.** Postgres leaves a large (TOASTed, roughly 2KB+) value out of the replication stream when the UPDATE didn't change it, so the key is absent and reads `undefined` — patched into a store it erases the value and slips past `=== null` guards into a render crash, only on rows big enough (ALF-277). Pass every patch built from a payload through `presentColumns` (`lib/supabase/realtime.ts`), and test it with a payload that lacks the key.
+
 - **Never use `.eq('column', null)` to find NULL rows.** PostgREST maps `eq` to `= null` which always returns zero rows. Always use `.is('column', null)`.
 
 - **Never expose `SUPABASE_SERVICE_ROLE_KEY` as a `NEXT_PUBLIC_` variable.** It bypasses all RLS and grants full database control to anyone who can read your client bundle. 11% of public Supabase apps have been found to have this key exposed (VibeAppScanner, January 2026). Use it only in server-only env vars.
