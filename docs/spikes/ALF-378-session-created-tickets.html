@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ALF-378 — How to allow Claude Code sessions to create Alfred code tickets (and how to flag AI-created tickets in data/ui)</title>
+<title>ALF-378 — How Claude sessions can file alfred code tickets</title>
 <style>
 /* ═══════════════════════════════════════════════════════════════════════
    TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
@@ -154,7 +154,6 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 .detail aside>h3:first-child{margin-top:0}
 .detail aside>:last-child{margin-bottom:0}
 
-#sources code{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -168,44 +167,40 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <span class="wordmark">alfred</span>
     <span>Software Factory · Spike findings</span>
   </div>
-  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>378</span><span class="sep"> — </span><span class="ttl">How to allow Claude Code sessions to create Alfred code tickets (and how to flag AI-created tickets in data/ui)</span></h1>
-  <p class="change" id="answer">Give sessions one create-only route that files a <code>code</code> item into the Inbox. The server marks it as agent-made, and you dispatch it as usual.</p>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>378</span><span class="sep"> — </span><span class="ttl">How Claude sessions can file alfred code tickets, and how to flag them</span></h1>
+  <p class="change" id="answer">Give alfred a small MCP server and add it once to claude.ai as a connector, so sessions in every project can file tickets.</p>
+  <p class="revised" id="revised">Revised 2026-12-27: the first answer reached only alfred’s own sessions; the owner requires every project, so the route is now a connector.</p>
 </header>
 
 <section class="sec" id="landed">
   <h2 class="side">Where we landed</h2>
-  <p>Build <code>POST /api/code/tickets</code>, authenticated by the key alfred’s cloud sessions already carry, and a small skill that calls it. Store <code>created_by_agent</code> and <code>source_session_id</code> on <code>items</code>, and show a muted “Claude” badge, with a link to the session in the story detail. I’d cut one story for this in alfred’s own environment. Other repos can follow later.</p>
+  <p>Build two tools on <code>/api/mcp</code>: file a code ticket into the Inbox, and list a project’s open ticket titles. Flag what arrives this way, and keep your dispatch as the gate. The story to build it is ALF-384.</p>
   <ol class="list">
-    <li><h3>Credential</h3>
-      <p class="pick">Reuse the ledger key. A second key for alfred’s host would break one of the two.</p>
-      <p class="why">The cloud proxy sends only one secret per host. <a href="#credential">§1</a></p></li>
-    <li><h3>Destination</h3>
-      <p class="pick">The Inbox, never straight onto the board.</p>
-      <p class="why">A ticket’s notes become a later session’s instructions, so you should read them first. <a href="#inbox">§2</a></p></li>
-    <li><h3>Flag</h3>
-      <p class="pick">Set by the server on the item, so it survives dispatch.</p>
-      <p class="why">Prototyped on a throwaway Postgres with every migration applied. <a href="#flag">§3</a></p></li>
+    <li><h3>Reach</h3>
+      <p class="pick">A connector belongs to the account, not a repo or environment.</p>
+      <p class="why">Its traffic skips environment network rules. <a href="#why">§1</a></p></li>
+    <li><h3>Unattended</h3>
+      <p class="pick">Auto mode uses connector tools without asking.</p>
+      <p class="why">Other modes untested. <a href="#why">§1</a></p></li>
+    <li><h3>Identity</h3>
+      <p class="pick">alfred can’t tell which session or repo is calling.</p>
+      <p class="why">So limits are global, and session links self-reported. <a href="#shape">§2</a></p></li>
     <li><h3>Existing gap</h3>
-      <p class="pick">Sessions can probably file code items today, unflagged, with a much broader key.</p>
-      <p class="why">The synced alfred plugin carries the ingest key. <a href="#gap">§5</a></p></li>
+      <p class="pick">The synced plugin’s ingest key can already file unflagged.</p>
+      <p class="why">Its own story. <a href="#cost">§4</a></p></li>
   </ol>
-  <p>Your call before building: may sessions file without asking? I’d say yes, for verified out-of-scope findings only, at most five per session.</p>
 </section>
 
 <section id="diagram" aria-label="How it fits">
   <figure class="fig">
-    <svg class="dg" viewBox="0 0 540 190" role="img" aria-label="A Claude session calls the new tickets route, which writes a flagged item to the Inbox. The owner dispatches it to the board, and launching it starts another Claude session.">
-      <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8" /></marker></defs>
-      <g><rect x="5" y="20" width="110" height="50" rx="4"/><text x="60" y="42" text-anchor="middle">Claude session</text><text class="s" x="60" y="58" text-anchor="middle">skill + script</text></g>
-      <g class="new"><rect x="195" y="20" width="140" height="50" rx="4"/><text x="265" y="42" text-anchor="middle">/api/code/tickets</text><text class="s" x="265" y="58" text-anchor="middle">create only, sets flag</text></g>
-      <g><rect x="415" y="20" width="115" height="50" rx="4"/><text x="472" y="42" text-anchor="middle">Inbox</text><text class="s" x="472" y="58" text-anchor="middle">“Claude” badge</text></g>
-      <g><rect x="415" y="125" width="115" height="50" rx="4"/><text x="472" y="147" text-anchor="middle">Board</text><text class="s" x="472" y="163" text-anchor="middle">ref assigned here</text></g>
-      <g><rect x="195" y="125" width="140" height="50" rx="4"/><text x="265" y="147" text-anchor="middle">Next session</text><text class="s" x="265" y="163" text-anchor="middle">notes are its prompt</text></g>
-      <path class="hot" d="M115 45H193" marker-end="url(#ar)"/><path class="hot" d="M335 45H413" marker-end="url(#ar)"/>
-      <path d="M472 70V123" marker-end="url(#ar)"/><path d="M415 150H337" marker-end="url(#ar)"/>
-      <text class="lb" x="464" y="101" text-anchor="end">you dispatch</text><text class="lb" x="376" y="142" text-anchor="middle">you launch</text>
+    <svg class="dg" viewBox="0 0 520 74" role="img" aria-label="Any session calls the alfred connector, which files into the Inbox, and you dispatch from there">
+      <g><rect x="4" y="12" width="140" height="52" rx="6"/><text x="74" y="34" text-anchor="middle">Any session</text><text class="s" x="74" y="51" text-anchor="middle">any project</text></g>
+      <g class="new"><rect x="190" y="12" width="140" height="52" rx="6"/><text x="260" y="34" text-anchor="middle">alfred connector</text><text class="s" x="260" y="51" text-anchor="middle">/api/mcp</text></g>
+      <g><rect x="376" y="12" width="140" height="52" rx="6"/><text x="446" y="34" text-anchor="middle">Inbox</text><text class="s" x="446" y="51" text-anchor="middle">you dispatch</text></g>
+      <path class="hot" d="M144 38H188m-6-4 6 4-6 4"/>
+      <path class="hot" d="M330 38H374m-6-4 6 4-6 4"/>
     </svg>
-    <figcaption><b>Fig. 1.</b>Teal is new. Your dispatch is the point where a person reads what an agent wrote before another agent acts on it.</figcaption>
+    <figcaption><b>Fig. 1.</b>One setup, in your account, covers every project.</figcaption>
   </figure>
 </section>
 
@@ -217,139 +212,93 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 </div>
 
 <section class="detail" id="detail" data-fold="below">
-
-<section id="credential">
-  <h2>How a session gets in</h2>
-  <p>Today no session can create a ticket with the credential its environment gives it. The alfred cloud environment has one network secret for alfred’s host, sent as <code>Authorization</code>. It is <code>LEDGER_API_KEY</code>, which only the three session-ledger routes accept. Probed from this session:</p>
+<section id="why">
+  <h2>Why a connector</h2>
+  <p>The requirement, from the owner: any alfred code project’s Claude Code session must be able to send code ticket items to the Inbox. A project’s sessions run in that project’s repo, often in its own cloud environment, so anything configured per repo or per environment has to be repeated for each one, and silently misses the next.</p>
   <div class="scroll"><table>
-    <tr><th>Request</th><th>Result</th><th>Meaning</th></tr>
-    <tr><td><code>GET /api/code/ledger-inputs</code>, no header</td><td>400, missing query</td><td>The proxy attached the key and auth passed</td></tr>
-    <tr><td>The same with <code>Authorization: Bearer nope</code></td><td>400</td><td>The proxy replaces a header the client sends</td></tr>
-    <tr><td><code>GET /api/code</code>, <code>/api/projects</code>, <code>/api/epics</code></td><td>401</td><td>Browser session only. A session can’t look up a project’s id.</td></tr>
-    <tr><td><code>POST /api/items</code>, <code>POST /api/code</code>, body <code>{}</code></td><td>401</td><td>The ledger key is refused, as designed</td></tr>
+    <tr><th>Route</th><th>Per environment</th><th>Per repo</th><th>Verdict</th></tr>
+    <tr><td>MCP connector</td><td>Nothing</td><td>Nothing</td><td>Chosen</td></tr>
+    <tr><td>HTTP route with a key as a network secret</td><td>Secret and <code>ALFRED_BASE_URL</code></td><td>A skill and script</td><td>Rejected by the owner</td></tr>
+    <tr><td>Follow-ups listed in the PR, read by the Worker</td><td>Nothing</td><td>Nothing</td><td>Public text; needs a PR</td></tr>
+    <tr><td>Account skill or plugin running a script</td><td>Allow alfred’s host</td><td>Nothing</td><td>The key sits in the script</td></tr>
   </table></div>
-  <p>The obvious design is a separate ticket key with its own header. That fails in alfred’s environment. Anthropic’s documentation says: “For a host two secrets share, the agent proxy sends only one of them.” Adding a second key would stop either ticket filing or session recording.</p>
-  <p>So the new route should accept the ledger key. This widens a rule that <code>frontend/lib/api/auth.ts</code> states outright: the key “must reach nothing but the two ledger routes”, because its holder reads untrusted text. The widening is acceptable because the new route can only append an undispatched row. It can’t read, edit, dispatch or launch anything. A second key held by the same session would give a hijacked session exactly the same reach.</p>
-  <p>Environments that don’t record to the ledger (RealPlay and the rest) can be given a separate <code>TICKET_API_KEY</code> that works on this route alone. Accepting either key costs one more comparison. Leave it out until a second repo needs it.</p>
-</section>
-
-<section id="inbox">
-  <h2>Why the Inbox and not the board</h2>
+  <p>What Anthropic’s documentation says, read 2026-12-27:</p>
   <ul>
-    <li><b>Ticket notes are instructions.</b> <code>notesContext()</code> in <code>frontend/lib/code/links.ts</code> pastes a story’s notes into the launch prompt, which speaks in your voice. The implementation prompt even says to follow the ticket context where it disagrees about the review round. If a session reads a hostile web page or PR comment and files a ticket from it, that text reaches a later session as your request. Dispatching from the Inbox puts your eyes in between.</li>
-    <li><b>It is already the house rule.</b> ALF-195 faced the same choice for weekly-plan items and decided “dispatch is a human act”. The classifier is also barred from writing <code>dispatched_at</code>.</li>
-    <li><b>Agents file faster than anyone reviews.</b> ALF-223 found eleven lint suggestions filed by agents and none ever cleared. The Inbox at least has an owner who already works through it.</li>
-    <li><b>Dispatch is cheap.</b> A <code>code</code> row with a project and an epic is dispatch-ready (<code>dispatchReadiness</code>). The route sets the project. The classifier already fills a missing epic without overwriting what is there (<code>mergeIntoItem</code>).</li>
-    <li><b>It won’t appear live.</b> <code>items</code> is in the realtime publication, but <code>tasks-store.tsx</code> only listens for updates. A new ticket shows on the next reload, as Siri captures do now. That’s fine for a first version.</li>
+    <li><b>Network.</b> “the MCP connectors you enable work without adding their hosts to the Allowed domains field, because connector traffic travels through Anthropic’s servers.” A shared environment set to no network access can still drop them.</li>
+    <li><b>Surfaces.</b> Cloud sessions are passed the account’s connectors; a local CLI signed in with the claude.ai account gets them too; routines include them by default. Chat and mobile share them.</li>
+    <li><b>Permissions.</b> “In auto mode, Claude can use a connector tool without asking, even if you set it to Needs approval.” Whether “Always allow” holds in an unattended run in another mode is not documented.</li>
+    <li><b>Auth.</b> A custom connector can send a fixed request header on personal plans; <code>Authorization</code> is a standard name that needs no review. The value is sent as typed, <code>Bearer</code> included.</li>
+    <li><b>Tool text.</b> With tool search, a server’s instructions are what a session sees at start, up to 4,096 characters.</li>
+    <li><b>Identity.</b> Nothing documented sends a session id to the server. The session itself can read <code>CLAUDE_CODE_REMOTE_SESSION_ID</code>.</li>
   </ul>
-  <p>The cost is that a session gets no <code>ALF-N</code> to cite, because refs are allocated at dispatch. It can report the title and say the ticket is in the Inbox. If refs in PR descriptions matter more to you than the read-first gate, this is the decision to reverse.</p>
+  <p>Not documented: whether every new cloud session, including one opened from a prefilled launch link, has the connector on. The session that wrote this had the account’s other connectors.</p>
+  <h3>What a session can do today</h3>
+  <p>The first pass (2026-12-26) probed production from an alfred cloud session. The ledger key the environment attaches is accepted by the ledger routes and refused by <code>POST /api/items</code> and <code>POST /api/code</code>; <code>/api/code</code>, <code>/api/projects</code> and <code>/api/epics</code> need a browser session. On 2026-12-27 the <code>RealPlay</code> and <code>Default</code> environments held no network secret at all.</p>
 </section>
 
-<section id="flag">
-  <h2>The flag</h2>
-  <h3>Data</h3>
-<pre>alter table items
+<section id="shape">
+  <h2>Technical shape</h2>
+  <h3>Server</h3>
+  <p>A route handler in the Next.js app, as <a href="ALF-348-mcp-server.html">ALF-348</a> proposed, with its own <code>MCP_API_KEY</code>. <code>mcp-handler</code> 2.6 mounts in a route handler and serves stateless Streamable HTTP; it needs <code>@modelcontextprotocol/server</code> 2.x, zod 4.2+ (alfred has 4.4) and Node 20+. Check the key before the handler runs, so no OAuth metadata is advertised.</p>
+  <h3>Tools</h3>
+  <p><code>file_code_ticket(project, title, notes, epic_ref?, session_id?)</code> and <code>list_open_code_tickets(project)</code>, the list returning title, ref and state only. No tool reads notes, tasks or the wiki. Rules for when to file go in the server’s instructions, and in the launch prompts alfred already writes for every project.</p>
+  <p>Because the server can’t identify the caller: a daily ceiling on agent-filed items is the one limit it can enforce; “file unasked only verified bugs” is an instruction; and “Filed by” links whatever id the model passed.</p>
+  <h3 id="flag">The flag</h3>
+  <pre>alter table items
   add column created_by_agent  boolean not null default false,
   add column source_session_id text,
   add constraint items_session_needs_agent
     check (source_session_id is null or created_by_agent);
-
 create unique index items_agent_dedupe
   on items (source_session_id, lower(title))
   where source_session_id is not null;</pre>
-  <p>Both <code>task_items</code> and <code>v_code_stories</code> need re-creating to expose the columns. The first freezes <code>select i.*</code> when it is created. The second lists its columns one by one, so new ones go last.</p>
-  <ul>
-    <li><b>On <code>items</code>, not <code>code_items</code>,</b> because the ticket exists before it has a sidecar. <code>weekly_plan_id</code> set this precedent.</li>
-    <li><b>Two columns, because they are trusted differently.</b> The route sets the boolean because an agent key was used, so a caller can’t omit or fake it. The session id is the caller’s own claim, and it is absent for a local session.</li>
-    <li><b>No foreign key to <code>code_sessions</code>.</b> The ledger may not hold the session yet, and other repos don’t record at all.</li>
-    <li><b>Editing never clears it.</b> It says who wrote the ticket, not whether you have approved it. Dispatching is the approval.</li>
-  </ul>
-  <p>I applied this to a throwaway Postgres carrying every real migration, acting as <code>service_role</code>:</p>
+  <p>On <code>items</code>, not <code>code_items</code>, because the ticket exists before it has a sidecar. <code>task_items</code> and <code>v_code_stories</code> both need re-creating to expose the columns. The first pass applied this to a throwaway Postgres carrying every migration then on main:</p>
   <div class="scroll"><table>
     <tr><th>Check</th><th>Observed</th></tr>
     <tr><td>A flagged insert</td><td><code>dispatched_at</code> null, visible in <code>task_items</code> with the flag</td></tr>
-    <tr><td>Same session, same title in another case</td><td>Rejected: 23505 on <code>items_agent_dedupe</code></td></tr>
-    <tr><td><code>enter_code_module</code></td><td>Flag and session id both survive into <code>v_code_stories</code></td></tr>
-    <tr><td><code>convert_to_code_epic</code></td><td>Child stories keep the flag. <b>The epic loses it</b>, because the parent row is deleted and <code>epics</code> has no such column.</td></tr>
-    <tr><td>A session id without the flag</td><td>Rejected by the check constraint</td></tr>
+    <tr><td>Same session, same title in another case</td><td>Rejected: 23505</td></tr>
+    <tr><td><code>enter_code_module</code></td><td>Flag and session id survive into <code>v_code_stories</code></td></tr>
+    <tr><td><code>convert_to_code_epic</code></td><td>Child stories keep the flag; the epic loses it</td></tr>
+    <tr><td>A session id without the flag</td><td>Rejected by the check</td></tr>
   </table></div>
-  <p>The epic gap doesn’t matter if the route takes single tickets only, which is what I recommend.</p>
-
-  <h3>UI</h3>
-  <p>Follow <code>WeekPlanBadge</code>: a muted, inert pill with an icon and the word “Claude”. Lucide’s <code>Bot</code> isn’t used anywhere yet. Don’t extend the classifier’s origin marks, which say who <em>labelled</em> a row, not who wrote it. ALF-195 noted that agent authorship would need its own glyph.</p>
-  <div class="scroll"><table>
-    <tr><th>Where</th><th>What</th><th>File</th></tr>
-    <tr><td>Inbox row</td><td>Badge. Add it to <code>hasMeta</code> too, or a bare row won’t draw its footer.</td><td><code>task-row/row-meta-cluster.tsx</code></td></tr>
-    <tr><td>Board card</td><td>Badge after the Spike/Bug badge</td><td><code>code/story-card.tsx</code></td></tr>
-    <tr><td>Story detail</td><td>Badge, plus “Filed by” linking to the session with the existing <code>sessionUrl()</code></td><td><code>code/story-detail-modal.tsx</code></td></tr>
-  </table></div>
-  <p>Keep “Filed by” apart from the detail’s <em>Sessions</em> list, which means sessions that worked on this ticket. For alfred’s own sessions, <code>code_sessions.ref</code> also tells you which ticket was being worked on when this one was filed, so that needs no column. A board filter can wait until there are enough of these to filter.</p>
-  <h3>The launch prompt</h3>
-  <p>When a flagged story is launched, the prompt should say that a Claude session wrote the ticket, link it, and tell the new session to verify its claims before building. Otherwise an agent’s guess arrives as your requirement.</p>
-</section>
-
-<section id="shape">
-  <h2>The route and the client</h2>
-<pre>POST /api/code/tickets
-{ "repo": "ac3charland/alfred",
-  "title": "Bug: …",
-  "notes": "…",                      // at most 1,000 characters
-  "epic_ref": "ALF-232",             // optional
-  "session_id": "session_…" }        // optional
-→ 201 { "id": "…", "created": true }
-→ 200 { "id": "…", "created": false }   // same session and title: a retry
-→ 404 unknown repo or epic   → 429 over the session’s cap</pre>
-  <ul>
-    <li><b><code>repo</code>, not a project id.</b> A session can read its own git remote but can’t list projects. <code>projects</code> is already unique on owner and name.</li>
-    <li><b>Reject unknown keys.</b> There is then no way to pass a dispatch, a folder or the flag itself.</li>
-    <li><b>Cap notes at 1,000 characters.</b> <code>MAX_INLINE_NOTES</code> cuts anything longer out of the launch prompt, so an agent’s long write-up would silently lose its end.</li>
-    <li><b>Validate <code>session_id</code></b> against <code>^session_[A-Za-z0-9]+$</code>, since it ends up in a link.</li>
-    <li><b>Handle the retry in the route.</b> Catch the 23505 and return the existing row. PostgREST’s upsert can’t target an index on an expression.</li>
-    <li><b>The cap limits accidents, not attackers,</b> because it counts by a self-reported id.</li>
-  </ul>
-  <p>The client is a committed skill, say <code>.claude/skills/file-ticket/</code>, with one script. The script derives <code>repo</code> from the git remote. It builds the session id from <code>CLAUDE_CODE_REMOTE_SESSION_ID</code> by swapping the <code>cse_</code> prefix for <code>session_</code>, as the ledger hook does. I confirmed that this gives this session’s real id. The script sends no key in the cloud, and uses <code>LEDGER_API_KEY</code> from the environment elsewhere.</p>
-  <p>The skill also has to say <em>when</em> to file. The spike, adversarial-review, implement-spec and implement-epic skills currently send out-of-scope findings to “the human in the tab”, and those lines need to change with it. Everything filed should be verified, out of scope for the current PR, and specific enough to act on cold. Since alfred’s tickets are private and its repo is public, the session shouldn’t copy a ticket’s notes into the PR.</p>
-</section>
-
-<section id="gap">
-  <h2>An existing gap worth closing</h2>
-  <p>The personal alfred plugin syncs into cloud sessions with <code>INGEST_API_KEY</code> inside its scripts. I ran its read-only PR-ratio script here and it succeeded, so the key works from this container. By the code, <code>POST /api/items</code> accepts that key along with <code>item_type: "code"</code>. A session could therefore file a code item today, with no flag. I didn’t try it, since it would have written to your real Inbox.</p>
-  <p>This also undercuts the ledger key’s isolation. A session that reads untrusted text already holds a readable key that can create items and weekly plans, and read and log habits. The new route doesn’t fix that. Options, cheapest first: stop syncing the plugin into coding environments, split the ingest key by purpose, or accept the risk. That is a separate story.</p>
+  <h3>UI and prompts</h3>
+  <p>A muted “Claude” badge on the Inbox row, board card and story detail, and a session link in the Inbox details and story detail. A flagged story’s launch prompt calls the ticket unverified, and its notes can’t waive the adversarial review: <code>adversarialReviewStep</code> in <code>frontend/lib/code/links.ts</code> otherwise tells the implementer to follow the ticket context on review rounds.</p>
+  <h3>Why the Inbox and not the board</h3>
+  <p>A ticket’s notes are pasted into a later session’s launch prompt. If a session reads a hostile page or comment and files from it, that text would reach the next session as your request. Dispatching from the Inbox puts your eyes in between, which is also the house rule for weekly-plan items (ALF-195). The cost: a session gets no <code>ALF-N</code> to cite.</p>
 </section>
 
 <section id="alternatives">
   <h2>Alternatives we’re not taking</h2>
-  <aside><h3>Let sessions use the ingest key on <code>POST /api/items</code></h3><p>No server work, but nothing separates an agent’s call from a Siri capture, so any flag would be on the honour system. The key also reaches far too much, and the caller needs a project id it can’t look up.</p></aside>
-  <aside><h3>Create the story directly on the board</h3><p><code>create_code_story</code> would return a ref straight away. It skips the read-first step, puts each new story at the top of its project’s priority order, and spends a ref on every bad idea.</p></aside>
-  <aside><h3>An MCP server, added as a custom connector</h3><p>This is the best second step. Connector traffic doesn’t go through the session’s proxy, so the one-secret limit doesn’t apply. One setup would cover every repo and ordinary Claude chats, and static-header auth is supported. It is more to build, though, and a permission prompt on the tool would stall an unattended session. Build the route first. A connector can wrap the same logic later.</p></aside>
-  <aside><h3>List follow-ups in the PR’s <code>alfred</code> block</h3><p>The Worker already parses that block, so no credential is needed. But the text would be public, a session without a PR couldn’t file, and editing a PR description would need its own duplicate handling.</p></aside>
-  <aside><h3>Commit a markdown file per ticket</h3><p>This is the lint-suggestion inbox again, which nobody has ever emptied.</p></aside>
-  <aside><h3>Mark it in the title or notes</h3><p>Spike and Bug work this way because they are your judgement and should follow a rename. Authorship is a fact and shouldn’t vanish when you tidy a title.</p></aside>
+  <aside><h3>An HTTP route with the ledger key</h3><p>The first answer. The cloud proxy sends one secret per host, so it reused the ledger key, which only alfred’s environment holds. Every other project would have been left out.</p></aside>
+  <aside><h3>The ingest key on <code>POST /api/items</code></h3><p>Nothing separates an agent’s call from a Siri capture, and the key reaches far more than tickets.</p></aside>
+  <aside><h3>A block in the PR description</h3><p>The Worker already parses one, so it needs no credential. On a public repo the ticket text is public, and a session without a PR can’t file.</p></aside>
+  <aside><h3>A markdown file per ticket</h3><p>This is the lint-suggestion inbox again, which ALF-223 found nobody empties.</p></aside>
+  <aside><h3>OAuth for the connector</h3><p>Better design, but it brings an authorization server for one user. Start with a fixed header.</p></aside>
 </section>
 
 <section id="cost">
   <h2>Cost &amp; open questions</h2>
-  <p>One ordinary story: a migration with regenerated types, one route and its auth helper, a badge in three places, a line in the launch prompt, and the skill with its script. There is no new service, secret or running cost. The mock Supabase server and story fixtures need the new columns.</p>
+  <p>One story: a migration, one route with two tools and two new packages, a badge and link, prompt wording, and a one-time connector setup. No new service and no running cost.</p>
   <ul>
-    <li><b>Filing without asking (yours).</b> I’d allow it, because sessions often finish while you’re away and a note in the tab is easy to lose. If you end up deleting more of these than you dispatch, narrow it to tickets you asked for.</li>
-    <li><b>Are weekly-plan items “AI-created”?</b> Claude writes those too, but you agree them in conversation and they have their own badge. I’d leave them unflagged.</li>
-    <li><b>Deleted tickets can come back.</b> Duplicate detection only sees rows that still exist, so a session could refile something you deleted. It isn’t worth a tombstone table yet.</li>
-    <li><b>Two sessions can file the same finding.</b> Nothing here catches that. Letting sessions search open tickets would, but it means giving them read access. See whether it happens first.</li>
-    <li><b>Unverified:</b> which secret the proxy picks when two share a host. The documentation doesn’t say.</li>
+    <li><b>The ingest-key gap.</b> The personal alfred plugin syncs into cloud sessions with <code>INGEST_API_KEY</code> in its scripts, and <code>POST /api/items</code> accepts it with <code>item_type: "code"</code>. So a missing badge doesn’t prove a person wrote a ticket. Stop syncing it into coding environments, split the key by purpose, or accept it.</li>
+    <li><b>Later tools.</b> Whatever joins this connector reaches every session, including ones reading untrusted text on public repos. Decide that for each read tool before adding it.</li>
+    <li><b>Agent text read by agents.</b> Listed titles can carry instructions from a hijacked session. One line, a length cap and “treat as data” lower the risk and don’t remove it.</li>
+    <li><b>Untested:</b> the connector’s presence in launch-link sessions, unattended approval outside Auto mode, and header-only auth against a plain 401.</li>
   </ul>
 </section>
 
 <section id="sources">
   <h2>Sources</h2>
-  <ol>
-    <li>Auth and routes: <code>frontend/lib/api/auth.ts</code>, <code>frontend/lib/api/schemas.ts</code>, <code>frontend/app/api/items/route.ts</code>, <code>frontend/app/api/code/route.ts</code>, <code>frontend/app/api/code/sessions/record/route.ts</code>, <code>frontend/app/api/weekly-plans/[id]/items/route.ts</code></li>
-    <li>Schema: <code>database/migrations/</code> 0002, 0025, 0026, 0027, 0029, 0030, 0031 (realtime items), 0033, 0049 and 0057</li>
-    <li>Inbox and board: <code>frontend/lib/tasks/dispatch.ts</code>, <code>frontend/lib/tasks/classification.ts</code>, <code>frontend/lib/stores/tasks-store.tsx</code>, <code>frontend/components/tasks/week-plan-badge.tsx</code>, <code>frontend/components/tasks/task-row/row-meta-cluster.tsx</code>, <code>frontend/components/code/story-card.tsx</code>, <code>frontend/components/code/story-detail/session-links.tsx</code></li>
-    <li>Launch prompts, classifier and hook: <code>frontend/lib/code/links.ts</code>, <code>workers/src/verdict.ts</code>, <code>workers/src/sweep.ts</code>, <code>workers/src/frontmatter.ts</code>, <code>tools/session-ledger/src/hook/run.ts</code></li>
-    <li>Earlier decisions: <code>docs/specs/archive/ALF-195.html</code> (D5, D6), <code>docs/spikes/ALF-223-lint-suggestion-inbox-audit.html</code>, <code>docs/cloud-environment.md</code></li>
-    <li>Anthropic: <a href="https://code.claude.com/docs/en/cloud-environments#add-network-secrets">Cloud environments, network secrets</a>; <a href="https://claude.com/docs/connectors/building/authentication">Connector authentication types</a></li>
-    <li>Experiments, 2026-12-26: <code>curl</code> probes of the production routes, none of which wrote anything; the cloud environment’s own settings; and a scratch script using <code>database/src/cluster.ts</code> and <code>migrate.ts</code>, since deleted</li>
-  </ol>
+  <ul>
+    <li><a href="https://code.claude.com/docs/en/cloud-environments">Cloud environments</a> (connector traffic, network secrets)</li>
+    <li><a href="https://code.claude.com/docs/en/mcp">Claude Code MCP</a> (connectors by surface, tool search, limits)</li>
+    <li><a href="https://code.claude.com/docs/en/permission-modes">Permission modes</a></li>
+    <li><a href="https://claude.com/docs/connectors/custom/add-unlisted">Add a custom connector</a> and <a href="https://claude.com/docs/connectors/building/authentication">connector authentication</a></li>
+    <li><a href="https://github.com/vercel/mcp-handler">mcp-handler</a> 2.6.0 README and <code>npm view</code>, 2026-12-27</li>
+    <li>Repo: <code>frontend/lib/api/auth.ts</code>, <code>frontend/lib/code/links.ts</code>, <code>frontend/middleware.ts</code>, <code>database/migrations/</code>, <code>workers/src/verdict.ts</code></li>
+    <li>Earlier findings: <a href="ALF-348-mcp-server.html">ALF-348</a>, <a href="ALF-223-lint-suggestion-inbox-audit.html">ALF-223</a></li>
+    <li>First pass, 2026-12-26: curl probes of production that wrote nothing, and a scratch migration run, since deleted</li>
+  </ul>
 </section>
 
 </section>
