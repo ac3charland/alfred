@@ -5207,6 +5207,62 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const furtherReadingAppendResult = await attempt(
+    'append_further_reading_sent appends to the named destination only, once each in ' +
+      'first-occurrence order, and refuses any other destination',
+    async () => {
+      const { rows: pubRows } = await client.query<{ id: string }>(
+        `insert into reader_publications (handle, name, source)
+           values ('further@example.com', 'Further', 'owner') returning id`,
+      );
+      const publication = pubRows[0]?.id;
+      if (publication === undefined) throw new Error('could not seed a publication');
+      const { rows: postRows } = await client.query<{ id: string }>(
+        `insert into reader_posts (publication_id, account_key, gmail_message_id, title, received_at)
+           values ($1, 'gmail-personal', 'further-msg', 'Further Post', now()) returning id`,
+        [publication],
+      );
+      const post = postRows[0]?.id;
+      if (post === undefined) throw new Error('could not seed a post');
+
+      // As `authenticated`, so a missing grant to the owner's role fails here too.
+      const sent = async (destination: string, urls: string[]): Promise<string> => {
+        const { rows } = await asRole(client, 'authenticated', () =>
+          client.query<{ further_sent_reader: string[]; further_sent_instapaper: string[] }>(
+            `select further_sent_reader, further_sent_instapaper
+               from append_further_reading_sent($1, $2, $3::text[])`,
+            [post, destination, urls],
+          ),
+        );
+        const row = rows[0];
+        if (row === undefined) throw new Error('the append returned no row');
+        return `${row.further_sent_reader.join('|')} / ${row.further_sent_instapaper.join('|')}`;
+      };
+
+      const first = await sent('reader', ['z', 'a', 'z']);
+      if (first !== 'z|a / ') throw new Error(`first append gave ${first}`);
+      // Each destination dedupes against its own column: `a` went to the Reader, and still
+      // records as sent to Instapaper.
+      const second = await sent('instapaper', ['a', 'm']);
+      if (second !== 'z|a / a|m') throw new Error(`second append gave ${second}`);
+      const third = await sent('reader', ['a', 'b']);
+      if (third !== 'z|a|b / a|m') throw new Error(`third append gave ${third}`);
+
+      let refusal: string | undefined;
+      try {
+        await sent('kindle', ['q']);
+      } catch (error) {
+        refusal = error instanceof Error ? error.message : String(error);
+      }
+      if (refusal?.includes('unknown destination') !== true)
+        throw new Error(`an unknown destination was not refused: ${refusal ?? 'no error'}`);
+
+      await client.query(`delete from reader_posts where id = $1`, [post]);
+      await client.query(`delete from reader_publications where id = $1`, [publication]);
+      return 'z|a / → z|a / a|m → z|a|b / a|m → unknown destination refused';
+    },
+  );
+
   const wikiSearchResult = await attempt(
     'search_wiki_pages ranks a title hit above a body hit and marks matched words with chr(2)/' +
       'chr(3) (ALF-261)',
@@ -5342,6 +5398,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     wikiSendLogsCorrectionResult,
     wikiAppendIdeasResult,
     wikiAppendPicksResult,
+    furtherReadingAppendResult,
     wikiSearchResult,
   ];
 }
