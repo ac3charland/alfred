@@ -828,6 +828,57 @@ export const ledgerRowsSchema = z
     message: 'a batch may name each session_id once',
   });
 
+/** One model's usage on one side of a recorded session (see RecordedRow). */
+const recordedUsageSchema = z.strictObject({
+  requests: z.number().int().nonnegative(),
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cache_read: z.number().int().nonnegative(),
+  cache_write_5m: z.number().int().nonnegative(),
+  cache_write_1h: z.number().int().nonnegative(),
+  web_search: z.number().int().nonnegative(),
+});
+
+const recordedCount = z.number().int().nonnegative().optional();
+const recordedText = z.string().min(1).optional();
+
+/**
+ * POST /api/code/sessions/record — one write from a session's own recording hook
+ * (tools/session-ledger/src/hook), per hook event. Strict: no cost (alfred prices the usage
+ * itself), no PR outcome (the backfill's), and only the warning codes the hook owns.
+ * `record_code_session` decides which of these a write may actually change.
+ */
+export const recordedRowSchema = z.strictObject({
+  event: z.enum(['session-start', 'stop']),
+  session_id: z.string().regex(/^session_[A-Za-z0-9]+$/, 'session_id must be session_<id>'),
+  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, 'repo must be owner/name'),
+  session_created_at: z.iso.datetime({ offset: true }).optional(),
+  base_sha: recordedText,
+  builder_sha: z.string().min(1).nullable().optional(),
+  prompt: z.string().min(1).optional(),
+  skills: z
+    .array(z.strictObject({ path: z.string().min(1), blob_sha: z.string().min(1).nullable() }))
+    .optional(),
+  ref: recordedText,
+  model: recordedText,
+  served_model: recordedText,
+  effort_level: recordedText,
+  input_tokens: recordedCount,
+  output_tokens: recordedCount,
+  cache_read_tokens: recordedCount,
+  cache_write_tokens: recordedCount,
+  subagent_count: recordedCount,
+  usage_by_model: z
+    .strictObject({
+      main: z.record(z.string().min(1), recordedUsageSchema),
+      subagents: z.record(z.string().min(1), recordedUsageSchema),
+    })
+    .optional(),
+  warnings: z.array(z.enum(['start_unrecorded', 'subagents_unreadable'])),
+});
+
+export type RecordedRow = z.infer<typeof recordedRowSchema>;
+
 // ---------------------------------------------------------------------------
 // Comms (the communication firewall)
 //
