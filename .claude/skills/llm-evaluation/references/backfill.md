@@ -107,9 +107,9 @@ Every null in a row names its reason here or, for the recording codes, in
 
 | Code | Meaning |
 | --- | --- |
-| `no_pr` | no PR description links the session |
+| `no_pr` | no PR from the repo's own branches links the session |
 | `no_alfred_block` | the linked PR has no parseable `alfred` block, so no ref and no lane |
-| `extra_prs` | other PRs also link the session; the earliest one with a block owns the row |
+| `extra_prs` | other PRs from the repo's own branches also link the session; the earliest one with a block owns the row |
 | `ref_from_title` | the ref came from the session title (sessions with no PR, known refs only) |
 | `story_missing` | the ref isn't among today's stories or epics, so the prompt couldn't be rebuilt |
 | `builder_missing` | the lane's builder didn't exist in `links.ts` at that commit |
