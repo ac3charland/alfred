@@ -83,6 +83,14 @@ describe('EpicSpecModal', () => {
     expect(screen.queryByTestId('spec-markdown')).not.toBeInTheDocument();
   });
 
+  it('frames an .html epic spec that opens with no doctype', () => {
+    const html = '<meta charset="utf-8">\n<h1>ALF-12 — Epic plan</h1>';
+    renderModal(makeEpic({ spec_path: 'docs/specs/epics/ALF-12.html', spec_markdown: html }));
+
+    expect(screen.getByTestId('spec-html')).toHaveAttribute('srcdoc', html);
+    expect(screen.queryByTestId('spec-markdown')).not.toBeInTheDocument();
+  });
+
   it('renders a markdown epic spec as prose', () => {
     renderModal(
       makeEpic({

@@ -37,6 +37,7 @@ export function SpecBody({ story }: { story: CodeStory }) {
   return (
     <SpecView
       spec={story.spec_markdown}
+      path={story.spec_path}
       repoUrl={viewInRepoUrl(story)}
       heading={heading}
       emptyCopy={emptyCopy}

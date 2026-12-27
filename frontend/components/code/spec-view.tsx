@@ -6,14 +6,16 @@ import remarkGfm from 'remark-gfm';
 import { SECTION_HEADING_CLASS } from '@/components/code/story-detail/layout';
 import { PrLink } from '@/components/code/story-detail/pr-link';
 // Refinement now produces self-contained HTML plans (see the refinement skill), but specs
-// snapshotted before that are markdown — sniff the head so each renders in the right mode.
+// snapshotted before that are markdown, so each renders in its own mode.
 // (`spec_markdown` is the snapshot column; it holds whichever format the merged spec file was.)
-import { looksLikeHtmlDocument } from '@/lib/html-document';
+import { isHtmlDocument } from '@/lib/html-document';
 import { cn } from '@/lib/utils';
 
 export interface SpecViewProperties {
   /** The snapshotted spec body (HTML or markdown), or `null` when nothing is snapshotted yet. */
   spec: string | null;
+  /** The file the body came from, whose extension says how to render it. */
+  path: string | null;
   /** The sha-pinned "View in repo" link, or `undefined` when there is no recorded spec path. */
   repoUrl: string | undefined;
   /**
@@ -42,6 +44,7 @@ export interface SpecViewProperties {
  */
 export function SpecView({
   spec,
+  path,
   repoUrl,
   emptyCopy,
   heading = 'Spec',
@@ -57,7 +60,7 @@ export function SpecView({
             : `No ${heading.toLowerCase()} snapshot yet — open it in the repo via the link above.`}
         </p>
       ) : (
-        <SpecDocument spec={spec} heading={heading} />
+        <SpecDocument spec={spec} path={path} heading={heading} />
       )}
     </div>
   );
@@ -88,14 +91,16 @@ export function SpecHeading({
  */
 export function SpecDocument({
   spec,
+  path,
   heading,
   fill = false,
 }: {
   spec: string;
+  path: string | null;
   heading: string;
   fill?: boolean;
 }) {
-  return looksLikeHtmlDocument(spec) ? (
+  return isHtmlDocument(spec, path) ? (
     <iframe
       data-testid="spec-html"
       title={`Rendered ${heading.toLowerCase()}`}

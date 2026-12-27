@@ -1,4 +1,4 @@
-import { looksLikeHtmlDocument } from '@/lib/html-document';
+import { isHtmlDocument } from '@/lib/html-document';
 
 /**
  * What to call a spec document in a list of things to open: an HTML spec's `<title>`, a markdown
@@ -9,7 +9,7 @@ import { looksLikeHtmlDocument } from '@/lib/html-document';
  * which also decodes entities and collapses whitespace in the title.
  */
 export function specTitle(spec: string, specPath: string | null, fallback: string): string {
-  const fromDocument = looksLikeHtmlDocument(spec) ? htmlTitle(spec) : markdownTitle(spec);
+  const fromDocument = isHtmlDocument(spec, specPath) ? htmlTitle(spec) : markdownTitle(spec);
   if (fromDocument !== '') return fromDocument;
   const fileName = specPath?.split('/').pop();
   return fileName === undefined || fileName === '' ? fallback : fileName;

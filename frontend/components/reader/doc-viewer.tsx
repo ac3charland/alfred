@@ -137,6 +137,7 @@ export function DocViewer({
         <SpecDocument
           key={load.version}
           spec={load.text}
+          path={doc.path}
           heading={doc.kind === 'spec' ? 'Spec' : 'Findings'}
           fill
         />

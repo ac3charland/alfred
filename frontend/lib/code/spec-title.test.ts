@@ -13,6 +13,12 @@ describe('specTitle', () => {
     );
   });
 
+  it('reads the <title> of an .html spec that has no doctype or <html>', () => {
+    const html = '<meta charset="utf-8">\n<title>BMX-3 — Feature exploration</title>';
+
+    expect(specTitle(html, 'specs/BMX-3.html', 'Spec')).toBe('BMX-3 — Feature exploration');
+  });
+
   it('decodes entities and collapses whitespace in an HTML title', () => {
     const html =
       '<html><head><title>\n  Fish &amp; chips\n  on a &lt;plate&gt;\n</title></head></html>';
