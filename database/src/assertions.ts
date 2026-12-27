@@ -41,7 +41,7 @@ const READER_CANDIDATES_OTHER_ACCOUNT = 'facade00-0000-4000-8000-000000000002';
  * GRANTs apply as `role` (not the superuser session), so this is what exercises the real
  * authorization a browser hits. The role names are code literals, never user input.
  */
-async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
+export async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
   await client.query(`set role ${role}`);
   try {
     return await fn();
@@ -3362,7 +3362,8 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
       // Every row on the SAME second, which is what the daemon's pre-nanosecond chat.db branch
       // produces for a rapid exchange. A `received_at < target.received_at` predicate returns
       // NOTHING here — the classifier would be shown no transcript at all for the newest message.
-      const at = '2026-09-09T12:00:00Z';
+      // Whole seconds, an hour ago: recent enough that no retention sweep reaches these rows.
+      const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000).toISOString();
       for (const source of ['t1', 't2', 't3', 't4']) {
         await client.query(
           `insert into comm_messages (account_id, source_id, thread_key, direction, sender_handle,
