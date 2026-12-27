@@ -8,9 +8,16 @@ import { fileURLToPath } from 'node:url';
 
 export const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '__fixtures__');
 
-/** The environment minus anything that would point git at a repo other than its `cwd`. */
+/**
+ * The environment minus anything that would point git at a repo other than its `cwd`, with fixed
+ * commit dates so the fixture's shas are the same on every machine.
+ */
 function cleanEnv(): Record<string, string | undefined> {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    GIT_AUTHOR_DATE: '2026-10-01T00:00:00Z',
+    GIT_COMMITTER_DATE: '2026-10-01T00:00:00Z',
+  };
 }
 
 export function git(dir: string, ...args: string[]): string {

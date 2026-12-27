@@ -56,6 +56,19 @@ describe('usage', () => {
     expect(summary.totals.output).toBe(12);
   });
 
+  it('counts entries without any id once each, even at the same line of two files', () => {
+    const anonymous = JSON.stringify({
+      type: 'assistant',
+      message: { model: 'claude-opus-5-5', usage: { output_tokens: 5 } },
+    });
+    const agents = path.join(dir, 'session', 'subagents');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(path.join(agents, 'agent-a.jsonl'), anonymous);
+    writeFileSync(path.join(agents, 'agent-b.jsonl'), anonymous);
+
+    expect(read([anonymous]).totals.output).toBe(15);
+  });
+
   it('splits the cache write by lifetime, counting an unsplit write as 5-minute', () => {
     const summary = read([
       assistant({

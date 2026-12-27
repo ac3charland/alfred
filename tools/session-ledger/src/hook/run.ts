@@ -38,6 +38,7 @@ export interface HookDeps {
 
 interface StartState {
   base_sha?: string;
+  builder_sha?: string | null;
 }
 
 interface Session {
@@ -118,7 +119,8 @@ function requireRepo(projectDir: string): string {
 function startRow(deps: HookDeps, session: Session): RecordedRow {
   const git = gitAt(session.projectDir);
   const base = headSha(git);
-  const state: StartState = base === undefined ? {} : { base_sha: base };
+  const builder = builderSha(git);
+  const state: StartState = base === undefined ? {} : { base_sha: base, builder_sha: builder };
   mkdirSync(deps.stateDir, { recursive: true });
   writeFileSync(stateFile(deps, session), JSON.stringify(state));
   return {
@@ -126,7 +128,7 @@ function startRow(deps: HookDeps, session: Session): RecordedRow {
     session_id: session.id,
     repo: requireRepo(session.projectDir),
     base_sha: base,
-    builder_sha: builderSha(git),
+    builder_sha: builder,
     session_created_at: deps.now().toISOString(),
     warnings: [],
   };
@@ -138,17 +140,33 @@ async function stopRow(deps: HookDeps, session: Session): Promise<RecordedRow> {
   if (typeof input.transcript_path !== 'string') throw new TypeError('no transcript_path');
   const transcript = readTranscript(input.transcript_path);
 
-  const { base_sha: base } = readState(deps, session);
+  const { base_sha: base, builder_sha: builder } = readState(deps, session);
   const warnings: HookWarning[] = [];
   if (base === undefined) warnings.push('start_unrecorded');
   if (transcript.subagentsUnreadable) warnings.push('subagents_unreadable');
 
-  const { prompt, totals } = transcript;
+  const { prompt, totals, usageByModel } = transcript;
+  // No main-thread response counted means the transcript wasn't understood. Unknown is not zero:
+  // a zero usage would be stored as the session's, and no backfill could correct it.
+  const usage =
+    Object.keys(usageByModel.main).length === 0
+      ? {}
+      : {
+          input_tokens: totals.input,
+          output_tokens: totals.output,
+          cache_read_tokens: totals.cacheRead,
+          cache_write_tokens: totals.cacheWrite,
+          subagent_count: transcript.subagentCount,
+          usage_by_model: usageByModel,
+        };
   return {
     event: 'stop',
     session_id: session.id,
     repo: requireRepo(session.projectDir),
     session_created_at: transcript.sessionCreatedAt,
+    // Repeated from the start, in case that write never arrived.
+    base_sha: base,
+    builder_sha: builder,
     prompt,
     skills:
       prompt === undefined || base === undefined
@@ -158,12 +176,7 @@ async function stopRow(deps: HookDeps, session: Session): Promise<RecordedRow> {
     model: transcript.model,
     served_model: transcript.servedModel,
     effort_level: transcript.effort ?? deps.env['CLAUDE_EFFORT'],
-    input_tokens: totals.input,
-    output_tokens: totals.output,
-    cache_read_tokens: totals.cacheRead,
-    cache_write_tokens: totals.cacheWrite,
-    subagent_count: transcript.subagentCount,
-    usage_by_model: transcript.usageByModel,
+    ...usage,
     warnings,
   };
 }

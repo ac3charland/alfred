@@ -31,6 +31,7 @@ export interface RecordedRow {
   session_id: string;
   repo: string;
   session_created_at?: string | undefined;
+  /** The commit the session started on, repeated on every write once the start captured it. */
   base_sha?: string | undefined;
   /** Null when the builder's last change is older than the shallow history reaches. */
   builder_sha?: string | null | undefined;

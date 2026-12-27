@@ -69,7 +69,7 @@ function entriesOf(file: string): Entry[] {
 }
 
 /** The API responses in one file, by message id; the last entry of each wins. */
-function responsesOf(entries: readonly Entry[]): Map<string, Response> {
+function responsesOf(entries: readonly Entry[], file: string): Map<string, Response> {
   const responses = new Map<string, Response>();
   for (const [index, entry] of entries.entries()) {
     if (entry['type'] !== 'assistant') continue;
@@ -77,7 +77,7 @@ function responsesOf(entries: readonly Entry[]): Map<string, Response> {
     const model = text(message['model']);
     const usage = message['usage'];
     if (model === undefined || model === SYNTHETIC_MODEL || !isObject(usage)) continue;
-    const id = text(message['id']) ?? text(entry['requestId']) ?? `line-${String(index)}`;
+    const id = text(message['id']) ?? text(entry['requestId']) ?? `${file}:${String(index)}`;
     responses.set(id, { model, usage });
   }
   return responses;
@@ -170,13 +170,13 @@ export function readTranscript(file: string): TranscriptSummary {
       add(into, response);
     }
   };
-  tally(responsesOf(entries), usageByModel.main);
+  tally(responsesOf(entries, file), usageByModel.main);
 
   const subagents = subagentFiles(file);
   let unreadable = subagents.unreadable;
   for (const subagent of subagents.files) {
     try {
-      tally(responsesOf(entriesOf(subagent)), usageByModel.subagents);
+      tally(responsesOf(entriesOf(subagent), subagent), usageByModel.subagents);
     } catch {
       unreadable = true;
     }

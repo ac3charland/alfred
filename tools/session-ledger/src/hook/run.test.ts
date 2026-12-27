@@ -174,6 +174,42 @@ describe('stop', () => {
     expect(posted[1]?.body['skills']).toEqual(CONTRACT['skills']);
   });
 
+  it('sends the starting commit again, so a lost session-start write is healed', async () => {
+    const lost = harness({ status: 500 });
+    await runHook('session-start', lost.deps);
+    const { deps, posted } = harness();
+
+    await runHook('stop', deps);
+
+    expect(posted[0]?.body).toMatchObject({
+      base_sha: repo.head,
+      builder_sha: repo.builder,
+      warnings: [],
+    });
+  });
+
+  it.each([
+    ['an unrecognised entry shape', '{"type":"assistant-v2","tokens":12}'],
+    [
+      'nothing but the CLI’s own error entry',
+      '{"type":"assistant","message":{"id":"m","model":"<synthetic>","usage":{}}}',
+    ],
+  ])('leaves usage unknown, not zero, for %s', async (_label, line) => {
+    const { deps, posted } = harness();
+    await runHook('session-start', deps);
+    const bare = path.join(world, 'unknown.jsonl');
+    writeFileSync(bare, `${line}\n`);
+
+    await runHook('stop', {
+      ...deps,
+      readInput: () => Promise.resolve(JSON.stringify({ transcript_path: bare })),
+    });
+
+    for (const key of ['input_tokens', 'output_tokens', 'usage_by_model', 'subagent_count']) {
+      expect(posted[1]?.body).not.toHaveProperty(key);
+    }
+  });
+
   it('sends no skills or base when the start was never recorded, and says so', async () => {
     const { deps, posted } = harness();
 
@@ -181,6 +217,7 @@ describe('stop', () => {
 
     expect(posted[0]?.body).not.toHaveProperty('skills');
     expect(posted[0]?.body).not.toHaveProperty('base_sha');
+    expect(posted[0]?.body).not.toHaveProperty('builder_sha');
     expect(posted[0]?.body).toMatchObject({ warnings: ['start_unrecorded'], ref: 'ALF-310' });
   });
 

@@ -6,7 +6,8 @@ import { logFailure, runHook } from './run.ts';
 import type { HookDeps } from './run.ts';
 
 /**
- * The entry point .claude/settings.json runs: `cli.ts <session-start|stop> [--dry-run]`.
+ * The entry point the hooks in settings-hooks.json run:
+ * `cli.ts <session-start|stop> [--dry-run]`.
  * `--dry-run` prints the body instead of posting it. It always exits 0 — exit 2 from a Stop hook
  * would hold the session open.
  */
