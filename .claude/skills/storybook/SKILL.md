@@ -479,6 +479,10 @@ See the `withVisualFrame` decorator + `VISUAL_TARGET` in
 screen), the threshold can't see a lone control **resize** either — a close button growing
 24px → 44px moved ~0.7% and passed green; pin that with a Playwright `boundingBox()` assertion.
 
+**A `position: fixed` element (the toast viewport) lands outside a frame crop.** Give the frame
+`[transform:translateZ(0)]` so it positions inside; Tailwind v4's bare `transform` class sets
+nothing, and the capture silently omits the toast.
+
 **Skip the autodocs Docs entry.** `tags: ['autodocs']` generates a separate `*--docs`
 entry that renders every story at once. Guard `postVisit` with
 `if (storyContext.tags.includes('docs')) return;` or it screenshots the whole docs page.
