@@ -1,6 +1,12 @@
 import { makeReaderArticle, makeReaderPost, makeResearchPost } from '@/lib/reader/fixtures';
 
-import { NOTHING_TO_SEND, NOT_CONFIGURED, REPORT_NOT_ARRIVED, sendUnavailable } from './send';
+import {
+  ARTICLE_NOT_ARRIVED,
+  NOTHING_TO_SEND,
+  NOT_CONFIGURED,
+  REPORT_NOT_ARRIVED,
+  sendUnavailable,
+} from './send';
 
 const PUBLICATION_ID = '00000000-0000-4000-8000-000000000001';
 
@@ -46,10 +52,19 @@ describe('sendUnavailable', () => {
     expect(NOTHING_TO_SEND).toBe('No link and no stored text to send.');
   });
 
+  it('waits for an article whose text has not been fetched yet', () => {
+    expect(sendUnavailable(makeReaderArticle({ word_count: 0 }), true)).toBe(ARTICLE_NOT_ARRIVED);
+    expect(ARTICLE_NOT_ARRIVED).toBe("The article hasn't arrived yet.");
+  });
+
   it('is available for an Instapaper article whenever the deployment is configured', () => {
     // Its send moves the owner's own bookmark back to Unread, so neither a link nor a body has
     // to be in hand.
-    const article = makeReaderArticle({ canonical_url: null, word_count: 0 });
+    const article = makeReaderArticle({
+      canonical_url: null,
+      word_count: 0,
+      summary_state: 'failed',
+    });
     expect(sendUnavailable(article, true)).toBeUndefined();
     expect(sendUnavailable(article, false)).toBe(NOT_CONFIGURED);
   });
