@@ -83,9 +83,9 @@ describe('sendTelegram', () => {
     [
       500,
       { ok: false, description: 'Internal' },
-      { kind: 'transient', error: 'HTTP 500: Internal' },
+      { kind: 'unconfirmed', error: 'HTTP 500: Internal' },
     ],
-    [502, {}, { kind: 'transient', error: 'HTTP 502' }],
+    [502, {}, { kind: 'unconfirmed', error: 'HTTP 502' }],
     [
       401,
       { ok: false, description: 'Unauthorized' },
@@ -106,7 +106,7 @@ describe('sendTelegram', () => {
       { ok: false, description: 'Conflict' },
       { kind: 'rejected', error: 'HTTP 409: Conflict' },
     ],
-    [200, { ok: true }, { kind: 'rejected', error: 'HTTP 200' }],
+    [200, { ok: true }, { kind: 'unconfirmed', error: 'HTTP 200' }],
   ])('maps HTTP %i to its outcome without a resend', async (status, body, outcome) => {
     const spy = spyOnFetch().mockResolvedValue(reply(status, body));
 
@@ -118,12 +118,12 @@ describe('sendTelegram', () => {
     spyOnFetch().mockResolvedValue(new Response('<html>bad gateway</html>', { status: 502 }));
 
     await expect(sendTelegram(env, 'h', 'p')).resolves.toEqual({
-      outcome: { kind: 'transient', error: 'HTTP 502' },
+      outcome: { kind: 'unconfirmed', error: 'HTTP 502' },
       requests: 1,
     });
   });
 
-  it('counts a network failure as transient, with the token scrubbed from its message', async () => {
+  it('reports a network failure as unconfirmed, with the token scrubbed from its message', async () => {
     // Some runtimes build a fetch error's message from the URL — which carries the token.
     spyOnFetch().mockRejectedValue(
       new TypeError(`fetch failed: https://api.telegram.org/bot${TOKEN}/sendMessage`),
@@ -132,10 +132,21 @@ describe('sendTelegram', () => {
     const { outcome } = await sendTelegram(env, 'h', 'p');
 
     expect(outcome).toEqual({
-      kind: 'transient',
+      kind: 'unconfirmed',
       error: 'TypeError: fetch failed: https://api.telegram.org/bot<redacted>/sendMessage',
     });
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+  });
+
+  it('is unconfirmed when the plain-text resend never answers', async () => {
+    spyOnFetch()
+      .mockResolvedValueOnce(reply(400, { ok: false, description: "can't parse entities" }))
+      .mockRejectedValueOnce(new DOMException('aborted', 'TimeoutError'));
+
+    await expect(sendTelegram(env, 'h', 'p')).resolves.toEqual({
+      outcome: { kind: 'unconfirmed', error: 'TimeoutError: aborted' },
+      requests: 2,
+    });
   });
 
   it('times a hung request out rather than holding the tick', async () => {

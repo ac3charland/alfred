@@ -8,25 +8,29 @@
  * in claim order. How a failed send is handled:
  *
  *   sent           stamp sent_at, Telegram's message id and the text.
+ *   unconfirmed    a timeout, network failure or 5xx: Telegram may have delivered it. Count the
+ *                  attempt, abandon the claim so it is never resent, and stop the tick — the
+ *                  claims not yet tried wait, rather than meet the same trouble.
  *   rate_limited   stop the tick; the claim stays unsent with no attempt counted, so the next tick
  *                  retries it. Telegram's per-chat rate is handled here, not by sleeping.
- *   transient      count the attempt and carry on; the RPC re-returns the claim next tick.
- *   rejected       the same — a 400 that survived the plain-text resend.
+ *   rejected       Telegram refused it (a 400 that survived the plain-text resend): count the
+ *                  attempt and carry on; the RPC re-returns the claim next tick.
  *   systemic       a bad token or chat id, or a chat the bot cannot write to: every later send
  *                  would fail the same way, so stop with a banner and count nothing. Each tick
  *                  until it is fixed still spends one send (and logs the banner) finding that out;
  *                  fixing it within the hour delivers everything claimed meanwhile.
  *
- * Delivery is at most once. Every claim the tick hands back unsent — a counted failure, a rate
- * limit, a systemic stop, or one it never reached — is released, so the next tick retries it. The
- * one claim it never releases is a ping Telegram accepted but whose recording PATCH failed: its
- * lease runs out and the RPC abandons it, rather than send it a second time.
+ * Delivery is at most once. A claim is released, and so retried, only when it is certain nothing
+ * was delivered: a refusal, a rate limit, a systemic stop, or one the tick never sent. A claim
+ * Telegram accepted or may have, whose recording PATCH then fails, is never released: its lease
+ * runs out and the RPC abandons it, rather than send it a second time.
  */
 import { DIGEST_BUILD_REQUESTS, type DigestEnv, composeDigest } from '../digest/compose';
 import { type TelegramEnv, sendTelegram } from '../telegram';
 import { type PingText, buildCommsAsap, buildTaskDue } from './format';
 import {
   type NotificationClaim,
+  abandonUnconfirmed,
   claimNotifications,
   markSent,
   recordFailedAttempt,
@@ -93,7 +97,10 @@ export interface NotifyTickSummary {
   claimed: number;
   sent: number;
   failed: number;
-  /** Failed sends that used a claim's last attempt; the next tick's RPC abandons them. */
+  /**
+   * Failed claims that will not be tried again: an unconfirmed send, or a last attempt used (the
+   * next tick's RPC abandons those).
+   */
   abandoned: number;
   aborted: boolean;
   failures: string[];
@@ -165,8 +172,8 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
   let spent = 1;
   /** Claims whose outcome is recorded: sent, or a counted (and released) failure. */
   const settled = new Set<string>();
-  /** A claim Telegram accepted whose recording failed: left leased, so it is never resent. */
-  let sentUnrecorded: string | undefined;
+  /** A claim Telegram may hold, not yet marked sent: left leased, so it is never resent. */
+  let maybeDelivered: string | undefined;
 
   try {
     for (const claim of claims) {
@@ -201,17 +208,29 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
 
       if (outcome.kind === 'sent') {
         spent += 1;
-        sentUnrecorded = claim.id;
+        maybeDelivered = claim.id;
         await markSent(env, claim.id, {
           at: new Date(),
           messageId: outcome.messageId,
           // What Telegram received: the HTML, unless the plain-text resend is what got through.
           text: requests === 2 ? text.plain : text.html,
         });
-        sentUnrecorded = undefined;
+        maybeDelivered = undefined;
         settled.add(claim.id);
         result.sent += 1;
         continue;
+      }
+      if (outcome.kind === 'unconfirmed') {
+        spent += 1;
+        // Before the PATCH: if it fails, the claim must still not be released.
+        maybeDelivered = claim.id;
+        await abandonUnconfirmed(env, claim.id, claim.attempts, outcome.error, new Date());
+        result.failed += 1;
+        result.abandoned += 1;
+        result.failures.push(
+          `${claim.kind} ${claim.id}: not resent, Telegram may have it — ${outcome.error}`,
+        );
+        break;
       }
       if (outcome.kind === 'rate_limited') {
         const wait =
@@ -230,13 +249,13 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
       settled.add(claim.id);
     }
   } catch (error) {
-    // A recording PATCH failed. A ping that went out stays leased (and is abandoned, not resent);
-    // everything else unrecorded is released below and retried.
+    // A recording PATCH failed. A ping that may have gone out stays leased (and is abandoned, not
+    // resent); everything else unrecorded is released below and retried.
     result.aborted = true;
     result.failures.push(`record failed: ${message(error)}`);
   }
 
-  const unsent = claims.filter((claim) => !settled.has(claim.id) && claim.id !== sentUnrecorded);
+  const unsent = claims.filter((claim) => !settled.has(claim.id) && claim.id !== maybeDelivered);
   if (unsent.length > 0) {
     try {
       await releaseClaims(

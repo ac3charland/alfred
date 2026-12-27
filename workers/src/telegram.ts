@@ -8,6 +8,9 @@
  *
  * Outcomes branch on the HTTP status, not the body's `error_code`, which the Bot API documents as
  * "subject to change".
+ *
+ * `sendMessage` takes no idempotency key and a bot cannot read its own messages back, so a send
+ * whose reply is lost can never be checked: only a 429 or another 4xx proves nothing was delivered.
  */
 
 /** The bindings a send needs: the token BotFather issued and the owner's chat with the bot. */
@@ -20,8 +23,11 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** 5xx, a network failure or a timeout: worth another try on a later tick. */
-  | { kind: 'transient'; error: string }
+  /**
+   * No answer either way — a timeout, a network failure, a 5xx or an unreadable 2xx. Telegram may
+   * have delivered the message, so sending it again risks a second copy.
+   */
+  | { kind: 'unconfirmed'; error: string }
   /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
   | { kind: 'rejected'; error: string }
   /** 401/403/404, or a 400 "chat not found": a bad token or chat id, or a chat the bot can't write to. */
@@ -109,7 +115,7 @@ function isWrongChat(reply: Reply): boolean {
 }
 
 function toOutcome(reply: Reply): TelegramOutcome {
-  if (reply.status === 'network') return { kind: 'transient', error: reply.error };
+  if (reply.status === 'network') return { kind: 'unconfirmed', error: reply.error };
 
   const { status, body } = reply;
   const error = `HTTP ${String(status)}${body.description === undefined ? '' : `: ${body.description}`}`;
@@ -123,7 +129,8 @@ function toOutcome(reply: Reply): TelegramOutcome {
       : { kind: 'rate_limited', retryAfter };
   }
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
-  if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
-  return { kind: 'rejected', error };
+  // A 4xx is Telegram refusing the request. Anything else — a 5xx, or a 2xx whose body was lost
+  // or names no message — leaves open that it was delivered.
+  if (status >= 400 && status < 500) return { kind: 'rejected', error };
+  return { kind: 'unconfirmed', error };
 }
