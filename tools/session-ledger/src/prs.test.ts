@@ -1,6 +1,8 @@
 import { fetchPulls, linkSessions, prState, sessionIdsIn } from './prs.ts';
 import type { PullRequest } from './prs.ts';
 
+const OWN = { full_name: 'ac3charland/alfred' };
+
 function pull(overrides: Partial<PullRequest> = {}): PullRequest {
   return {
     number: 1,
@@ -10,7 +12,8 @@ function pull(overrides: Partial<PullRequest> = {}): PullRequest {
     merged_at: '2026-09-02T00:00:00Z',
     closed_at: '2026-09-02T00:00:00Z',
     body: null,
-    head: { sha: 'f'.repeat(40) },
+    head: { sha: 'f'.repeat(40), repo: OWN },
+    base: { repo: OWN },
     ...overrides,
   };
 }
@@ -88,6 +91,32 @@ describe('linkSessions', () => {
     const link = links.get('session_01Alpha');
     expect(link?.pr.number).toBe(11);
     expect(link?.extraPrs).toEqual([10, 12]);
+  });
+
+  // The repo is public: a stranger's fork PR can carry any session link and any block.
+  it.each([
+    ['a fork', { full_name: 'stranger/alfred' }],
+    ['a deleted fork', null],
+  ])('never gives a session to a PR from %s, or lists it as an extra', (_name, repo) => {
+    const links = linkSessions([
+      pull({ number: 3, body: 'claude.ai/code/session_01Alpha' }),
+      pull({
+        number: 4,
+        body: `${BLOCK('ALF-9')}\nclaude.ai/code/session_01Alpha claude.ai/code/session_02Beta`,
+        head: { sha: 'e'.repeat(40), repo },
+      }),
+    ]);
+    expect(links.get('session_01Alpha')?.pr.number).toBe(3);
+    expect(links.get('session_01Alpha')?.extraPrs).toEqual([]);
+    expect(links.has('session_02Beta')).toBe(false);
+  });
+
+  it.each([
+    ['base.repo', { base: {} }],
+    ['head.repo', { head: { sha: 'e'.repeat(40) } }],
+  ])('refuses a list trimmed of %s, rather than dropping every PR as a fork', (field, trim) => {
+    const trimmed = { ...pull({ number: 8 }), ...trim } as unknown as PullRequest;
+    expect(() => linkSessions([trimmed])).toThrow(`PR 8 has no ${field}`);
   });
 
   it('falls back to the earliest PR when none has a block', () => {

@@ -16,7 +16,9 @@ export interface PullRequest {
   merged_at: string | null;
   closed_at: string | null;
   body: string | null;
-  head: { sha: string };
+  /** `repo` is null once a fork is deleted. */
+  head: { sha: string; repo: { full_name: string } | null };
+  base: { repo: { full_name: string } };
 }
 
 export interface SessionLink {
@@ -40,13 +42,30 @@ export function prState(pr: PullRequest): 'merged' | 'closed' | 'open' {
 }
 
 /**
+ * Whether the PR's branch is in the repo itself. Anyone can open a PR from a fork of a public repo,
+ * so a fork's description proves nothing about which session or ticket it belongs to.
+ */
+function isFromOwnBranch(pr: PullRequest): boolean {
+  // A `--pulls` file can be trimmed. A missing repo isn't a fork (a deleted fork's is null), and
+  // reading it as one would silently drop every PR.
+  for (const side of ['base', 'head'] as const) {
+    const { repo } = pr[side] as { repo?: unknown };
+    if (repo === undefined) {
+      throw new Error(`PR ${String(pr.number)} has no ${side}.repo; pass whole REST pull objects.`);
+    }
+  }
+  return pr.head.repo?.full_name === pr.base.repo.full_name;
+}
+
+/**
  * Session id → the PR that owns its row. When several PRs link one session, the earliest-created
  * PR with an `alfred` block owns it (the earliest PR of all when none has one), and the rest are
- * recorded as extras. When one PR links several sessions, each gets its own link to that PR.
+ * recorded as extras. When one PR links several sessions, each gets its own link to that PR. A PR
+ * from a fork never counts, as owner or extra.
  */
 export function linkSessions(pulls: readonly PullRequest[]): Map<string, SessionLink> {
   const candidates = new Map<string, PullRequest[]>();
-  for (const pr of pulls) {
+  for (const pr of pulls.filter((pull) => isFromOwnBranch(pull))) {
     for (const id of sessionIdsIn(pr.body)) {
       candidates.set(id, [...(candidates.get(id) ?? []), pr]);
     }
