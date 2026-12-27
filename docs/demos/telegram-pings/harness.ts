@@ -225,11 +225,11 @@ async function tick(): Promise<void> {
         return Response.json(rows);
       }
       if (url.pathname === '/rest/v1/notifications' && init?.method === 'PATCH') {
-        const id = (url.searchParams.get('id') ?? '').replace(/^eq\./, '');
+        const ids = (url.searchParams.get('id') ?? '').replace(/^(eq\.|in\.\()|\)$/g, '').split(',');
         const columns = Object.keys(body);
         const sets = columns.map((column, index) => `${column} = $${String(index + 2)}`);
-        await db.query(`update notifications set ${sets.join(', ')} where id = $1`, [
-          id,
+        await db.query(`update notifications set ${sets.join(', ')} where id = any($1::uuid[])`, [
+          ids,
           ...columns.map((column) => body[column]),
         ]);
         return Response.json([{}]);
