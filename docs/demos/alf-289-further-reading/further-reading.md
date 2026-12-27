@@ -97,3 +97,38 @@ A post with no picks, and every post summarised under prompt v1, draws no sectio
 
 ## Not confirmed here
 Whether Instapaper's `bookmarks/add` (default `resolve_final_url`) follows a `substack.com/redirect/<uuid>` wrapper and returns the final URL could not be checked from this sandbox — there are no Instapaper credentials here. It is recorded as open in `docs/specs/epics/ALF-232-notes.md`.
+
+## 3. The send, live: the real route against the stand-in Instapaper
+The real Next app, booted against the E2E suite's in-memory Supabase and stand-in Instapaper (its `folders/list` answers one "To Reader" folder, id 77). **Send to Reader** looks the folder up and saves each link into it; **Send to Instapaper** saves to Unread with no folder; a link already sent anywhere is never saved again. Every save goes by URL with the summariser's title and note — no content, no tags.
+
+```bash
+docs/demos/alf-289-further-reading/with-app.sh 2>/dev/null
+```
+
+```output
+— Send to Reader: two links —
+POST further-reading {"destination":"reader","urls":["https://example.org/papers/sim-to-real-dexterous-manipulation","https://example.com/foldbench/v2-release-notes"]}
+  → 200
+  attempted 2 · unsent []
+  further_sent_reader     ["https://example.org/papers/sim-to-real-dexterous-manipulation","https://example.com/foldbench/v2-release-notes"]
+  further_sent_instapaper []
+
+— Send to Instapaper: one link —
+POST further-reading {"destination":"instapaper","urls":["https://example.net/essays/why-robotics-evals-dont-transfer"]}
+  → 200
+  attempted 1 · unsent []
+  further_sent_reader     ["https://example.org/papers/sim-to-real-dexterous-manipulation","https://example.com/foldbench/v2-release-notes"]
+  further_sent_instapaper ["https://example.net/essays/why-robotics-evals-dont-transfer"]
+
+— A repeat of a link already in the Reader: nothing is saved again —
+POST further-reading {"destination":"instapaper","urls":["https://example.org/papers/sim-to-real-dexterous-manipulation"]}
+  → 200
+  attempted 0 · unsent []
+  further_sent_reader     ["https://example.org/papers/sim-to-real-dexterous-manipulation","https://example.com/foldbench/v2-release-notes"]
+  further_sent_instapaper ["https://example.net/essays/why-robotics-evals-dont-transfer"]
+
+— What the stand-in Instapaper was sent, in order —
+  {"url":"https://example.org/papers/sim-to-real-dexterous-manipulation","title":"The sim-to-real gap in dexterous manipulation","description":"The paper behind the lead item.","folder_id":"77"}
+  {"url":"https://example.com/foldbench/v2-release-notes","title":"FoldBench v2 release notes","description":"The eval itself.","folder_id":"77"}
+  {"url":"https://example.net/essays/why-robotics-evals-dont-transfer","title":"Why most robotics evals don’t transfer","description":"The essay the issue argues with."}
+```

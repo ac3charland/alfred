@@ -284,7 +284,9 @@ what a reader who wasn't here needs.
   Instapaper credentials in the build sandbox). If it keeps the wrapper, a link sent to the Reader
   arrives with `substack.com` as its eyebrow (the To Reader leg's `siteOf` reads the bookmark's
   URL). Check on the first real Send to Reader.
-- **A partial send answers a `reason` beside `{ post, unsent }`** — the first failure's sentence up
-  to its advice ("Instapaper didn't answer") — so the toast can say why the rest didn't go.
+- **The send answers `attempted` and, on a partial send, `reason` beside `{ post, unsent }`** — how
+  many links it actually tried (it drops ones already sent or no longer listed), and the first
+  failure's sentence up to its advice — so the toast's "Sent k of n" counts what was tried and says
+  why the rest didn't go. The route exports `maxDuration = 60` over its ~35 s worst case.
 - **An article's stored HTML is never uploaded.** `restoreOrResave` drops `html` on every resave
   path, by URL or (with no URL) as the stored text, as before the To Reader leg kept the HTML.
