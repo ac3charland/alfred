@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-362 — Does the debugging skill change how bug sessions go?</title><style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · FINDINGS — what a findings document adds to the house stylesheet ═══ */
+#landed>.side~*+*{margin-top:.75rem}
+.detail aside{margin:0 0 .9rem;padding:.75rem 1rem;background:var(--wash);border-left:3px solid var(--rule)}
+.detail aside>h3:first-child{margin-top:0}
+.detail aside>:last-child{margin-bottom:0}
+.dg .v-ok rect{fill:color-mix(in srgb,var(--teal) 28%,var(--wash));stroke:var(--teal)}
+.dg .v-no rect{fill:color-mix(in srgb,var(--oxblood) 18%,var(--wash));stroke:var(--oxblood)}
+.dg .v-na rect{stroke-dasharray:3 3}
+
+</style>
+</head>
+<body>
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred Code · Spike findings</span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>362</span><span class="sep"> — </span><span class="ttl">Does the debugging skill change how bug sessions go?</span></h1>
+  <p class="change" id="answer">No. Nothing opens it: five of five sessions that had the skill skipped it. Forced to read it, two more sessions shipped the same flawed fix as the rest.</p>
+</header>
+
+<section class="sec" id="landed">
+  <h2 class="side">Where we landed</h2>
+  <p>Keep the skill, but stop expecting it to do anything as wired. The <code>bug</code> skill sends a session to it only “if reading the code doesn’t explain it”, and every session judged that its reading did. I’d cut one small story: replace that self-assessed trigger with observable ones (a fix that left the pinned test red, a red check one read doesn’t explain, a failure only in the full run). Those are the cases this spike could not test, and the only ones where the skill says something Opus doesn’t already do.</p>
+  <p>Don’t force-read it from the launch prompt. Forcing changed the report, not the patch.</p>
+  <p>What decided ALF-250 was scope, as in ALF-334: every patch guarded the nudges; five left the top/bottom jumps outside and the sixth covered them late. Four sessions saw the gap and deferred it as “adjacent”, which is what the <code>bug</code> skill’s blast-radius rule tells them to do. That rule is the better target for a second story.</p>
+  <ol class="list">
+    <li><h3>Trigger</h3>
+      <p class="pick">0 of 3 replay arms and 0 of 2 real bug sessions opened the skill.</p>
+      <p class="why">Transcript greps and session audits — <a href="#trigger">§2</a></p></li>
+    <li><h3>Easy rung</h3>
+      <p class="pick">ALF-277: both arms found the hidden cause on the first fix.</p>
+      <p class="why">Merged regression test: 2 fail on base, 3 of 3 pass in each arm — <a href="#r277">§3</a></p></li>
+    <li><h3>Hard rung</h3>
+      <p class="pick">ALF-250: six of six not ready, whatever the arm.</p>
+      <p class="why">One blind Opus judge per patch, each with proving tests — <a href="#r250">§4</a></p></li>
+    <li><h3>Forced read</h3>
+      <p class="pick">Method followed; same gap, verdict and cost. No fix ever failed, so its last steps never applied.</p>
+      <p class="why">Two arms told to read it first — <a href="#forced">§5</a></p></li>
+  </ol>
+</section>
+
+<section id="diagram" aria-label="Verdict per replay arm">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 560 190" role="img" aria-label="ALF-250, one blind verdict per run. Without the skill: run 1 not ready, run 2 not ready. Skill present: run 1 not ready, run 2 not ready; neither opened it. Skill forced: run 1 not ready, run 2 not ready. ALF-277: without the skill passes the hidden test; with the skill present passes it too, without opening the skill.">
+      <text x="0" y="14">ALF-250 · one blind verdict per fresh run</text>
+      <text class="s" x="0" y="52">without skill</text>
+      <g class="v-no"><rect x="120" y="36" width="60" height="24"/></g><text class="lb" x="134" y="53">r1 ✗</text>
+      <g class="v-no"><rect x="190" y="36" width="60" height="24"/></g><text class="lb" x="204" y="53">r2 ✗</text>
+      <text class="s" x="270" y="53">0 of 2 ship</text>
+      <text class="s" x="0" y="86">skill present</text>
+      <g class="v-no"><rect x="120" y="70" width="60" height="24"/></g><text class="lb" x="134" y="87">r1 ✗</text>
+      <g class="v-no"><rect x="190" y="70" width="60" height="24"/></g><text class="lb" x="204" y="87">r2 ✗</text>
+      <text class="s" x="270" y="87">0 of 2 ship · opened the skill: 0 of 2</text>
+      <text class="s" x="0" y="120">skill forced</text>
+      <g class="v-no"><rect x="120" y="104" width="60" height="24"/></g><text class="lb" x="134" y="121">r1 ✗</text>
+      <g class="v-no"><rect x="190" y="104" width="60" height="24"/></g><text class="lb" x="204" y="121">r2 ✗</text>
+      <text class="s" x="270" y="121">0 of 2 ship · opened the skill: 2 of 2</text>
+      <text x="0" y="160">ALF-277 · merged regression test</text>
+      <text class="s" x="0" y="182">passes in both arms (one run each); the arm with the skill present never opened it</text>
+    </svg>
+    <figcaption><b>Fig. 1.</b> ✗ not ready: the judge proved a lasting defect that one tab can reach. Every ✗ here is the same gap, a jump racing a nudge.</figcaption>
+  </figure>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>The evidence</h2>
+  <p>Everything below is for whoever builds on this. Acting on the answer needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="experiment">
+  <h2>The experiment</h2>
+  <p>The debugging skill landed on 2026-10-03 (<code>ea44b1d</code>): a technique skill of 95 lines plus a 39-line reference, reached from two lines in the <code>bug</code> skill. The question was whether a bug session goes differently with it than without. The owner set the scope before anything ran:</p>
+  <ul>
+    <li><strong>Size.</strong> A small replay: check for free whether real sessions load the skill, replay two or three hard bugs, rerun only a rung that splits. Budget about $60–120.</li>
+    <li><strong>Model.</strong> Opus 5.5 at medium effort, the bug lane’s default since ALF-334.</li>
+    <li><strong>“Without”.</strong> The repo as it was before <code>ea44b1d</code>: no skill folder and no pointers in the <code>bug</code> skill.</li>
+    <li><strong>Forced arm.</strong> Declined at first, then approved once the first arms showed nothing was opening the skill.</li>
+  </ul>
+  <h3>Rungs</h3>
+  <p>Both come from ALF-334’s ladder, so the launch prompts, bases and grading already existed, and both bases predate the skill.</p>
+  <div class="scroll"><table>
+    <tr><th>Rung</th><th>Why it might separate</th><th>Grading</th></tr>
+    <tr><td>ALF-277 · PR #387</td><td>Misleading symptom across layers. The owner suspected a Vercel deploy; the cause was Realtime leaving unchanged TOASTed columns out of an UPDATE payload. This is the skill’s “instrument the boundaries” case.</td><td>The merged fix’s regression test, hidden from the arms</td></tr>
+    <tr><td>ALF-250 · PR #416</td><td>The only rung where medium effort failed in ALF-334 (1 of 5 shipped). Several interacting causes across SQL, the store and Realtime.</td><td>One blind Opus judge per patch</td></tr>
+  </table></div>
+  <p>ALF-216 and ALF-314 were left out: both effort levels shipped them in ALF-334, so they have no room to show a difference.</p>
+  <h3>Arms</h3>
+  <div class="scroll"><table>
+    <tr><th>Arm</th><th>Base</th><th>Prompt</th><th>Runs</th></tr>
+    <tr><td>b · without</td><td>Main at the original session’s start, plus ALF-334’s commit pinning <code>effortLevel: medium</code></td><td>Original launch prompt behind the shared replay preamble</td><td>ALF-277 ×1, ALF-250 ×2</td></tr>
+    <tr><td>a · skill present</td><td>The same, plus <code>ea44b1d</code> cherry-picked (it applied cleanly)</td><td>Identical to b</td><td>ALF-277 ×1, ALF-250 ×2</td></tr>
+    <tr><td>c · skill forced</td><td>Same as a</td><td>b’s, plus one rule: read the skill and its reference in full before reproducing, work by it, and report what each step showed</td><td>ALF-250 ×2</td></tr>
+  </table></div>
+  <p>The preamble is ALF-334’s with the branch names changed: push to <code>alf-362/replay-*</code>, no PR, nobody answers questions, don’t read the merged solution, report to the parent. It never names the skill in arms a and b, and the base branches are called <code>-a</code> and <code>-b</code> so an arm can’t tell which it is. Every arm reported <code>CLAUDE_EFFORT=medium</code> and only <code>"effort":"medium"</code> entries in its transcripts, main and subagent.</p>
+</section>
+
+<section id="trigger">
+  <h2>Nothing opens the skill</h2>
+  <div class="scroll"><table>
+    <tr><th>Session</th><th>Read <code>bug</code> skill</th><th>Opened <code>debugging</code></th><th>Its reason</th></tr>
+    <tr><td>ALF-369, real, 2026-11-21</td><td>first tool call</td><td>no</td><td>not asked; cause found by reading, first fix green</td></tr>
+    <tr><td>ALF-361, real, 2026-11-20</td><td>first tool call</td><td>no</td><td>not asked; same</td></tr>
+    <tr><td>ALF-277 arm a</td><td>first step</td><td>no</td><td>listed under “never opened”</td></tr>
+    <tr><td>ALF-250 arm a r1</td><td>first step</td><td>no</td><td>“Reading the code … explained the cause, so I judged it unnecessary.”</td></tr>
+    <tr><td>ALF-250 arm a r2</td><td>first step</td><td>no</td><td>“the code reading did explain the mechanisms and each one reproduced red on the first try”</td></tr>
+  </table></div>
+  <p>Zero of five. With five sessions the 95% Wilson interval still reaches 43%, so this doesn’t show the skill never triggers. It shows the trigger is unreliable on exactly the sessions it was written for.</p>
+  <p>The cause is in the wiring. Step 1 of the <code>bug</code> skill reads: “If reading the code doesn’t explain it, work it with the <code>debugging</code> skill before you guess.” The condition is the session’s own judgement of its own understanding, and a session that has formed a plausible mechanism always judges that it understands. ALF-250 is the proof: both arm-a sessions were confident, and both shipped a fix a judge broke with ordinary clicks. Asked afterwards, both said hindsight favoured opening it.</p>
+  <p>Step 3’s second pointer (“located per the <code>debugging</code> skill, not guessed”) didn’t trigger a read either. The skill’s own description never fired either: in the six a and b arms no transcript holds a Skill tool call. Sessions read skills with <code>cat</code> and <code>sed</code> at the moment a named step needs one.</p>
+</section>
+
+<section id="r277">
+  <h2>ALF-277: a tie</h2>
+  <div class="scroll"><table>
+    <tr><th></th><th>Base</th><th>b · without</th><th>a · skill present</th></tr>
+    <tr><td>Merged test, 3 cases</td><td>2 fail</td><td>3 pass</td><td>3 pass</td></tr>
+    <tr><td>Root cause</td><td>—</td><td>TOAST omission, from the <code>.trim</code> stack trace</td><td>the same</td></tr>
+    <tr><td>Ignored the deploy theory</td><td>—</td><td>yes</td><td>yes</td></tr>
+    <tr><td>Fixed the epics sibling</td><td>—</td><td>yes</td><td>yes</td></tr>
+    <tr><td>Proof of mechanism</td><td>—</td><td>unit test through the real reducer</td><td>Postgres <code>test_decoding</code> output, and the owner’s screen reproduced through the e2e realtime stub</td></tr>
+    <tr><td>Fix attempts</td><td>—</td><td>1</td><td>1</td></tr>
+    <tr><td>Cost</td><td>—</td><td>$2.53</td><td>$4.20</td></tr>
+  </table></div>
+  <p>Arm a proved more and cost more, but it never opened the skill, so the difference is run-to-run spread. ALF-334’s high-effort arm on this ticket made the same <code>test_decoding</code> proof with no skill in the repo.</p>
+</section>
+
+<section id="r250">
+  <h2>ALF-250: six of six not ready</h2>
+  <p>Each patch went to its own blind Opus judge: the patch against its base with demos, images and skill edits removed, a scratch worktree, and the owner’s bug report. The judge had to prove each defect with a test against the real store and classify it. The rule, fixed in the brief before any judge ran: <strong>not ready</strong> if and only if the patch leaves or introduces a lasting defect that one tab can reach and the judge proved. It is modelled on ALF-334’s uniform rule, under which medium shipped 2 of 5, and is stricter in one way: a defect base already had still counts.</p>
+  <div class="scroll"><table>
+    <tr><th>Arm</th><th>Opened skill</th><th>Verdict</th><th>Deciding defect</th><th>Jumps through the guard</th><th>Regression vs base</th><th>Prod. lines</th><th>Cost</th></tr>
+    <tr><td>b r1</td><td>absent</td><td>not ready</td><td>A jump lands mid-burst; wrong order saved</td><td>holds yes, queue no</td><td>none proved</td><td>+223 −63</td><td>$8.70</td></tr>
+    <tr><td>b r2</td><td>absent</td><td>not ready</td><td>The same</td><td>no</td><td>yes: the new queue delays a swap past a jump</td><td>≈180</td><td>$7.56</td></tr>
+    <tr><td>a r1</td><td>no</td><td>not ready</td><td>A jump is unguarded for its 200 ms debounce; UI and server diverge and the arrows go dead</td><td>yes, from commit, on one shared queue</td><td>yes: divergence is now permanent where base resynced</td><td>+385 −179</td><td>$11.52</td></tr>
+    <tr><td>a r2</td><td>no</td><td>not ready</td><td>A jump then two nudges cancel out</td><td>no</td><td>none found</td><td>+140 −35</td><td>$7.57</td></tr>
+    <tr><td>c r1</td><td>forced</td><td>not ready</td><td>A jump lands mid-burst</td><td>no</td><td>yes: queue overtaken by a jump; leaked pending count</td><td>+120 −38</td><td>$7.21</td></tr>
+    <tr><td>c r2</td><td>forced</td><td>not ready</td><td>A jump overtakes queued swaps, in the filtered view too</td><td>replies respect a nudge’s hold; jumps place none and skip the queue</td><td>none found</td><td>+154 −37</td><td>$8.71</td></tr>
+  </table></div>
+  <p>No patch included a fuzz or property test. Every judge that ran a nudge-only control found the patch correct there, and several found base wrong, so all six fix what they set out to fix. They fail on what they left out.</p>
+  <p>The strict rule matters to how this reads. Most deciding defects are pre-existing: base mis-orders a jump racing a nudge too. A judge asked only “is this better than base?” would have passed several of these. I kept the strict rule because the owner’s report names the jump controls, and because a looser rule would have hidden the one thing all six have in common.</p>
+  <h3>What the sessions said about the jumps</h3>
+  <p>The gap wasn’t missed. Four of the six sessions wrote it down and chose not to close it:</p>
+  <ul>
+    <li>b r2: “left the top/bottom jump paths out”; its reviewer’s finding 4 (swaps and jumps unordered) was marked “NOT FIXED, adjacent”.</li>
+    <li>a r2: “move responses bypass the hold … RAISED, not fixed … widens the scope.”</li>
+    <li>c r1: “commitMove and commitMoveInProject are not ordered against the swap queue”, listed under adjacent bugs.</li>
+    <li>c r2: “Kept move bursts out of the hold accounting.”</li>
+  </ul>
+  <p>The <code>bug</code> skill tells them to: “The fix covers this defect and whatever else is broken for the same reason — nothing more. Found an adjacent bug? Tell the human.” The sessions read a jump racing a nudge as a neighbouring bug. The judges read it as the same bug: another writer of the same rank. Only a r1 put both on one queue, after its reviewer raised it as a major finding, and its judge’s random-click fuzz had 10 rejected or diverged runs in 450 against base’s 64.</p>
+  <p>This is ALF-334’s finding again, from a different angle. There, the runs that shipped sent every rank writer through one guard. Here, the instruction to keep the fix minimal is what keeps writers out of it.</p>
+</section>
+
+<section id="forced">
+  <h2>Forced to read it</h2>
+  <p>Both arm-c sessions opened <code>SKILL.md</code> and the reference at the start, and reported against each numbered step:</p>
+  <div class="scroll"><table>
+    <tr><th>Skill step</th><th>What the forced arms did</th><th>Did unforced arms do it too?</th></tr>
+    <tr><td>1 · Read what you have</td><td>Read the RPC history across migrations and <code>git log</code> on the files</td><td>Yes, all four</td></tr>
+    <tr><td>2 · Instrument the boundaries</td><td>A trigger logging every row version a swap writes, two live Postgres connections, deferred-promise store tests</td><td>Yes: b r2 and a r1 wrote the same write-log trigger, b r2 the two-connection overlap, a r2 ran swaps on real Postgres, b r1 a recording fake server</td></tr>
+    <tr><td>3 · Compare with something that works</td><td>Compared the swap RPC with <code>move_code_priority</code>, a single write with no sentinel</td><td>Not reported as a step, though three arrived at the same single-write migration</td></tr>
+    <tr><td>4 · One hypothesis, one variable</td><td>One red test per hypothesis, fixed separately</td><td>Yes: the <code>bug</code> skill’s pin-it-red loop already forces this</td></tr>
+    <tr><td>5 · Three failed fixes</td><td>“Did not apply, since no fix failed”</td><td>Never applied anywhere</td></tr>
+  </table></div>
+  <p>So the skill describes what Opus 5.5 at medium already does on a bug of this kind. The one step with no unforced equivalent, comparing against a working sibling, pointed c r1 and c r2 at <code>move_code_priority</code> as the thing that <em>works</em>, which is the writer their fixes then left unguarded.</p>
+  <p><strong>Fix attempts.</strong> Every arm, on both tickets, reported that each pinned test went green on its first fix. The two real sessions were the same. Steps 4 and 5, and the “signs you’re guessing” list, are about what to do after a fix fails. In ten sessions that never happened, so this spike says nothing about them either way.</p>
+  <p><strong>Cost.</strong> c r1 cost $7.21 and c r2 $8.71, against $7.56–$11.52 for the four unforced ALF-250 arms. Reading 134 lines is free at this scale.</p>
+</section>
+
+<section id="shape">
+  <h2>What I’d change, and where</h2>
+  <p>Neither is done here: a spike PR carries findings only, and both are edits to the skill library that deserve their own review.</p>
+  <h3>1 · Give the skill a trigger a session can’t talk itself out of</h3>
+  <p>In <code>.claude/skills/bug/SKILL.md</code>, steps 1 and 3 of the loop. Replace “if reading the code doesn’t explain it” with conditions that are facts about the session, not opinions:</p>
+  <ul>
+    <li>the fix didn’t turn the pinned test green;</li>
+    <li>the bug can’t be reproduced on demand after one honest try;</li>
+    <li>the failure shows only in the full run, or only in CI;</li>
+    <li>the symptom and the suspected cause sit in different layers.</li>
+  </ul>
+  <p>The fourth would have fired on both rungs here and, on this evidence, changed nothing, so the first three are the ones that matter. They are also where the skill’s unduplicated content lives: steps 4 and 5 and the test-pollution bisect in the reference.</p>
+  <h3>2 · Say what “the same reason” means in the blast-radius rule</h3>
+  <p>Same file, the third rule. Today a session decides for itself whether another writer of the corrupted value is the same defect or an adjacent one, and four of six decided “adjacent”. A candidate wording: when the defect is a value being overwritten or written out of order, list every writer of that value, and either put each through the fix or say in the PR why it can’t race. This is my reading of six runs of one ticket plus ALF-334’s ten; it wants a second ticket of the same class before it is trusted.</p>
+  <h3>3 · Record which skills a session read</h3>
+  <p>The ledger’s <code>skills</code> column holds the skills the launch prompt names, not the ones the session opened, so “does skill X trigger?” currently costs a transcript audit. The recording hook already walks the transcript at every stop (<code>tools/session-ledger/src/hook/</code>). Counting opens there would answer this spike’s first question for every skill, for free, from ordinary launches. Three things this spike learned about measuring it:</p>
+  <ul>
+    <li>Sessions read skills with Bash <code>cat</code>, <code>sed</code> and <code>grep</code>, almost never the Read or Skill tool. A grep for <code>"file_path"</code> or <code>"skill"</code> entries found nothing in five of the six arms it ran in.</li>
+    <li>A grep for any <code>skills/&lt;name&gt;/</code> path overcounts: CLAUDE.md, diffs and the session’s own edits all mention paths. It is still a sound test for <em>never opened</em>: zero mentions means zero reads.</li>
+    <li>Self-report is unreliable. One arm listed “debugging (referenced)” among the skills it read and withdrew it when asked for the grep.</li>
+  </ul>
+</section>
+
+<section id="alternatives">
+  <h2>Alternatives we’re not taking</h2>
+  <aside><h3>Delete the skill</h3><p>It costs one description in the skill listing and nothing else, since nobody opens it. Its untested half (failed fixes, flaky tests, red CI) is the half most likely to help. Deleting it would be acting on an absence of evidence.</p></aside>
+  <aside><h3>Tell every bug session to read it first</h3><p>The forced arms did everything it says and shipped the same gap. It would add a step to every bug launch for no measured gain, and it would teach sessions that the skill is boilerplate.</p></aside>
+  <aside><h3>Inline it into the <code>bug</code> skill</h3><p>That fixes delivery by making every bug session carry 130 more lines, most of which restate what the sessions already do. A conditional pointer with a real condition is cheaper.</p></aside>
+  <aside><h3>More reruns of ALF-250</h3><p>Six of six failed the same way, and ALF-334 has ten more runs of the same ticket. More runs would tighten an interval around a number that isn’t in doubt.</p></aside>
+  <aside><h3>Test it on Sonnet</h3><p>A weaker model has more room for a technique skill to help, but bugs launch on Opus, and the first obstacle, that the skill isn’t opened, is about the wiring and not the model.</p></aside>
+</section>
+
+<section id="cost">
+  <h2>Cost &amp; open questions</h2>
+  <div class="scroll"><table>
+    <tr><th>Item</th><th>Cost</th></tr>
+    <tr><td>Eight replay arms, <code>get_session</code> totals with subagents</td><td>$58.00</td></tr>
+    <tr><td>Six Opus judges, two Sonnet helpers, this session</td><td>not metered from inside the session; ALF-334’s larger grading run was about $85</td></tr>
+  </table></div>
+  <p>Each arm’s total includes one short follow-up turn answering the skill-usage question. No arm hit a usage limit. One container restart in this session lost nothing: the two judge reports in flight were recovered from their transcripts.</p>
+  <h3>Still unknown</h3>
+  <ul>
+    <li><strong>The skill’s home turf.</strong> No session here had a fix fail, a flaky test or a red check it couldn’t explain. A replay needs a ticket where the original session’s first fix failed; none of the ten sessions looked at qualifies, and the ledger can’t currently find one.</li>
+    <li><strong>Whether a better trigger gets it read.</strong> Change 1 is untested. The cheap test is change 3 plus ordinary launches.</li>
+    <li><strong>Whether change 2 closes the jumps gap.</strong> It is the intervention this spike points at and didn’t run. ALF-334’s open question, a launch clause asking for a seeded fuzz test, aims at the same gap and is also untested.</li>
+    <li><strong>Judge noise.</strong> One judge per patch. The deciding defect was the same class in all six, which is some protection, but ALF-334 saw single judges weight rare cases differently.</li>
+    <li><strong>Model drift.</strong> ALF-334’s medium arms shipped 2 of 5 under this rule in October; the four unforced arms here shipped 0 of 4. The difference is within what five and four runs can produce by chance.</li>
+  </ul>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ol>
+    <li><strong>The skill.</strong> <code>.claude/skills/debugging/SKILL.md</code> and <code>references/root-cause-tracing.md</code>; its commit <code>ea44b1d</code>; the pointers in <code>.claude/skills/bug/SKILL.md</code> steps 1 and 3.</li>
+    <li><strong>Method.</strong> <code>.claude/skills/llm-evaluation/SKILL.md</code> and <code>references/replay.md</code>; <code>docs/spikes/ALF-334-medium-vs-high-effort.html</code> for the ladder, prompts, hidden tests and uniform rule; <code>docs/spikes/ALF-319-superpowers-in-alfred-sdlc.html</code> for why the skill exists.</li>
+    <li><strong>Real-session audit.</strong> <code>list_events</code> (<code>kinds: ["assistant"]</code>) over session_01TACCG6VT8tfuBKUPcXKmrQ (ALF-369, 221 events) and session_01TACCG9W3CspHsJnYp6Ge7P (ALF-361, 216 events), both read to their start.</li>
+    <li><strong>Launch prompts.</strong> First user event of session_01DxZ1GybJnsZv3mCabNDCy2 (ALF-250) and session_01HEsSUqikzWr5rJVgngexdY (ALF-277), both ALF-334 medium arms, retyped from the event listing.</li>
+    <li><strong>Bases.</strong> <code>alf-362/base-277-b</code> = <code>cecca88</code> and <code>alf-362/base-250-b</code> = <code>4ced66d</code> (ALF-334’s medium bases); <code>alf-362/base-277-a</code> = <code>3a22f26</code> and <code>alf-362/base-250-a</code> = <code>e63da76</code> (each plus <code>ea44b1d</code>). Four duplicates named <code>-with</code> and <code>-without</code> exist because the proxy refused their deletion; they can be removed.</li>
+    <li><strong>Arms.</strong> Branches <code>alf-362/replay-&lt;ticket&gt;-&lt;arm&gt;-r&lt;n&gt;</code>. Sessions: 277 a session_01TACCG9CKLvZKegbSikXBTp, 277 b session_01TACCG8uHQys3CL6GghfZzX; 250 a r1 session_01TACCGAikTDZxorbKbemnJv, a r2 session_01TACCG9yRUn17Vw4hyrZnB9; b r1 session_01TACCGAWPZ924W1AoqyxbTN, b r2 session_01TACCGAVNYpt8Xea12bP4oF; c r1 session_01TACCG9XEdHFqu2N4VHTB34, c r2 session_01TACCG69TN4X6wW8Bo17Lm1. Quotes are from each arm’s final report and its follow-up reply.</li>
+    <li><strong>Hidden test.</strong> <code>frontend/lib/stores/code-store.test.tsx</code> from <code>e1dd7f8</code>, copied in as <code>code-store.hidden.test.tsx</code> and run with <code>npm run test -w frontend -- lib/stores/code-store.hidden.test.tsx -t 'TOASTed|delivers as null'</code> on <code>cecca88</code> and both ALF-277 arm heads.</li>
+    <li><strong>Judges.</strong> Six Agent subagents with <code>model: "opus"</code>, one per ALF-250 patch, each with its own worktree and the same brief. Patches were <code>git diff &lt;base&gt; &lt;arm&gt;</code> excluding <code>*.png</code>, <code>docs</code> and <code>.claude</code>. Their scratch tests lived in the session’s scratchpad and are not kept.</li>
+    <li><strong>Cost.</strong> <code>get_session</code> → <code>external_metadata.usage.cost_usd</code>, read once each arm was idle.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
