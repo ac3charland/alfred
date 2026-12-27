@@ -8,7 +8,7 @@ branch: alf-382/replay-345-sonnet-medium-r2
 
 **Cause.** The first 7:00 send reached Telegram, but the reply missed the Worker's 10 s timeout. That was counted as a failed send, so the 7:01 tick rebuilt the digest (a second model call, so different wording) and sent it again. The production row fits: attempts 1, last_error TimeoutError, sent at 13:01:25, and telegram_message_id 6 against 4 the day before.
 
-**Before the fix**, this scenario put two messages on the phone. **Now** a send with no definitive answer is abandoned, never resent. The harness runs the shipped tick against a real claim_notifications:
+**Before the fix**, this scenario put two messages on the phone (to see it, run the harness with `workers/src/telegram.ts`, `notify/tick.ts` and `notify/store.ts` as of commit `4f3c5f7`). **Now** a send with no definitive answer is abandoned, never resent. The harness runs the shipped tick against a real claim_notifications:
 
 ```bash
 node --import ./workers/scripts/ts-resolve.mjs docs/demos/alf-345-duplicate-digest/harness.ts 2>/dev/null
