@@ -124,6 +124,7 @@ export const OneSendFailed: Story = {
       Promise.resolve(
         Response.json({
           post: row({ further_sent_reader: [PAPER ?? ''] }),
+          attempted: 2,
           unsent: [NOTES],
           reason: "Instapaper didn't answer",
         }),

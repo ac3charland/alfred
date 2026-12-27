@@ -32,12 +32,19 @@ import type { ReaderFurtherReading } from '@/lib/types';
 // an open tab), and none already sent to either destination: a send with nothing left answers the
 // row unchanged. Links are saved one at a time, and the route stops STARTING saves after
 // `SEND_BUDGET_MS` so it answers inside the function's time limit. Only confirmed saves are
-// recorded, in one atomic append. A partial send answers 200 with the row, the URLs that didn't go
-// and the reason; a send where nothing landed answers the first failure's status and sentence.
+// recorded, in one atomic append. A partial send answers 200 with the row, how many links it
+// tried, the URLs that didn't go and the reason; a send where nothing landed answers the first failure's status and sentence.
 // Node runtime, for `node:crypto`.
 // ---------------------------------------------------------------------------
 
 export const runtime = 'nodejs';
+
+/**
+ * The function's own limit, set above the worst case rather than left to the platform default:
+ * the folder list (up to 15 s) and saves started until `SEND_BUDGET_MS`, the last of which can
+ * take Instapaper's full 15 s timeout — about 35 s in all.
+ */
+export const maxDuration = 60;
 
 /** The folder Send to Reader files into, matched exactly as the Worker's To Reader leg does. */
 const TO_READER_FOLDER = 'To Reader';
@@ -47,9 +54,29 @@ const SEND_BUDGET_MS = 20_000;
 
 const NO_TO_READER_FOLDER = `There is no “${TO_READER_FOLDER}” folder in Instapaper`;
 
-/** A send failure's sentence up to its advice — the reason, as a partial send's toast quotes it. */
-function reasonOf(failure: InstapaperFailure): string {
-  return sendFailureResponse(failure).detail.split(' — ', 1)[0] ?? '';
+/**
+ * The refusals whose post-send sentence talks about "this post": a link send words them for the
+ * link. Every other failure (rate limit, credentials, Premium, no answer) reads the same either way.
+ */
+const LINK_FAILURES: Partial<Record<string, { status: 422; detail: string }>> = {
+  'invalid-url': { status: 422, detail: "Instapaper didn't accept that link" },
+  'needs-content': { status: 422, detail: "Instapaper couldn't fetch that link" },
+  'opted-out': { status: 422, detail: "That link's publication has opted out of Instapaper" },
+};
+
+/** A failed link save as the route answers it: its status, and the sentence the toast says. */
+function linkFailure(failure: InstapaperFailure): { status: number; detail: string } {
+  const worded = failure.kind === 'refused' ? LINK_FAILURES[failure.refusal] : undefined;
+  return worded ?? sendFailureResponse(failure);
+}
+
+/** What a link not started for want of time is reported as. */
+const OUT_OF_TIME = 'alfred ran out of time';
+
+/** A failure's sentence up to its advice — the reason, as a partial send's toast quotes it. */
+function reasonOf(failure: InstapaperFailure | 'out-of-time'): string {
+  if (failure === 'out-of-time') return OUT_OF_TIME;
+  return linkFailure(failure).detail.split(' — ', 1)[0] ?? '';
 }
 
 export const POST = withSession(
@@ -96,7 +123,7 @@ export const POST = withSession(
         return jsonError(status, message);
       }
       if (row === null) return jsonError(404, 'Post not found');
-      return jsonOk({ post: row, unsent: [] });
+      return jsonOk({ post: row, attempted: 0, unsent: [] });
     }
 
     let folderId: number | undefined;
@@ -112,11 +139,11 @@ export const POST = withSession(
 
     const landed: string[] = [];
     const unsent: string[] = [];
-    let firstFailure: InstapaperFailure | undefined;
+    let firstFailure: InstapaperFailure | 'out-of-time' | undefined;
     for (const item of toSend) {
       if (Date.now() - startedAt >= SEND_BUDGET_MS) {
         unsent.push(item.url);
-        firstFailure ??= { kind: 'unavailable', code: undefined };
+        firstFailure ??= 'out-of-time';
         continue;
       }
       const outcome = await addBookmark(config, buildLinkBookmarkParams(item, folderId));
@@ -135,9 +162,11 @@ export const POST = withSession(
     }
 
     if (landed.length === 0) {
-      const { status, detail } = sendFailureResponse(
-        firstFailure ?? { kind: 'unavailable', code: undefined },
-      );
+      const failure =
+        firstFailure === undefined || firstFailure === 'out-of-time'
+          ? ({ kind: 'unavailable', code: undefined } as const)
+          : firstFailure;
+      const { status, detail } = linkFailure(failure);
       return jsonError(status, detail);
     }
 
@@ -154,6 +183,7 @@ export const POST = withSession(
 
     return jsonOk({
       post: saved,
+      attempted: toSend.length,
       unsent,
       ...(firstFailure === undefined ? {} : { reason: reasonOf(firstFailure) }),
     });

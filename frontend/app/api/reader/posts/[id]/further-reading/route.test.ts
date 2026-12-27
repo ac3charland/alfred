@@ -174,6 +174,7 @@ describe('POST /api/reader/posts/[id]/further-reading — sending to the Reader'
     });
     const body = (await response.json()) as { post: ReaderPostListItem; unsent: string[] };
     expect(body.unsent).toEqual([]);
+    expect(body).toMatchObject({ attempted: 2 });
     expect(body).not.toHaveProperty('reason');
     expect(body.post.further_sent_reader).toEqual([PAPER, NOTES]);
   });
@@ -242,6 +243,7 @@ describe('POST /api/reader/posts/[id]/further-reading — partial and failed sen
       p_urls: [PAPER],
     });
     expect(await response.json()).toMatchObject({
+      attempted: 2,
       unsent: [NOTES],
       reason: "Instapaper didn't answer",
     });
@@ -255,7 +257,7 @@ describe('POST /api/reader/posts/[id]/further-reading — partial and failed sen
 
     expect(response.status).toBe(422);
     expect(((await response.json()) as { error: string }).error).toBe(
-      "Instapaper didn't accept this post's link",
+      "Instapaper didn't accept that link",
     );
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
@@ -273,8 +275,9 @@ describe('POST /api/reader/posts/[id]/further-reading — partial and failed sen
     expect(response.status).toBe(200);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(await response.json()).toMatchObject({
+      attempted: 3,
       unsent: [ESSAY, REPLY],
-      reason: "Instapaper didn't answer",
+      reason: 'alfred ran out of time',
     });
   });
 
@@ -330,6 +333,18 @@ describe('POST /api/reader/posts/[id]/further-reading — what it will send', ()
     expect(calls(spy).map(([, form]) => form['url'])).toEqual([REPLY]);
   });
 
+  it('counts only the links it tried, not ones dropped as sent or no longer listed', async () => {
+    signedIn(stored({ further_sent_instapaper: [PAPER] }));
+    instapaper(saved(3), { body: 'nope', status: 503 });
+
+    const response = await send({
+      destination: 'instapaper',
+      urls: [PAPER, REPLY, NOTES, 'https://elsewhere.example/x'],
+    });
+
+    expect(await response.json()).toMatchObject({ attempted: 2, unsent: [NOTES] });
+  });
+
   it('sends nothing from a v1 overview with no further reading', async () => {
     signedIn(stored({ overview: makeReaderOverview() as unknown as Json }));
     const spy = jest.spyOn(globalThis, 'fetch');
@@ -338,6 +353,13 @@ describe('POST /api/reader/posts/[id]/further-reading — what it will send', ()
 
     expect(response.status).toBe(200);
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/reader/posts/[id]/further-reading — the function limit', () => {
+  it('sets maxDuration above the folder list plus a save started at the budget’s edge', async () => {
+    const route = await import('./route');
+    expect(route.maxDuration).toBeGreaterThanOrEqual(35);
   });
 });
 

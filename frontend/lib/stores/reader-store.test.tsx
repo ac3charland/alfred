@@ -1451,6 +1451,7 @@ describe('sendFurtherReading', () => {
     const row = done();
     const answer: ReaderFurtherReadingSent = {
       post: { ...row, further_sent_reader: URLS },
+      attempted: 2,
       unsent: [],
     };
     const sending = deferred<ReaderFurtherReadingSent>();
@@ -1485,6 +1486,7 @@ describe('sendFurtherReading', () => {
     const row = done();
     mockApi.sendFurtherReading.mockResolvedValue({
       post: { ...row, further_sent_reader: [URLS[0] ?? ''] },
+      attempted: 2,
       unsent: [URLS[1] ?? ''],
       reason: "Instapaper didn't answer",
     });
@@ -1553,17 +1555,30 @@ describe('sendFurtherReading', () => {
     expect(mockApi.sendFurtherReading).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      sending.settle({ post: row, unsent: [] });
+      sending.settle({ post: row, attempted: 2, unsent: [] });
       await first;
     });
   });
 });
 
 describe('partialSendToast', () => {
+  it('counts from what the route tried, not from what was ticked', () => {
+    // Three ticked in a stale tab; the route dropped one another tab had sent, and tried two.
+    expect(
+      partialSendToast('reader', {
+        post: post(),
+        attempted: 2,
+        unsent: ['b'],
+        reason: "Instapaper didn't answer",
+      }),
+    ).toBe("Sent 1 of 2 to Reader — Instapaper didn't answer for the other");
+  });
+
   it('says "the rest" when more than one link missed, and names Instapaper', () => {
     expect(
-      partialSendToast('instapaper', 3, {
+      partialSendToast('instapaper', {
         post: post(),
+        attempted: 3,
         unsent: ['a', 'b'],
         reason: 'Instapaper is rate-limiting',
       }),

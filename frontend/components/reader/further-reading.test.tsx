@@ -176,6 +176,7 @@ describe('FurtherReading — sending', () => {
     const user = userEvent.setup();
     mockApi.sendFurtherReading.mockResolvedValue({
       post: row({ further_sent_reader: [PAPER, NOTES] }),
+      attempted: 2,
       unsent: [],
     });
     renderChecklist();
@@ -200,6 +201,7 @@ describe('FurtherReading — sending', () => {
     const user = userEvent.setup();
     mockApi.sendFurtherReading.mockResolvedValue({
       post: row({ further_sent_instapaper: [ESSAY] }),
+      attempted: 2,
       unsent: [],
     });
     renderChecklist();
@@ -233,7 +235,7 @@ describe('FurtherReading — sending', () => {
     expect(screen.getByRole('button', { name: /Select all/ })).toBeDisabled();
     for (const checkbox of screen.getAllByRole('checkbox')) expect(checkbox).toBeDisabled();
 
-    settle({ post: row({ further_sent_reader: [PAPER] }), unsent: [] });
+    settle({ post: row({ further_sent_reader: [PAPER] }), attempted: 1, unsent: [] });
     expect(await screen.findByText('In Reader')).toBeInTheDocument();
   });
 
@@ -241,6 +243,7 @@ describe('FurtherReading — sending', () => {
     const user = userEvent.setup();
     mockApi.sendFurtherReading.mockResolvedValue({
       post: row({ further_sent_reader: [PAPER] }),
+      attempted: 2,
       unsent: [NOTES],
       reason: "Instapaper didn't answer",
     });

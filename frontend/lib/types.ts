@@ -280,9 +280,11 @@ export interface ReaderFurtherReading {
 /** Where a Further reading send goes: Instapaper's "To Reader" folder, or its Unread list. */
 export type FurtherReadingDestination = 'reader' | 'instapaper';
 
-/** What a Further reading send answers: the row, the links that didn't go, and why. */
+/** What a Further reading send answers: the row, what it tried, what didn't go, and why. */
 export interface ReaderFurtherReadingSent {
   post: ReaderPostListItem;
+  /** How many links the route tried: the press's links still listed and not yet sent. */
+  attempted: number;
   unsent: string[];
   /** Present when `unsent` is not empty: the first failure, e.g. "Instapaper didn't answer". */
   reason?: string;

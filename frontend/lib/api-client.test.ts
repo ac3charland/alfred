@@ -197,7 +197,7 @@ describe('sendReaderPicksToWiki', () => {
 
 describe('sendFurtherReading', () => {
   it('posts the destination and links to the post’s further-reading route', async () => {
-    const answer = { post: { id: 'post-1' }, unsent: [] };
+    const answer = { post: { id: 'post-1' }, attempted: 1, unsent: [] };
     const spy = stubFetch(answer);
 
     await expect(

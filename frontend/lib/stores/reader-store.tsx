@@ -72,9 +72,11 @@ const DESTINATION_NAMES: Record<FurtherReadingDestination, string> = {
  */
 export function partialSendToast(
   destination: FurtherReadingDestination,
-  pressed: number,
   answer: ReaderFurtherReadingSent,
 ): string {
+  // Counted from what the route tried, not what was ticked: it drops links a re-summarise removed
+  // or another tab sent, and those were neither sent nor missed.
+  const pressed = answer.attempted;
   const missed = answer.unsent.length;
   const sent = pressed - missed;
   const reason = answer.reason ?? "Instapaper didn't answer";
@@ -681,7 +683,7 @@ export function ReaderProvider({
           const answer = await api.sendFurtherReading(id, { destination, urls: [...urls] });
           dispatch({ type: 'posts', action: { type: 'replace', id, item: answer.post } });
           if (answer.unsent.length > 0) {
-            showToastRef.current(partialSendToast(destination, urls.length, answer));
+            showToastRef.current(partialSendToast(destination, answer));
           }
           return answer;
         } catch (error) {
