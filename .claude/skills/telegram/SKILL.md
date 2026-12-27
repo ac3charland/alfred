@@ -57,8 +57,8 @@ steps are in [`docs/telegram.md`](../../../docs/telegram.md); this skill is for 
 | 5xx | `transient` | count an attempt; retried next tick |
 | network error, 10 s timeout, 2xx without `message_id` | `unconfirmed` (may have been delivered) | count an attempt and set `abandoned_at`: never resent |
 
-Every claim a tick hands back unsent (counted failure, 429, systemic stop, never reached) is
-released (`leased_at` → NULL) and retried next tick. A lease that runs out unreleased means "sent,
+Every claim a tick hands back unsent (counted failure other than `unconfirmed`, 429, systemic
+stop, never reached) is released (`leased_at` → NULL) and retried next tick. A lease that runs out unreleased means "sent,
 maybe, but unrecorded", and `claim_notifications` abandons it: at most once. A new failure path
 must record or release its claim, or that ping is silently dropped.
 
@@ -66,7 +66,8 @@ must record or release its claim, or that ping is silently dropped.
 
 - **A timeout is not a failure.** `sendMessage` has no idempotency key, and Telegram can deliver a
   message whose response arrives after the abort. Retrying a timed-out send doubles the ping
-  (ALF-345: two digests a minute apart). Only an HTTP error response proves nothing went out.
+  (ALF-345: two digests a minute apart). Only an HTTP error response says it failed — though a
+  gateway 502/504 is just as ambiguous and is still retried (`transient`).
 - **Never log the request URL or a raw caught `fetch` error** — some runtimes put the URL (token
   included) in the message. Log `HTTP <status>: <description>` only.
 - **Never commit a real-shaped token, even a fake one.** `/.secretlintrc.json` flags

@@ -19,11 +19,11 @@
  *                  until it is fixed still spends one send (and logs the banner) finding that out;
  *                  fixing it within the hour delivers everything claimed meanwhile.
  *
- * Delivery is at most once. Every claim the tick hands back unsent — a counted failure, a rate
- * limit, a systemic stop, or one it never reached — is released, so the next tick retries it. The
- * one claim it never releases is a ping that may have gone out — Telegram accepted it, or its send
- * ended unconfirmed — but whose recording PATCH failed: its lease runs out and the RPC abandons
- * it, rather than send it a second time.
+ * Delivery is at most once. Every claim the tick hands back unsent — a counted failure other than
+ * an unconfirmed one, a rate limit, a systemic stop, or one it never reached — is released, so
+ * the next tick retries it. An unconfirmed send is abandoned instead. A ping that may have gone
+ * out (accepted, or unconfirmed) whose recording PATCH failed is never released: its lease runs
+ * out and the RPC abandons it, rather than send it a second time.
  */
 import { DIGEST_BUILD_REQUESTS, type DigestEnv, composeDigest } from '../digest/compose';
 import { type TelegramEnv, sendTelegram } from '../telegram';
@@ -246,8 +246,8 @@ export async function runNotifyTick(env: NotifyEnv, now: Date): Promise<NotifyTi
       settled.add(claim.id);
     }
   } catch (error) {
-    // A recording PATCH failed. A ping that went out (or may have) stays leased (and is abandoned, not resent);
-    // everything else unrecorded is released below and retried.
+    // A recording PATCH failed. A ping that went out (or may have) stays leased, and is abandoned,
+    // not resent; everything else unrecorded is released below and retried.
     result.aborted = true;
     result.failures.push(`record failed: ${message(error)}`);
   }
