@@ -198,6 +198,11 @@ useEffect(() => {
 
 - **A row inserted with a column an insert trigger derives from arrives in the trigger's END state, not the state you meant to test.** alfred's `inherit_dispatched_at` stamps `dispatched_at` at insert whenever a `folder_id` is present, so a fixture that inserts a *filed* row to then "dispatch" it never makes the null → non-null transition an `after update … when (old.x is null and new.x is not null)` trigger keys on — the diff silently logs nothing and the assertion fails for a reason that looks nothing like the cause. Seed the row **without** the derived column and apply it in the same UPDATE that performs the transition.
 
+- **Date `comm_messages` seeds in `database/src/assertions.ts` relative to now.** The assertions
+  share one database and the later sweep one counts every row older than 60 days, so a literal
+  `received_at` passes until it ages out, then fails that unrelated assertion (`the sweep deleted
+  N rows, expected 1`).
+
 - **`items.due_date` is a `timestamptz`, so it reads back as a full ISO timestamp — never compare it to a `YYYY-MM-DD` string.** The write schema accepts a date-only string and Postgres coerces it to midnight, so what you send (`2026-09-04`) is not what you get back (`2026-09-04T00:00:00+00:00`): `iso === row.due_date` is **always false**, and string day-math (`addDays`) throws `RangeError: Invalid time value` on it. Normalise with `.slice(0, 10)` before comparing or adding. Nothing catches this for you — every due-date fixture in the repo is date-only, so a test written from one passes while the shipped feature never matches.
 
 - **A `timestamptz` read back from PostgREST (`2026-09-09T14:50:00.123456+00:00`) and a JS `toISOString()` (`…00.123Z`) don't compare as strings.** The offset spelling and precision differ, so `>=` on the text can be wrong (`…00.123456+00:00` sorts before `…00.123Z` though it is later) — `Date.parse` both. To make a write conditional on a value you read (a compare-and-set on a request stamp), send it back **verbatim** as `col=eq.<value>`; `URLSearchParams` escapes the `+`, so decode the URL before asserting on it.
