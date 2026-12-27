@@ -1272,6 +1272,23 @@ describe('CommsProvider — shelf paging', () => {
     ]);
   });
 
+  it('asks past every row it holds, when whole conversations carried it over the page', () => {
+    const long = Array.from({ length: SHELF_PAGE_SIZE * 4 }, () =>
+      makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
+    );
+    const held = long.slice(0, SHELF_PAGE_SIZE * 2 + 5);
+    const seed = { ...makeCommsSeed({ messages: long }), messages: held };
+    const { result } = renderHook(() => useStore(), {
+      wrapper: ({ children }) => <CommsProvider initialSeed={seed}>{children}</CommsProvider>,
+    });
+
+    act(() => {
+      result.current.actions.showMoreShelf();
+    });
+
+    expect(mockApi.fetchCommsSnapshot).toHaveBeenLastCalledWith(held.length + SHELF_PAGE_SIZE, []);
+  });
+
   it('never asks for more of the shelf than the snapshot route serves', async () => {
     const vast = { ...makeCommsSeed({ messages: LONG_SHELF }), shelfCount: SHELF_LIMIT_MAX * 2 };
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(LONG_SHELF) });

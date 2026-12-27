@@ -49,6 +49,8 @@ interface RecordedQuery {
   or?: string;
   order: [string, unknown][];
   range?: [number, number];
+  lte?: [string, unknown];
+  filter?: [string, string, unknown];
   limit?: number;
   select?: string | undefined;
   selectOptions?: unknown;
@@ -167,6 +169,14 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
         return builder;
       }),
       overrideTypes: jest.fn(() => builder),
+      lte: jest.fn((column: string, value: unknown) => {
+        recorded.lte = [column, value];
+        return builder;
+      }),
+      filter: jest.fn((column: string, operator: string, value: unknown) => {
+        recorded.filter = [column, operator, value];
+        return builder;
+      }),
       maybeSingle: jest.fn(() => {
         recorded.maybeSingle = true;
         return answer;
@@ -179,9 +189,13 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
 }
 
 /** Which of the snapshot's five `comm_messages` reads a request is. */
-function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' {
-  // The only `comm_messages` read that names ids: the rows a tab is waiting on a re-run for.
-  if (query.in !== undefined) return 'watched';
+function messageRead(
+  query: RecordedQuery,
+): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' | 'threads' | 'completion' {
+  // The shelf's two follow-ups: the older rows of the held threads, then the ones to keep.
+  if (query.filter?.[0] === 'thread_key') return 'threads';
+  // Of the reads that name ids, only the completion is paged; the watched rows are not.
+  if (query.in !== undefined) return query.range === undefined ? 'watched' : 'completion';
   if (query.or === 'tier.is.null,tier.neq.fyi') return 'active';
   if (query.not.some(([column]) => column === 'reader_claimed_at')) return 'claimed';
   if (query.not.some(([column]) => column === 'classified_at')) return 'last';
@@ -626,6 +640,141 @@ describe('readCommsSnapshot', () => {
 
       expect(error?.message).toBe('boom');
     });
+  });
+});
+
+describe('readCommsSnapshot — whole conversations', () => {
+  const CUTOFF = '2025-12-31T12:00:00.000Z';
+  const PHONE = makeCommAccount('iMessage', {
+    id: '00000000-0000-4000-8000-0000000000b2',
+    kind: 'imessage',
+  });
+  const HOUR = 60 * 60 * 1000;
+
+  /** A shelf row `hours` before the pinned clock. */
+  function shelfRow(account: string, id: string, thread: string, hours: number) {
+    return makeCommMessage(account, {
+      id,
+      thread_key: thread,
+      tier: 'fyi',
+      judged_by: 'model',
+      received_at: new Date(Date.parse(CUTOFF) + (1000 - hours) * HOUR).toISOString(),
+    });
+  }
+
+  /** A first page of exactly `SHELF_PAGE_SIZE` rows, ending on the two given. */
+  function fullPage(...tail: ReturnType<typeof shelfRow>[]) {
+    const fillers = Array.from({ length: SHELF_PAGE_SIZE - tail.length }, (_unused, index) =>
+      shelfRow(ACCOUNT.id, `filler-${String(index)}`, `solo-${String(index)}`, 1),
+    );
+    return [...fillers, ...tail];
+  }
+
+  async function read(
+    page: ReturnType<typeof shelfRow>[],
+    older: ReturnType<typeof shelfRow>[],
+    count = 500,
+  ) {
+    const { client, calls } = makeClient({
+      comm_accounts: { data: [ACCOUNT, PHONE], error: null },
+      comm_messages: (query) => {
+        switch (messageRead(query)) {
+          case 'shelf': {
+            return { data: page, error: null, count };
+          }
+          case 'threads': {
+            return { data: older, error: null };
+          }
+          case 'completion': {
+            const wanted = new Set(query.in?.[1] as string[]);
+            return { data: older.filter((message) => wanted.has(message.id)), error: null };
+          }
+          default: {
+            return { data: [], error: null };
+          }
+        }
+      },
+    });
+    const { seed, error } = await readCommsSnapshot(client);
+    const reads = (kind: ReturnType<typeof messageRead>) =>
+      calls.comm_messages.filter((query) => messageRead(query) === kind);
+    return { seed, error, reads, held: seed.messages.map((message) => message.id) };
+  }
+
+  it('pulls the rest of a thread past the page edge, from any conversation on the page', async () => {
+    const newer = shelfRow(ACCOUNT.id, 'thread-new', 'long', 2);
+    const edge = shelfRow(ACCOUNT.id, 'edge', 'other', 3);
+    const old = shelfRow(ACCOUNT.id, 'thread-old', 'long', 400);
+    const edgeOld = shelfRow(ACCOUNT.id, 'edge-old', 'other', 500);
+
+    const { held, reads } = await read(fullPage(newer, edge), [edge, old, edgeOld]);
+
+    expect(held).toHaveLength(SHELF_PAGE_SIZE + 2);
+    expect(held).toEqual(expect.arrayContaining(['thread-old', 'edge-old']));
+    const [threads] = reads('threads');
+    expect(threads?.lte).toEqual(['received_at', edge.received_at]);
+    expect(threads?.gte).toEqual(['received_at', CUTOFF]);
+    expect(threads?.or).toBe('tier.eq.fyi,cleared_at.not.is.null');
+    expect(threads?.is).toContainEqual(['reader_claimed_at', null]);
+    expect(threads?.filter?.[2]).toContain('"long"');
+  });
+
+  it('stops a chat at the quiet gap', async () => {
+    const edge = shelfRow(PHONE.id, 'edge', 'chat', 10);
+    const within = shelfRow(PHONE.id, 'within', 'chat', 16);
+    const beyond = shelfRow(PHONE.id, 'beyond', 'chat', 23);
+
+    const { held } = await read(fullPage(edge), [edge, within, beyond]);
+
+    expect(held).toContain('within');
+    expect(held).not.toContain('beyond');
+  });
+
+  it('neither loses nor repeats a row that arrived in the same instant as the edge', async () => {
+    const edge = shelfRow(ACCOUNT.id, 'edge', 'tied', 3);
+    const tied = { ...edge, id: 'tied' };
+
+    const { held } = await read(fullPage(edge), [edge, tied]);
+
+    expect(held.filter((id) => id === 'edge')).toHaveLength(1);
+    expect(held).toContain('tied');
+  });
+
+  it('quotes a thread key that carries the list’s own punctuation', async () => {
+    const edge = shelfRow(ACCOUNT.id, 'edge', String.raw`<a,"b"\c@x>`, 3);
+
+    const { reads } = await read(fullPage(edge), []);
+
+    expect(reads('threads')[0]?.filter?.[2]).toContain(String.raw`"<a,\"b\"\\c@x>"`);
+  });
+
+  it('asks nothing more when the page came back short', async () => {
+    const { reads } = await read([shelfRow(ACCOUNT.id, 'only', 't', 1)], []);
+
+    expect(reads('threads')).toHaveLength(0);
+  });
+
+  it('asks nothing more when the page holds the whole shelf', async () => {
+    const { reads } = await read(fullPage(), [], SHELF_PAGE_SIZE);
+
+    expect(reads('threads')).toHaveLength(0);
+  });
+
+  it('reports a failed completion rather than shipping half a conversation', async () => {
+    const { client } = makeClient({
+      comm_messages: (query) => {
+        if (messageRead(query) === 'shelf') {
+          return { data: fullPage(), error: null, count: 500 };
+        }
+        return messageRead(query) === 'threads'
+          ? { data: null, error: { message: 'threads down' } }
+          : { data: [], error: null };
+      },
+    });
+
+    const { error } = await readCommsSnapshot(client);
+
+    expect(error?.message).toBe('threads down');
   });
 });
 

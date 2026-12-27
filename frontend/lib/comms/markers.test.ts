@@ -8,6 +8,8 @@ import {
   isFiltered,
   isRefused,
   isUnjudged,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
 
 const ACCOUNT = '00000000-0000-4000-8000-00000000000a';
@@ -82,5 +84,90 @@ describe('the can-not-judge markers', () => {
   it('flags a body that never decoded', () => {
     expect(decodeFailed(makeCommMessage(ACCOUNT, { body_extracted: false }))).toBe(true);
     expect(decodeFailed(makeCommMessage(ACCOUNT))).toBe(false);
+  });
+});
+
+/** A row carrying every marker at once. */
+function everything(): ReturnType<typeof makeCommMessage> {
+  return makeCommMessage(ACCOUNT, {
+    sender_handle: 'dana@example.com',
+    reclassify_requested_at: NOW.toISOString(),
+    judged_by: 'unjudged',
+    has_attachments: true,
+    body_extracted: false,
+    filtered_reason: 'newsletter',
+    received_at: new Date(NOW.getTime() - 55 * MS_PER_DAY).toISOString(),
+  });
+}
+
+const DANA = {
+  id: 'p',
+  name: 'Dana',
+  priority: 'high' as const,
+  notes: null,
+  created_at: '2026-01-01T00:00:00Z',
+  comm_handles: [
+    {
+      id: 'h',
+      person_id: 'p',
+      handle: 'dana@example.com',
+      kind: 'email' as const,
+      created_at: '2026-01-01T00:00:00Z',
+    },
+  ],
+};
+
+describe('rowMarkerKinds', () => {
+  it('lists the chips in the order a row draws them', () => {
+    expect(rowMarkerKinds(everything(), [DANA], NOW, true)).toEqual([
+      'rerun-pending',
+      'priority',
+      'unjudged',
+      'attachment',
+      'decode-failed',
+      'expiry',
+      'filtered',
+    ]);
+  });
+
+  it('keeps refused and filtered for shelf rows', () => {
+    const refused = makeCommMessage(ACCOUNT, {
+      judged_by: 'refusal',
+      received_at: NOW.toISOString(),
+    });
+
+    expect(rowMarkerKinds(refused, [], NOW, true)).toEqual(['refused']);
+    expect(rowMarkerKinds(refused, [], NOW, false)).toEqual([]);
+  });
+});
+
+describe('rollUpMarkers', () => {
+  it('counts each kind across the messages and drops expiry', () => {
+    const plain = makeCommMessage(ACCOUNT, { received_at: NOW.toISOString() });
+
+    expect(rollUpMarkers([everything(), plain, everything()], [DANA], NOW)).toEqual([
+      { kind: 'rerun-pending', count: 2 },
+      { kind: 'priority', count: 2 },
+      { kind: 'unjudged', count: 2 },
+      { kind: 'attachment', count: 2 },
+      { kind: 'decode-failed', count: 2 },
+      { kind: 'filtered', count: 2 },
+    ]);
+  });
+
+  it('orders chips as a row does, whichever message carries them', () => {
+    const refused = makeCommMessage(ACCOUNT, {
+      judged_by: 'refusal',
+      received_at: NOW.toISOString(),
+    });
+    const undecoded = makeCommMessage(ACCOUNT, {
+      body_extracted: false,
+      received_at: NOW.toISOString(),
+    });
+
+    expect(rollUpMarkers([refused, undecoded], [], NOW).map((marker) => marker.kind)).toEqual([
+      'decode-failed',
+      'refused',
+    ]);
   });
 });

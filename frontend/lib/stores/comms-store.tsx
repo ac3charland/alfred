@@ -576,11 +576,14 @@ export function CommsProvider({
       },
       showMoreShelf() {
         const { messages, shelfCount } = stateRef.current;
-        if (shelved(messages).length >= shelfCount) return;
+        const held = shelved(messages).length;
+        if (held >= shelfCount) return;
         // Never past the shelf's own last page, nor past what the snapshot route will serve.
         const lastPage = Math.ceil(shelfCount / SHELF_PAGE_SIZE) * SHELF_PAGE_SIZE;
+        // The server sends conversations whole, so it can hand over more rows than were asked
+        // for; asking past what is held is what keeps the next page from being one we have.
         shelfLimitRef.current = Math.min(
-          shelfLimitRef.current + SHELF_PAGE_SIZE,
+          Math.max(shelfLimitRef.current, held) + SHELF_PAGE_SIZE,
           lastPage,
           SHELF_LIMIT_MAX,
         );

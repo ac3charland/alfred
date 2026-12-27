@@ -1,10 +1,17 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
-import { RETENTION_DAYS, SHELF_ELIGIBLE_FILTER, SHELF_PAGE_SIZE } from '@/lib/comms';
+import {
+  type ConversationRow,
+  RETENTION_DAYS,
+  SHELF_ELIGIBLE_FILTER,
+  SHELF_PAGE_SIZE,
+  groupConversations,
+} from '@/lib/comms';
 import type { Database } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  CommAccount,
   CommCorrection,
   CommMessage,
   CommPersonWithHandles,
@@ -54,6 +61,12 @@ export const COMMS_MAX_PAGES = 50;
  * request-line/header limits common proxies enforce.
  */
 export const COMMS_VERDICT_CHUNK_SIZE = 200;
+
+/**
+ * How many thread keys one completion request may name. An IMAP key is a whole Message-ID, so
+ * this is far fewer than the verdict ids one request can carry.
+ */
+export const COMMS_THREAD_CHUNK_SIZE = 50;
 
 function pagingError(): PostgrestError {
   const error = {
@@ -126,20 +139,95 @@ async function readActiveMessages(
   return { messages: rows, error };
 }
 
+/** A `(…)` list for an `in` filter, every value quoted so a Message-ID can't break out of it. */
+function quotedList(values: string[]): string {
+  const quoted = values.map(
+    (value) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)}"`,
+  );
+  return `(${quoted.join(',')})`;
+}
+
+/**
+ * The older shelf rows that belong to a conversation the walk has already reached. Paging is by
+ * message and conversations interleave, so any of them — not only the last — may run past the
+ * page's edge; without this a collapsed row would undercount and "Show more" would grow it.
+ *
+ * The threads' older rows are read without their bodies first, grouped by the same rule the view
+ * draws with, and only the ones that join a held conversation are then fetched whole. A long
+ * chat's earlier conversations cost their ids and no more.
+ */
+async function readConversationRemainder(
+  supabase: SupabaseClient<Database>,
+  since: string,
+  held: CommMessage[],
+  accounts: CommAccount[],
+): Promise<{ messages: CommMessage[]; error: PostgrestError | null }> {
+  const edge = held.at(-1)?.received_at;
+  if (edge === undefined) return { messages: [], error: null };
+  const heldIds = new Set(held.map((message) => message.id));
+  const threadKeys = [...new Set(held.map((message) => message.thread_key))];
+
+  const older: ConversationRow[] = [];
+  for (let start = 0; start < threadKeys.length; start += COMMS_THREAD_CHUNK_SIZE) {
+    const keys = quotedList(threadKeys.slice(start, start + COMMS_THREAD_CHUNK_SIZE));
+    const { rows, error } = await readAllPages<ConversationRow>((offset) =>
+      supabase
+        .from('comm_messages')
+        .select('id,account_id,thread_key,received_at')
+        .eq('direction', 'inbound')
+        .gte('received_at', since)
+        // `lte`, not `lt`: rows sharing the edge's instant can fall either side of the page.
+        .lte('received_at', edge)
+        .or(SHELF_ELIGIBLE_FILTER)
+        .is('reader_claimed_at', null)
+        .filter('thread_key', 'in', keys)
+        .order('received_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + COMMS_PAGE_SIZE - 1),
+    );
+    if (error) return { messages: [], error };
+    older.push(...rows.filter((row) => !heldIds.has(row.id)));
+  }
+
+  const wanted = groupConversations<ConversationRow>([...held, ...older], accounts)
+    .filter((conversation) => conversation.messages.some((row) => heldIds.has(row.id)))
+    .flatMap((conversation) => conversation.messages)
+    .flatMap((row) => (heldIds.has(row.id) ? [] : [row.id]));
+
+  const messages: CommMessage[] = [];
+  for (let start = 0; start < wanted.length; start += COMMS_VERDICT_CHUNK_SIZE) {
+    const chunk = wanted.slice(start, start + COMMS_VERDICT_CHUNK_SIZE);
+    const { rows, error } = await readAllPages<CommMessage>((offset) =>
+      supabase
+        .from('comm_messages')
+        .select('*')
+        .in('id', chunk)
+        .order('id', { ascending: true })
+        .range(offset, offset + COMMS_PAGE_SIZE - 1),
+    );
+    if (error) return { messages: [], error };
+    messages.push(...rows);
+  }
+  return { messages, error: null };
+}
+
 /**
  * The newest `limit` shelf rows, and how many are on the shelf in all — walked a page at a time,
  * since a tab that has pressed "Show more" enough asks for more than the row cap. The first
  * request carries the count; the walk stops once it holds `limit` rows or a page comes up short.
  * A row arriving between two requests shifts the next page down by one, so a row that comes back
- * twice is held once.
+ * twice is held once. Where the shelf goes on past them, the conversations they belong to are
+ * then completed, so more than `limit` rows can come back.
  */
 async function readShelfPage(
   supabase: SupabaseClient<Database>,
   since: string,
   limit: number,
+  accounts: CommAccount[],
 ): Promise<{ messages: CommMessage[]; count: number; error: PostgrestError | null }> {
   const messages: CommMessage[] = [];
   let count = 0;
+  let cameBackFull = false;
   for (let offset = 0; offset < limit; offset += COMMS_PAGE_SIZE) {
     const size = Math.min(COMMS_PAGE_SIZE, limit - offset);
     const {
@@ -161,9 +249,14 @@ async function readShelfPage(
     if (offset === 0) count = total ?? 0;
     const held = new Set(messages.map((message) => message.id));
     messages.push(...data.filter((message) => !held.has(message.id)));
-    if (data.length < size) break;
+    cameBackFull = data.length === size;
+    if (!cameBackFull) break;
   }
-  return { messages, count, error: null };
+  if (!cameBackFull || messages.length >= count) return { messages, count, error: null };
+
+  const rest = await readConversationRemainder(supabase, since, messages, accounts);
+  if (rest.error) return { messages: [], count: 0, error: rest.error };
+  return { messages: [...messages, ...rest.messages], count, error: null };
 }
 
 /** How many shelf-eligible newsletters the Reader claimed — a count, never the rows. */
@@ -253,7 +346,7 @@ async function readWatched(
 
 /**
  * The Comms queue's snapshot: every account, everything above FYI, the newest `shelfLimit` shelf
- * rows, the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
+ * rows (and the rest of their conversations), the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
  * classifier's own health. The shell seeds from it; `GET /api/comms/snapshot` re-reads it whenever
  * a tab may have missed something, and to load more of the shelf.
  *
@@ -295,7 +388,7 @@ export async function readCommsSnapshot(
 
   const active = await readActiveMessages(supabase, since);
   if (active.error) return { seed, error: active.error };
-  const shelf = await readShelfPage(supabase, since, shelfLimit);
+  const shelf = await readShelfPage(supabase, since, shelfLimit, accounts);
   if (shelf.error) return { seed, error: shelf.error };
   // Two reads, so a row cleared between them comes back from both; the shelf's copy is the later.
   const shelfIds = new Set(shelf.messages.map((message) => message.id));

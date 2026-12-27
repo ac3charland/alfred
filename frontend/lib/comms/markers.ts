@@ -1,4 +1,7 @@
-import type { CommMessage } from '@/lib/types';
+import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
+
+import { resolvePerson } from './people';
+import { isReclassifyPending } from './rerun';
 
 /**
  * The per-row markers the queue draws beside a message — all DERIVED, none stored. Each one
@@ -74,4 +77,58 @@ export function attachmentNotRead(message: CommMessage): boolean {
  */
 export function decodeFailed(message: CommMessage): boolean {
   return !message.body_extracted;
+}
+
+/** Every chip a row can carry, in the order it draws them. */
+const ROW_MARKER_ORDER = [
+  'rerun-pending',
+  'priority',
+  'unjudged',
+  'attachment',
+  'decode-failed',
+  'expiry',
+  'refused',
+  'filtered',
+] as const;
+
+export type RowMarkerKind = (typeof ROW_MARKER_ORDER)[number];
+
+/**
+ * Which chips one message carries. `shelved` adds the two that only a shelf row can have.
+ * A re-run that is waiting leads, because it qualifies every chip after it.
+ */
+export function rowMarkerKinds(
+  message: CommMessage,
+  people: CommPersonWithHandles[],
+  now: Date,
+  shelved: boolean,
+): RowMarkerKind[] {
+  const carried: Record<RowMarkerKind, boolean> = {
+    'rerun-pending': isReclassifyPending(message),
+    priority: resolvePerson(message.sender_handle, people)?.priority === 'high',
+    unjudged: isUnjudged(message),
+    attachment: attachmentNotRead(message),
+    'decode-failed': decodeFailed(message),
+    // The sweep is blanket, so a still-owed row can be deleted while still owed.
+    expiry: message.cleared_at === null && expiresSoon(message, now).soon,
+    refused: shelved && isRefused(message),
+    filtered: shelved && isFiltered(message),
+  };
+  return ROW_MARKER_ORDER.filter((kind) => carried[kind]);
+}
+
+/**
+ * The chips a collapsed shelf conversation shows: each one any of its messages carries, with how
+ * many do. Expiry is left out — an old enough conversation's first message always has it, so up
+ * here it would say nothing about which message is about to go.
+ */
+export function rollUpMarkers(
+  messages: CommMessage[],
+  people: CommPersonWithHandles[],
+  now: Date,
+): { kind: RowMarkerKind; count: number }[] {
+  const kinds = messages.flatMap((message) => rowMarkerKinds(message, people, now, true));
+  return ROW_MARKER_ORDER.filter((kind) => kind !== 'expiry' && kinds.includes(kind)).map(
+    (kind) => ({ kind, count: kinds.filter((carried) => carried === kind).length }),
+  );
 }
