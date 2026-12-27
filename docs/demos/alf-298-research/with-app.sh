@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Boot the real Next app against the in-memory Supabase the E2E suite uses, run
-# `delivery-contract.mjs` against it, and tear everything down again.
+# `delivery-contract.mjs` (or the script named as the first argument) against it, and tear
+# everything down again.
 #
-#   docs/demos/alf-298-research/with-app.sh
+#   docs/demos/alf-298-research/with-app.sh [script.mjs]
 #
 # The app runs with research configured: the three server-only research vars point its fire at the
 # mock's stand-in Routine (`/__mock__/routine/fire`) and set the delivery key the script presents.
 # Ports are the demo's own (mock 54333, app 3012), never the E2E suite's (54331, 3000).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$(realpath "${1:-$HERE/delivery-contract.mjs}")"
 cd "$HERE/../../../frontend"
 
 export MOCK_SUPABASE_PORT=54333
@@ -50,4 +52,4 @@ wait_for() {
 wait_for "the mock backend" curl -sf "$MOCK_URL/__mock__/health"
 wait_for "the app" curl -s -o /dev/null "$APP_URL/login"
 
-node "$HERE/delivery-contract.mjs"
+node "$SCRIPT"
