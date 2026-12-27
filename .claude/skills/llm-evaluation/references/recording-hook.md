@@ -14,7 +14,7 @@ there; it runs only once that block is in `.claude/settings.json`.
   model for main and subagents. Never a cost and never a PR field.
 - `POST /api/code/sessions/record` → `record_code_session`, which owns the column split with the
   backfill (header of `0050_record_code_sessions.sql`) and prices the usage at
-  `session_created_at`. A row with an unpriced model keeps its tokens, `cost_usd` null and
+  `session_created_at`. Until a Stop lands usage, the backfill's tokens and cost stand. A row with an unpriced model keeps its tokens, `cost_usd` null and
   `price_unknown`; the Worker's daily `RETENTION_CRON` tick re-prices once the page lists it.
 
 ## Operating it
@@ -24,7 +24,8 @@ there; it runs only once that block is in `.claude/settings.json`.
 - **Silent by design:** exits 0, prints nothing. A failure is one line in
   `$TMPDIR/alfred-session-ledger/hook.log` (time · event · session · HTTP status or error name).
   No retry: the next Stop is the retry.
-- **Inspect without posting:** pipe a Stop payload into `cli.ts stop --dry-run`.
+- **Inspect without posting:** pipe a Stop payload into `cli.ts stop --dry-run`. A dry run skips
+  only the `ALFRED_BASE_URL` half of the gate — it posts nothing, so it works anywhere.
 - **Builtins only:** everything `hook/cli.ts` imports must be `node:*` or relative (a test walks
   the graph), so it runs without `node_modules`.
 
