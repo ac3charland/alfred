@@ -33,7 +33,7 @@ description: >
     `report`, and its warning codes
   - [replay.md](./references/replay.md) — rebuilding one merged ticket in fresh sessions per arm
     (model, effort, subagent setup): base commit, prompt, pinning effort, `create_session` limits,
-    cost, blind judge, and replaying a past review round
+    cost, blind judge, replaying a past review round, and archiving the arms
 
 The evidence, power simulations and sources behind this skill are in the ALF-283 spike,
 `docs/spikes/ALF-283-evaluating-coding-sessions.html`. Read it before proposing a new instrument. A
