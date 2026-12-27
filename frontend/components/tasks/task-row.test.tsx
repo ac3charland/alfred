@@ -56,6 +56,7 @@ const mockConvertToCodeEpic = jest.mocked(apiClient.convertToCodeEpic);
 const mockSendItemsToWiki = jest.mocked(apiClient.sendItemsToWiki);
 // A research dispatch sends its ids to the Reader's research route in one request per five.
 const mockSendItemsToResearch = jest.mocked(apiClient.sendItemsToResearch);
+const mockSendArticles = jest.mocked(apiClient.sendArticles);
 
 /** Fixed residency stamp for a seeded FILED item — fixtures pin the clock, never read it. */
 const DISPATCHED_AT = '2025-01-01T11:00:00Z';
@@ -69,6 +70,7 @@ const BASE_ITEM: Item = {
   created_at: '2025-01-01T10:00:00Z',
   raw_capture: null,
   due_date: null,
+  due_time: null,
   status: 'active',
   completed_at: null,
   folder_id: null,
@@ -168,6 +170,7 @@ function renderTasks(
     epics?: Epic[];
     wiki?: { writable: boolean };
     researchConfigured?: boolean;
+    instapaperConfigured?: boolean;
   } = {},
 ) {
   return renderWithProviders(<TaskList scope={options.scope ?? { type: 'inbox' }} />, {
@@ -177,6 +180,7 @@ function renderTasks(
     epics: options.epics ?? [],
     wiki: options.wiki ?? { writable: false },
     researchConfigured: options.researchConfigured ?? false,
+    instapaperConfigured: options.instapaperConfigured ?? false,
   });
 }
 
@@ -1267,63 +1271,63 @@ describe('TaskRow', () => {
     });
 
     it('shows the abbreviated month name and day for other dates (Jan)', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 0, 20) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Jan 20');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 0, 20) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Jan 20$/);
     });
 
     it('shows "Feb" for February', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 1, 10) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Feb 10');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 1, 10) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Feb 10$/);
     });
 
     it('shows "Mar" for March', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 2, 5) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Mar 5');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 2, 5) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Mar 5$/);
     });
 
     it('shows "Apr" for April', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 3, 8) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Apr 8');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 3, 8) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Apr 8$/);
     });
 
     it('shows "May" for May', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 4, 1) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('May 1');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 4, 1) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^May 1$/);
     });
 
     it('shows "Jun" for June', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 5, 20) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Jun 20');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 5, 20) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Jun 20$/);
     });
 
     it('shows "Jul" for July', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 6, 4) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Jul 4');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 6, 4) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Jul 4$/);
     });
 
     it('shows "Aug" for August', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 7, 25) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Aug 25');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 7, 25) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Aug 25$/);
     });
 
     it('shows "Sep" for September', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 8, 10) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Sep 10');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 8, 10) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Sep 10$/);
     });
 
     it('shows "Oct" for October', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 9, 31) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Oct 31');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 9, 31) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Oct 31$/);
     });
 
     it('shows "Nov" for November', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 10, 11) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Nov 11');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 10, 11) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Nov 11$/);
     });
 
     it('shows "Dec" for December', () => {
-      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2025, 11, 25) }]);
-      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent('Dec 25');
+      renderTasks([{ ...BASE_ITEM, due_date: localDueDate(2026, 11, 25) }]);
+      expect(screen.getByRole('button', { name: /due date/i })).toHaveTextContent(/^Dec 25$/);
     });
   });
 
@@ -2655,6 +2659,7 @@ describe('TaskRow — classification & type-gating', () => {
         expect(mockUpdateItem).toHaveBeenCalledWith('item-1', {
           item_type: 'code',
           due_date: null,
+          due_time: null,
           recurrence: null,
         });
       });
@@ -3168,6 +3173,7 @@ describe('TaskRow — knowledge rows', () => {
         expect(mockUpdateItem).toHaveBeenCalledWith('item-1', {
           item_type: 'knowledge',
           due_date: null,
+          due_time: null,
           recurrence: null,
           intended_project_id: null,
           intended_epic_id: null,
@@ -3394,6 +3400,7 @@ describe('TaskRow — research rows', () => {
         expect(mockUpdateItem).toHaveBeenCalledWith('item-1', {
           item_type: 'research',
           due_date: null,
+          due_time: null,
           recurrence: null,
           intended_project_id: null,
           intended_epic_id: null,
@@ -3537,6 +3544,172 @@ describe('TaskRow — research rows', () => {
       const dispatchItem = screen.getByRole('menuitem', { name: /^dispatch$/i });
       expect(dispatchItem).toHaveAttribute('aria-disabled', 'true');
       expect(dispatchItem).toHaveAttribute('title', 'Not ready — has subtasks');
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Article rows — a link bound for the Reader by way of Instapaper: its own glyph, no labels, and
+// no provenance mark on one that was captured as an article
+// ---------------------------------------------------------------------------
+
+const ARTICLE_ITEM: Item = {
+  ...BASE_ITEM,
+  item_type: 'article',
+  title: 'https://example.com/ferries',
+};
+const ARTICLE_TITLE = ARTICLE_ITEM.title;
+const INSTAPAPER_ON = { instapaperConfigured: true };
+
+describe('TaskRow — article rows', () => {
+  it('fills the checkbox slot with the Article book — no checkbox, no spacer, no subtasks', () => {
+    renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+    const row = rowFor(ARTICLE_TITLE);
+    const slot = row.querySelector('[data-testid="type-glyph-slot"]');
+    expect(slot).not.toBeNull();
+    expect(within(slot as HTMLElement).getByRole('img', { name: 'Article' })).toBeVisible();
+    expect(row.querySelector('[data-testid="checkbox-spacer"]')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /mark .* complete/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add subtask' })).not.toBeInTheDocument();
+  });
+
+  it('shows the book beside the tick box in select mode', async () => {
+    const user = userEvent.setup();
+    renderSelectableInbox([ARTICLE_ITEM]);
+
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+
+    expect(screen.getByRole('img', { name: 'Article' }).closest('button')).toHaveAttribute(
+      'aria-pressed',
+    );
+  });
+
+  it('makes no promise that an unjudged article will be classified', () => {
+    renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+    expect(screen.queryByRole('img', { name: 'Not yet classified' })).toBeNull();
+  });
+
+  it('still marks an article the classifier judged', () => {
+    renderTasks(
+      [
+        {
+          ...ARTICLE_ITEM,
+          classified_at: '2026-08-01T09:00:00Z',
+          classified_provider: 'anthropic',
+        },
+      ],
+      INSTAPAPER_ON,
+    );
+
+    expect(screen.getByRole('img', { name: 'Labelled by the classifier' })).toBeInTheDocument();
+  });
+
+  it('carries no label submenus', async () => {
+    const user = userEvent.setup();
+    renderTasks([ARTICLE_ITEM], { folders: [FOLDER], ...INSTAPAPER_ON });
+
+    await openMenuFor(user, ARTICLE_TITLE);
+
+    for (const label of ['Due date…', 'Priority…', 'Folder…', 'Project…', 'Epic…']) {
+      expect(screen.queryByRole('menuitem', { name: label })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole('menuitem', { name: 'Classify as…' })).toBeInTheDocument();
+  });
+
+  describe('Classify as… Article', () => {
+    it('comes last when every destination is connected', async () => {
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], { ...WRITABLE, ...RESEARCH_ON, ...INSTAPAPER_ON });
+
+      await openClassifySubmenu(user, 'Write tests');
+
+      expect(classifyEntryNames()).toEqual(['Task', 'Code', 'Knowledge', 'Research', 'Article']);
+    });
+
+    it('is not offered when Instapaper is not connected', async () => {
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], { ...WRITABLE, ...RESEARCH_ON });
+
+      await openClassifySubmenu(user, 'Write tests');
+
+      expect(classifyEntryNames()).toEqual(['Task', 'Code', 'Knowledge', 'Research']);
+    });
+
+    it('sets the type', async () => {
+      mockUpdateItem.mockResolvedValue({ ...UNCLASSIFIED_ITEM, item_type: 'article' });
+      const user = userEvent.setup();
+      renderTasks([UNCLASSIFIED_ITEM], INSTAPAPER_ON);
+
+      await openClassifySubmenu(user, 'Write tests');
+      await activateMenuItem(user, /^article$/i);
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith(
+          UNCLASSIFIED_ITEM.id,
+          expect.objectContaining({ item_type: 'article' }),
+        );
+      });
+    });
+  });
+
+  describe('Dispatch', () => {
+    it('sends the link, toasts a link to the Reader, and the row leaves', async () => {
+      mockSendArticles.mockResolvedValue({ sent: ['item-1'], unsent: [] });
+      const user = userEvent.setup();
+      renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+      expect(screen.getByRole('img', { name: 'Ready to dispatch' })).toBeInTheDocument();
+      await openMenuFor(user, ARTICLE_TITLE);
+      await activateMenuItem(user, /^dispatch$/i);
+
+      expect(
+        await screen.findByRole('link', {
+          name: 'Sent 1 article to Reader — it lands within a few minutes',
+        }),
+      ).toHaveAttribute('href', '/reader');
+      expect(mockSendArticles).toHaveBeenCalledWith({ ids: ['item-1'] });
+      await waitFor(() => {
+        expect(screen.queryByText(ARTICLE_TITLE)).not.toBeInTheDocument();
+      });
+    });
+
+    it('keeps the row and gives the reason when the link was refused', async () => {
+      mockSendArticles.mockResolvedValue({
+        sent: [],
+        unsent: [{ id: 'item-1', reason: 'Instapaper refused the link' }],
+      });
+      const user = userEvent.setup();
+      renderTasks([ARTICLE_ITEM], INSTAPAPER_ON);
+
+      await openMenuFor(user, ARTICLE_TITLE);
+      await activateMenuItem(user, /^dispatch$/i);
+
+      expect(
+        await screen.findByText("1 of 1 couldn't be dispatched — Instapaper refused the link"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/to Reader/)).toBeNull();
+      expect(screen.getByText(ARTICLE_TITLE)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['Instapaper not connected', ARTICLE_ITEM, {}],
+      ['needs a link', { ...ARTICLE_ITEM, title: 'that ferry piece' }, INSTAPAPER_ON],
+      [
+        'has more than one link',
+        { ...ARTICLE_ITEM, title: 'https://example.com/1 https://example.com/2' },
+        INSTAPAPER_ON,
+      ],
+    ])('is disabled with "%s", and no pip', async (blocker, row, options) => {
+      const user = userEvent.setup();
+      renderTasks([row], options);
+
+      expect(screen.queryByRole('img', { name: 'Ready to dispatch' })).not.toBeInTheDocument();
+      await openMenuFor(user, row.title);
+      const dispatchItem = screen.getByRole('menuitem', { name: /^dispatch$/i });
+      expect(dispatchItem).toHaveAttribute('aria-disabled', 'true');
+      expect(dispatchItem).toHaveAttribute('title', `Not ready — ${blocker}`);
     });
   });
 });
@@ -4093,6 +4266,98 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     });
   });
 
+  describe('due time', () => {
+    it('sets a time on an undated task, dating it today, and leaves the picker open', async () => {
+      mockUpdateItem.mockResolvedValue({
+        ...BASE_ITEM,
+        due_date: todayISODate(),
+        due_time: '15:00:00',
+      });
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM]);
+      await openDetails(user);
+
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      await user.click(await screen.findByRole('button', { name: 'Add time' }));
+      await user.type(screen.getByLabelText('Due time'), '15:00{Enter}');
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', {
+          due_date: todayISODate(),
+          due_time: '15:00',
+        });
+      });
+      expect(screen.getByLabelText('Due time')).toBeInTheDocument();
+    });
+
+    it('sends only the time for a task that already has a date', async () => {
+      mockUpdateItem.mockResolvedValue(BASE_ITEM);
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31' }]);
+      await openDetails(user);
+
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      await user.click(await screen.findByRole('button', { name: 'Add time' }));
+      await user.type(screen.getByLabelText('Due time'), '09:30');
+      await user.tab();
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_time: '09:30' });
+      });
+    });
+
+    it('× clears just the time', async () => {
+      mockUpdateItem.mockResolvedValue(BASE_ITEM);
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31', due_time: '15:00:00' }]);
+      await openDetails(user);
+
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      expect(await screen.findByLabelText('Due time')).toHaveValue('15:00');
+      await user.click(screen.getByRole('button', { name: 'Clear time' }));
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_time: null });
+      });
+    });
+
+    it('a day pick keeps the time — the patch carries only the date', async () => {
+      mockUpdateItem.mockResolvedValue({
+        ...BASE_ITEM,
+        due_date: todayISODate(),
+        due_time: '15:00:00',
+      });
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31', due_time: '15:00:00' }]);
+      await openDetails(user);
+
+      expect(screen.getByRole('button', { name: 'Due date' })).toHaveTextContent(
+        'Dec 31, 2099 3 PM',
+      );
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      await user.click(await screen.findByRole('button', { name: /^today$/i }));
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_date: todayISODate() });
+      });
+      expect(screen.getByRole('button', { name: 'Due date' })).toHaveTextContent(/^Today 3 PM$/);
+    });
+
+    it('clearing the date clears its time too', async () => {
+      mockUpdateItem.mockResolvedValue(BASE_ITEM);
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31', due_time: '15:00:00' }]);
+      await openDetails(user);
+
+      await user.click(screen.getByRole('button', { name: 'Due date' }));
+      await user.click(await screen.findByRole('button', { name: /^clear$/i }));
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_date: null, due_time: null });
+      });
+    });
+  });
+
   it('auto-saves notes on blur', async () => {
     mockUpdateItem.mockResolvedValue({ ...BASE_ITEM, notes: 'Buy milk' });
     const user = userEvent.setup();
@@ -4122,6 +4387,13 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     });
   });
 
+  it('opens notes stored with trailing whitespace as saved, not as an edit', async () => {
+    const user = userEvent.setup();
+    renderTasks([{ ...BASE_ITEM, notes: 'Existing\n' }]);
+    await openDetails(user);
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
+  });
+
   it('disables the notes Save button until the draft differs from the stored notes', async () => {
     mockUpdateItem.mockResolvedValue({ ...BASE_ITEM, notes: 'Existing!' });
     const user = userEvent.setup();
@@ -4132,12 +4404,15 @@ describe('TaskRow — detail panel (ALF-67)', () => {
     expect(save).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Notes' }), '!');
     expect(save).toBeEnabled();
+    // What a reload for a new deployment waits on (ALF-297).
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'true');
 
     // Once the edit is committed the draft matches the stored notes again, so Save greys back out.
     await user.click(save);
     await waitFor(() => {
       expect(save).toBeDisabled();
     });
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveAttribute('data-unsaved', 'false');
   });
 
   it.each([
@@ -4805,6 +5080,36 @@ describe('TaskRow — the ⋯ menu label group (ALF-191)', () => {
 
       await waitFor(() => {
         expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_date: '2026-07-15' });
+      });
+    });
+
+    it('Custom… opens the same picker, with its time row', async () => {
+      mockUpdateItem.mockResolvedValue(BASE_ITEM);
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31', due_time: '15:00:00' }], seeds);
+      await openLabelSubmenu(user, /^due date/i, 'Today');
+      // Today · Tomorrow · Next week · No due date · Custom…
+      await pickSubmenuOption(user, 4);
+
+      expect(await screen.findByLabelText('Due time')).toHaveValue('15:00');
+      await user.click(screen.getByRole('button', { name: 'Clear time' }));
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', { due_time: null });
+      });
+    });
+
+    it('a preset moves the date and keeps the time', async () => {
+      mockUpdateItem.mockResolvedValue(BASE_ITEM);
+      const user = userEvent.setup();
+      renderTasks([{ ...BASE_ITEM, due_date: '2099-12-31', due_time: '15:00:00' }], seeds);
+      await openLabelSubmenu(user, /^due date/i, 'Today');
+      await pickSubmenuOption(user, 1);
+
+      await waitFor(() => {
+        expect(mockUpdateItem).toHaveBeenCalledWith('item-1', {
+          due_date: addDays(todayISODate(), 1),
+        });
       });
     });
 

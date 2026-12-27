@@ -3,6 +3,7 @@ import 'server-only';
 
 import type { PatchReaderPostInput, ReaderPostsQuery } from '@/lib/api/reader-schemas';
 import type { Database, Json } from '@/lib/database.types';
+import { siteOf } from '@/lib/reader/site';
 import type { ResearchFireOutcome } from '@/lib/research/routine';
 import { createClient } from '@/lib/supabase/server';
 import type {
@@ -40,6 +41,7 @@ export const READER_POST_LIST_COLUMNS = [
   'canonical_url',
   'comm_message_id',
   'created_at',
+  'feed_entry_id',
   'further_sent_instapaper',
   'further_sent_reader',
   'gist',
@@ -69,6 +71,8 @@ export const READER_POST_LIST_COLUMNS = [
   'summarize_attempts',
   'summarized_at',
   'summarizing_since',
+  'summary_kind',
+  'summary_kind_pick',
   'summary_state',
   'text_swept_at',
   'title',
@@ -220,6 +224,8 @@ export async function getReaderPostListItem(
 export interface ReaderPostWikiRow extends ReaderPostForWiki {
   /** The structured take, whose `novel_ideas` and `evidence` bound what a send may name. */
   overview: Json | null;
+  /** The kind the overview was written under; only an essay's has bullets to send. */
+  summary_kind: string | null;
   /** The exact text of every Novel-ideas bullet already sent. */
   wiki_sent_ideas: string[];
   /** The exact text of every Evidence bullet already sent. */
@@ -239,7 +245,7 @@ export async function getReaderPostForWiki(
   return supabase
     .from('reader_posts')
     .select(
-      'id,title,author,canonical_url,source,received_at,text,overview,wiki_sent_ideas,wiki_sent_evidence',
+      'id,title,author,canonical_url,source,received_at,text,overview,summary_kind,wiki_sent_ideas,wiki_sent_evidence',
     )
     .eq('id', id)
     .maybeSingle();
@@ -270,6 +276,8 @@ export async function appendWikiSentPicks(
 /** What a Further reading send reads: the overview whose list bounds it, and both sent lists. */
 export interface ReaderPostFurtherRow {
   overview: Json | null;
+  /** The kind the overview was written under — an essay's Further reading or a roundup's Links. */
+  summary_kind: string | null;
   further_sent_reader: string[];
   further_sent_instapaper: string[];
 }
@@ -281,7 +289,7 @@ export async function getReaderPostForFurtherReading(
 ): Promise<{ data: ReaderPostFurtherRow | null; error: PostgrestError | null }> {
   return supabase
     .from('reader_posts')
-    .select('overview,further_sent_reader,further_sent_instapaper')
+    .select('overview,summary_kind,further_sent_reader,further_sent_instapaper')
     .eq('id', id)
     .maybeSingle();
 }
@@ -305,6 +313,66 @@ export async function appendFurtherReadingSent(
     })
     .select(READER_POST_LIST_COLUMNS)
     .single<ReaderPostListItem>();
+}
+
+/** A link Instapaper confirmed into "To Reader": the bookmark, its address, and its title. */
+export interface SentArticle {
+  bookmarkId: number;
+  url: string;
+  title: string;
+}
+
+/** Postgres's unique_violation — here, the key that gives an article's bookmark one post. */
+const UNIQUE_VIOLATION = '23505';
+
+/** The post that holds a bookmark, of any source; one still on the list wins over an archived one. */
+async function getReaderPostByBookmark(
+  supabase: SupabaseClient<Database>,
+  bookmarkId: number,
+): Promise<{ data: ReaderPostListItem | null; error: PostgrestError | null }> {
+  return supabase
+    .from('reader_posts')
+    .select(READER_POST_LIST_COLUMNS)
+    .eq('instapaper_bookmark_id', bookmarkId)
+    .order('archived_at', { ascending: false, nullsFirst: true })
+    .limit(1)
+    .maybeSingle<ReaderPostListItem>();
+}
+
+/**
+ * Put a link just sent to the Reader on the reading list, before the Worker has fetched it: an
+ * article post keyed on its bookmark, pending with no text, which the tick fills in place.
+ *
+ * Instapaper answers a page it already holds with that page's own bookmark, so the bookmark may
+ * already be a post — a newsletter the owner sent there, an article from last month. That post
+ * comes back to the list instead, as the tick would bring it back. The insert can also lose to a
+ * tick that ran since the save; the key refuses it, and the tick's post is the one to show.
+ */
+export async function placeSentArticle(
+  supabase: SupabaseClient<Database>,
+  article: SentArticle,
+  now: Date,
+): Promise<{ data: ReaderPostListItem | null; error: PostgrestError | null }> {
+  let held = await getReaderPostByBookmark(supabase, article.bookmarkId);
+  if (held.error) return held;
+  if (held.data === null) {
+    const inserted = await supabase
+      .from('reader_posts')
+      .insert({
+        source: 'instapaper',
+        instapaper_bookmark_id: article.bookmarkId,
+        title: article.title,
+        canonical_url: article.url,
+        site: siteOf(article.url),
+        received_at: now.toISOString(),
+      })
+      .select(READER_POST_LIST_COLUMNS)
+      .single<ReaderPostListItem>();
+    if (inserted.error?.code !== UNIQUE_VIOLATION) return inserted;
+    held = await getReaderPostByBookmark(supabase, article.bookmarkId);
+  }
+  if (!held.data?.archived_at) return held;
+  return patchReaderPost(supabase, held.data.id, { archived: false }, now);
 }
 
 /**

@@ -4,10 +4,10 @@
  *
  * This module deliberately DUPLICATES the twenty lines of stop-reason and error mapping that
  * `classifier.ts` carries rather than importing them. The two are not the same call and must not
- * become coupled: the classifier sends a per-sweep schema to Haiku with no thinking key and no
- * effort, while this sends a fixed schema to Sonnet with `thinking: { type: 'disabled' }` and
- * `effort: 'medium'` — a combination Haiku rejects outright. Sharing the call would mean one
- * module growing flags for the other's model, and the first flag would be the last honest moment.
+ * become coupled: the classifier sends a per-sweep schema to Haiku with no effort, while this
+ * sends a fixed schema to Sonnet with `effort: 'medium'`. Sharing the call would mean one module
+ * growing flags for the other's model, and the first flag would be the last honest moment. (Both
+ * switch thinking off through `thinkingOff`, a fact about models rather than a shared call.)
  * The taxonomy is shared by CONVENTION; the code is not.
  *
  * Nothing here throws. The tick calls it once per post inside a loop, and an unhandled rejection
@@ -15,8 +15,9 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 
+import { thinkingOffParams } from '../thinking';
 import { buildReaderRequest } from './prompt';
-import { isReaderSummary, normalizeReaderSummary } from './schema';
+import { readReaderSummary } from './schema';
 import type { SummaryConfig, SummaryInput, SummaryOutcome, SummaryUsage } from './types';
 
 /**
@@ -29,11 +30,11 @@ export const READER_MAX_TOKENS = 4096;
 /**
  * Per-request budget, and one retry rather than the SDK's two.
  *
- * The classifier's 10 s fits a ~100-token verdict; ~1 500 output tokens from Sonnet 5 takes
+ * The classifier's 10 s fits a ~100-token verdict; ~1 500 output tokens from Sonnet takes
  * 15–40 s, so 10 s here would time out routinely and file every post as a transport failure. 60 s
- * is sized against the tick instead: the worst post costs 60 s × 2 attempts, six of them plus the
- * Gmail reads is ~12.5 minutes against a 15-minute wall clock, which is why the tick carries its
- * own eight-minute budget on top. The SDK's timeout is MILLISECONDS in TypeScript.
+ * is sized against the tick instead: the worst post costs 60 s × 2 attempts after a 10 s × 2 pick of
+ * its kind, and four of them plus the Gmail reads is ~9.5 minutes against a 15-minute wall clock,
+ * with the tick's own eight-minute budget on top. The SDK's timeout is MILLISECONDS in TypeScript.
  */
 export const READER_REQUEST_TIMEOUT_MS = 60_000;
 export const READER_MAX_RETRIES = 1;
@@ -111,10 +112,9 @@ export async function summarizePost(
     message = await client.messages.create({
       model: config.model,
       max_tokens: READER_MAX_TOKENS,
-      // Sonnet 5 runs ADAPTIVE thinking when this key is omitted — billed as output and
-      // counted against max_tokens, which is exactly the silent truncation this call must not
-      // have. The classifier gets away with omitting it only because Haiku never thinks unasked.
-      thinking: { type: 'disabled' },
+      // Sonnet runs ADAPTIVE thinking when this key is omitted — billed as output and counted
+      // against max_tokens, which is exactly the silent truncation this call must not have.
+      ...thinkingOffParams(config.model),
       output_config: {
         effort: 'medium',
         format: { type: 'json_schema', schema: request.schema },
@@ -124,7 +124,7 @@ export async function summarizePost(
     });
   } catch (error) {
     // A missing or rejected credential is the deploy's fault, not the post's: the tick ends on
-    // this rather than spending the daily ceiling discovering the same 401 six times.
+    // this rather than spending the daily ceiling discovering the same 401 on every post.
     if (
       error instanceof Anthropic.AuthenticationError ||
       error instanceof Anthropic.PermissionDeniedError
@@ -169,15 +169,13 @@ export async function summarizePost(
     return { kind: 'counted', error: 'unparseable', ...usageFields(usage) };
   }
 
-  // A body that parsed but isn't a summary is a structured-output miss, not a transport one: the
-  // schema makes every key required, so the shape failing here is about content.
-  if (!isReaderSummary(parsed)) {
+  // A body that parsed but isn't a summary of the kind asked for is a structured-output miss, not
+  // a transport one: the schema makes every key required, so the shape failing here is about
+  // content.
+  const summary = readReaderSummary(post.kind, parsed, request.links);
+  if (summary === undefined) {
     return { kind: 'counted', error: 'schema', ...usageFields(usage) };
   }
 
-  return {
-    kind: 'done',
-    summary: normalizeReaderSummary(parsed, request.links),
-    ...usageFields(usage),
-  };
+  return { kind: 'done', summary, ...usageFields(usage) };
 }

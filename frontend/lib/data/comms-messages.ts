@@ -34,6 +34,14 @@ export async function readCommMessage(
   return supabase.from('comm_messages').select('*').eq('id', id).maybeSingle();
 }
 
+/** The messages with these ids — however many of them still exist. */
+export async function readCommMessagesByIds(
+  supabase: SupabaseClient<Database>,
+  ids: string[],
+): Promise<{ data: CommMessage[] | null; error: PostgrestError | null }> {
+  return supabase.from('comm_messages').select('*').in('id', ids);
+}
+
 /** The account a message arrived on — its label is denormalised onto every correction. */
 export async function readCommAccount(
   supabase: SupabaseClient<Database>,

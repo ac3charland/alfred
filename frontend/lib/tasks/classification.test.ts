@@ -7,22 +7,27 @@ import {
 
 describe('classificationOrigin', () => {
   it('reads a row the sweeper has not judged as unjudged', () => {
-    expect(classificationOrigin({ classified_at: null, classified_provider: null })).toBe(
-      'unjudged',
-    );
+    expect(
+      classificationOrigin({ item_type: 'task', classified_at: null, classified_provider: null }),
+    ).toBe('unjudged');
   });
 
   // Defensive: `classified_at` is the marker, so a stray provider without a stamp is still a
   // row nothing has judged. Checking the provider first would misread it as the model's.
   it('reads a row with a provider but no stamp as unjudged', () => {
-    expect(classificationOrigin({ classified_at: null, classified_provider: 'anthropic' })).toBe(
-      'unjudged',
-    );
+    expect(
+      classificationOrigin({
+        item_type: 'task',
+        classified_at: null,
+        classified_provider: 'anthropic',
+      }),
+    ).toBe('unjudged');
   });
 
   it('reads a stamped row carrying a provider as the model’s', () => {
     expect(
       classificationOrigin({
+        item_type: 'task',
         classified_at: '2026-08-01T09:00:00Z',
         classified_provider: 'anthropic',
       }),
@@ -33,7 +38,11 @@ describe('classificationOrigin', () => {
     // What the claim trigger writes when a human edits a label before the sweeper arrives:
     // a stamp with the provenance columns left null, because no model produced it.
     expect(
-      classificationOrigin({ classified_at: '2026-08-01T09:00:00Z', classified_provider: null }),
+      classificationOrigin({
+        item_type: 'task',
+        classified_at: '2026-08-01T09:00:00Z',
+        classified_provider: null,
+      }),
     ).toBe('claimed');
   });
 
@@ -43,10 +52,31 @@ describe('classificationOrigin', () => {
     // labels came from, and they came from the model.
     expect(
       classificationOrigin({
+        item_type: 'task',
         classified_at: '2026-08-01T09:00:00Z',
         classified_provider: 'anthropic',
       }),
     ).toBe('model');
+  });
+});
+
+describe('classificationOrigin — articles', () => {
+  // The sweep never reads an article that arrived as one, so "not yet classified" would promise a
+  // judgement that is not coming.
+  it('has nothing to say about an article nobody has judged', () => {
+    expect(
+      classificationOrigin({
+        item_type: 'article',
+        classified_at: null,
+        classified_provider: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('still says who judged an article that was judged', () => {
+    const stamped = { item_type: 'article', classified_at: '2026-08-01T09:00:00Z' } as const;
+    expect(classificationOrigin({ ...stamped, classified_provider: 'anthropic' })).toBe('model');
+    expect(classificationOrigin({ ...stamped, classified_provider: null })).toBe('claimed');
   });
 });
 
@@ -67,6 +97,7 @@ function row(overrides: Partial<ClassifiedRow> = {}): ClassifiedRow {
     item_type: 'task',
     priority: 'high',
     due_date: '2026-09-04T00:00:00Z',
+    due_time: '15:00:00',
     folder_id: 'folder-1',
     intended_project_id: null,
     intended_epic_id: null,
@@ -86,6 +117,7 @@ describe('classifierVerdictPatch', () => {
       item_type: 'task',
       priority: 'high',
       due_date: '2026-09-04T00:00:00Z',
+      due_time: '15:00:00',
       folder_id: 'folder-1',
       intended_project_id: null,
       intended_epic_id: null,
@@ -109,6 +141,7 @@ describe('classifierVerdictPatch', () => {
         'item_type',
         'priority',
         'due_date',
+        'due_time',
         'folder_id',
         'intended_project_id',
         'intended_epic_id',

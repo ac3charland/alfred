@@ -1,6 +1,9 @@
 'use client';
 
-import type { RealtimePostgresUpdatePayload } from '@supabase/supabase-js';
+import type {
+  RealtimePostgresChangesPayload,
+  RealtimePostgresUpdatePayload,
+} from '@supabase/supabase-js';
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
@@ -21,8 +24,14 @@ import {
 import type { ProjectColor } from '@/lib/code/project-color';
 import { renameStateChange, requiresRefinementFor } from '@/lib/code/refinement';
 import { refinementMarkTarget } from '@/lib/code/refinement-mark';
+import {
+  type CodeSessionChange,
+  dropSession,
+  landSessionChange,
+  sessionsForStory,
+} from '@/lib/code/session-links';
 import { codeStoryStatusPatch } from '@/lib/code/status';
-import { stableSorted } from '@/lib/sort';
+import { deploymentGate } from '@/lib/deployment';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -30,7 +39,14 @@ import { useToastActions } from '@/lib/stores/toast-store';
 import { createClient } from '@/lib/supabase/client';
 import { deliveredColumns, joinWhenAuthenticated } from '@/lib/supabase/realtime';
 import { makeOptimisticEpic, makeOptimisticProject, makeOptimisticStory, tempId } from '@/lib/tree';
-import type { CodeFactoryState, CodeItem, CodeStory, Epic, Project } from '@/lib/types';
+import type {
+  CodeFactoryState,
+  CodeItem,
+  CodeSessionLink,
+  CodeStory,
+  Epic,
+  Project,
+} from '@/lib/types';
 
 /**
  * Code store — the source of truth for the Software Factory module (projects, epics,
@@ -55,6 +71,7 @@ export const HAPPY_PATH_STATES = [
   'in_refinement',
   'ready_for_dev',
   'in_development',
+  'in_agent_review',
   'ready_for_review',
   'done',
 ] as const satisfies readonly CodeFactoryState[];
@@ -67,6 +84,7 @@ export const STATE_LABELS: Record<HappyPathState, string> = {
   in_refinement: 'In Refinement',
   ready_for_dev: 'Ready for Dev',
   in_development: 'In Development',
+  in_agent_review: 'Agent Review',
   ready_for_review: 'Ready for Review',
   done: 'Done',
 };
@@ -101,7 +119,7 @@ export function laneStateFor(
 }
 
 /**
- * Display label for ANY factory state — the six happy-path lanes plus the off-board escape
+ * Display label for ANY factory state — the happy-path lanes plus the off-board escape
  * states (Blocked / Abandoned, which have no lane). The realtime swimlane-move notification
  * needs a label for whatever state a transition lands in, so it can't use the lane-only
  * `STATE_LABELS`.
@@ -113,7 +131,7 @@ export const FACTORY_STATE_LABELS: Record<CodeFactoryState, string> = {
 };
 
 /**
- * Every factory state in display order — the six happy-path lanes (board order) followed by the
+ * Every factory state in display order — the happy-path lanes (board order) followed by the
  * two off-board escape states. The Backlog's "Filter by status" dropdown lists these as checkboxes.
  */
 export const ALL_FACTORY_STATES = [
@@ -136,6 +154,8 @@ export const DEFAULT_BACKLOG_STATUSES: readonly CodeFactoryState[] = ALL_FACTORY
  * and the two ready-for gates (`ready_for_dev`, `ready_for_review`). These back the "Needs human
  * action" view (ALF-103), a dedicated sidebar destination listing exactly these three states —
  * promoted from the Backlog's old one-click filter macro into its own navigable view.
+ * `in_agent_review` is deliberately not one of them: its agent is still changing the code, and
+ * listing it would invite merging mid-review.
  */
 export const HUMAN_REVIEW_STATUSES = [
   'in_refinement',
@@ -153,7 +173,7 @@ export interface BoardLane {
 /** One epic on the board: its row plus its swimlanes and any abandoned stories. */
 export interface BoardEpic {
   epic: Epic;
-  /** The 6 happy-path swimlanes, always present and in board order (may be empty). */
+  /** The happy-path swimlanes, always present and in board order (may be empty). */
   lanes: BoardLane[];
   /** Stories in `abandoned` — surfaced via the Show-abandoned toggle, not a lane. */
   abandonedStories: CodeStory[];
@@ -451,6 +471,8 @@ interface CodeState {
   projects: Project[];
   epics: Epic[];
   stories: CodeStory[];
+  /** Every recorded Claude Code session that names a ticket; read-only here, fed by realtime. */
+  sessions: CodeSessionLink[];
 }
 
 type CodeAction =
@@ -465,10 +487,12 @@ type CodeAction =
   | { type: 'insertStory'; story: CodeStory }
   | { type: 'replaceStory'; itemId: string; story: CodeStory }
   | { type: 'patchStory'; itemId: string; patch: Partial<CodeStory> }
-  | { type: 'removeStory'; itemId: string };
+  | { type: 'removeStory'; itemId: string }
+  | { type: 'landSession'; change: CodeSessionChange }
+  | { type: 'dropSession'; sessionId: string | undefined };
 
 /**
- * Pure reducer over the three code slices. Each `replace`/`patch`/`remove` is keyed by id
+ * Pure reducer over the code slices. Each `replace`/`patch`/`remove` is keyed by id
  * and is a no-op when the id is absent — the race rule: a reconcile for a row already
  * removed adds nothing back.
  */
@@ -527,6 +551,12 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
     case 'removeStory': {
       return { ...state, stories: state.stories.filter((s) => s.item_id !== action.itemId) };
     }
+    case 'landSession': {
+      return { ...state, sessions: landSessionChange(state.sessions, action.change) };
+    }
+    case 'dropSession': {
+      return { ...state, sessions: dropSession(state.sessions, action.sessionId) };
+    }
     default: {
       return assertNever(action, 'code action');
     }
@@ -583,22 +613,33 @@ const { StateContext: CodeStoriesContext, useStateValue: useStoriesValue } = cre
   CodeStory[],
   never
 >('a CodeProvider');
+const { StateContext: CodeSessionsContext, useStateValue: useSessionsValue } = createContextPair<
+  CodeSessionLink[],
+  never
+>('a CodeProvider');
+
+/** The provider's default for a mount that seeds no sessions (stable, so it never re-seeds). */
+const NO_SESSIONS: CodeSessionLink[] = [];
 
 export function CodeProvider({
   initialProjects,
   initialEpics,
   initialStories,
+  initialSessions = NO_SESSIONS,
   children,
 }: {
   initialProjects: Project[];
   initialEpics: Epic[];
   initialStories: CodeStory[];
+  /** The recorded sessions the story detail links (the shell layout seeds them). */
+  initialSessions?: CodeSessionLink[] | undefined;
   children: React.ReactNode;
 }) {
   const [state, dispatch] = React.useReducer(codeReducer, {
     projects: initialProjects,
     epics: initialEpics,
     stories: initialStories,
+    sessions: initialSessions,
   });
 
   // Latest state, readable inside the stable action closures so they can capture
@@ -725,12 +766,32 @@ export function CodeProvider({
       });
     };
 
+    // A session's first prompt records it while its claude.ai tab has focus and this one sits
+    // still, so no navigation reconcile would ever fetch it: push each change in. SILENT, like the
+    // epic stream — a link appearing in the detail is all there is to see.
+    const handleSessionChange = (payload: RealtimePostgresChangesPayload<CodeSessionChange>) => {
+      if (payload.eventType === 'DELETE') {
+        dispatch({ type: 'dropSession', sessionId: payload.old.session_id });
+        return;
+      }
+      dispatch({ type: 'landSession', change: payload.new });
+    };
+
+    /** Pushed data waits, as every read does, while a deployment check is due (lib/deployment). */
+    const landing =
+      <T,>(handle: (payload: T) => void) =>
+      (payload: T) => {
+        deploymentGate.land(() => {
+          handle(payload);
+        });
+      };
+
     const channel = supabase
       .channel('code_items')
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'code_items' },
-        handleUpdate,
+        landing(handleUpdate),
       );
 
     const epicsChannel = supabase
@@ -738,12 +799,21 @@ export function CodeProvider({
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'epics' },
-        handleEpicUpdate,
+        landing(handleEpicUpdate),
+      );
+
+    const sessionsChannel = supabase
+      .channel('code_sessions')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'code_sessions' },
+        landing(handleSessionChange),
       );
 
     const cancelJoin = joinWhenAuthenticated(supabase.realtime, () => {
       channel.subscribe();
       epicsChannel.subscribe();
+      sessionsChannel.subscribe();
     });
 
     document.addEventListener('visibilitychange', handleVisible);
@@ -753,6 +823,7 @@ export function CodeProvider({
       cancelJoin();
       void supabase.removeChannel(channel);
       void supabase.removeChannel(epicsChannel);
+      void supabase.removeChannel(sessionsChannel);
       document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
@@ -1540,7 +1611,9 @@ export function CodeProvider({
       <CodeProjectsContext.Provider value={state.projects}>
         <CodeEpicsContext.Provider value={state.epics}>
           <CodeStoriesContext.Provider value={state.stories}>
-            {children}
+            <CodeSessionsContext.Provider value={state.sessions}>
+              {children}
+            </CodeSessionsContext.Provider>
           </CodeStoriesContext.Provider>
         </CodeEpicsContext.Provider>
       </CodeProjectsContext.Provider>
@@ -1577,7 +1650,7 @@ export function useRankedProjects(): Project[] {
 
   return React.useMemo<Project[]>(
     () =>
-      stableSorted(projects, (a, b) => {
+      projects.toSorted((a, b) => {
         const rankA = projectRank(a, stories);
         const rankB = projectRank(b, stories);
         // Compare equality first: two no-outstanding projects are both +Infinity, and
@@ -1625,6 +1698,21 @@ export function useEpics(): Epic[] {
  */
 export function useCodeStories(): CodeStory[] {
   return useStoriesValue('useCodeStories');
+}
+
+/**
+ * The recorded Claude Code sessions of one story — its ref in its own repo — newest first. Memoized
+ * on the session slice and the story's identity columns.
+ */
+export function useStorySessions(
+  story: Pick<CodeStory, 'ref' | 'repo_owner' | 'repo_name'>,
+): CodeSessionLink[] {
+  const sessions = useSessionsValue('useStorySessions');
+  const { ref, repo_owner: repoOwner, repo_name: repoName } = story;
+  return React.useMemo(
+    () => sessionsForStory(sessions, { ref, repo_owner: repoOwner, repo_name: repoName }),
+    [sessions, ref, repoOwner, repoName],
+  );
 }
 
 /**
@@ -1745,7 +1833,7 @@ function byEpicRank(a: BoardEpic, b: BoardEpic): number {
 }
 
 /**
- * Group one epic's stories into the 6 happy-path swimlanes + the abandoned bucket. Every lane
+ * Group one epic's stories into the happy-path swimlanes + the abandoned bucket. Every lane
  * (and the bucket) is sorted by global `priority` so the board reflects the Backlog rank.
  *
  * Lane membership goes through `laneStateFor`, not a bare `factory_state` match, so a blocked
@@ -1756,17 +1844,17 @@ function buildEpicBoard(epic: Epic, stories: CodeStory[]): BoardEpic {
   const lanes = HAPPY_PATH_STATES.map<BoardLane>((state) => ({
     state,
     label: STATE_LABELS[state],
-    stories: stableSorted(
-      forEpic.filter((story) => laneStateFor(story) === state),
-      // Done is recency-sorted (latest completion first) to feed its "latest N" collapse (ALF-81);
-      // every other lane keeps the global Backlog priority order.
-      state === 'done' ? byRecentlyUpdatedDesc : byPriorityAsc,
-    ),
+    stories: forEpic
+      .filter((story) => laneStateFor(story) === state)
+      .toSorted(
+        // Done is recency-sorted (latest completion first) to feed its "latest N" collapse (ALF-81);
+        // every other lane keeps the global Backlog priority order.
+        state === 'done' ? byRecentlyUpdatedDesc : byPriorityAsc,
+      ),
   }));
-  const abandonedStories = stableSorted(
-    forEpic.filter((story) => story.factory_state === 'abandoned'),
-    byPriorityAsc,
-  );
+  const abandonedStories = forEpic
+    .filter((story) => story.factory_state === 'abandoned')
+    .toSorted(byPriorityAsc);
   const blockedCount = forEpic.filter((story) => story.factory_state === 'blocked').length;
   return { epic, lanes, abandonedStories, blockedCount };
 }
@@ -1786,18 +1874,14 @@ export function useProjectBoard(projectId: string): ProjectBoard {
     const projectEpics = epics.filter((epic) => epic.project_id === projectId);
     // Epics order by their best story's global priority (no-story epics last) so the board falls
     // in line beneath the Backlog's one ranking; within each epic the lanes are priority-sorted.
-    const activeEpics = stableSorted(
-      projectEpics
-        .filter((epic) => epic.archived_at === null)
-        .map((epic) => buildEpicBoard(epic, stories)),
-      byEpicRank,
-    );
-    const archivedEpics = stableSorted(
-      projectEpics
-        .filter((epic) => epic.archived_at !== null)
-        .map((epic) => buildEpicBoard(epic, stories)),
-      byEpicRank,
-    );
+    const activeEpics = projectEpics
+      .filter((epic) => epic.archived_at === null)
+      .map((epic) => buildEpicBoard(epic, stories))
+      .toSorted(byEpicRank);
+    const archivedEpics = projectEpics
+      .filter((epic) => epic.archived_at !== null)
+      .map((epic) => buildEpicBoard(epic, stories))
+      .toSorted(byEpicRank);
     return { project, activeEpics, archivedEpics };
   }, [projects, epics, stories, projectId]);
 }
@@ -1836,7 +1920,7 @@ export function useBacklog({
         (allowedProjects === null ||
           (story.project_id !== null && allowedProjects.has(story.project_id))),
     );
-    return stableSorted(visible, byPriorityAsc);
+    return visible.toSorted(byPriorityAsc);
   }, [stories, statuses, projectIds]);
 }
 

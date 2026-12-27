@@ -12,9 +12,10 @@ export {
   SHELF_LIMIT_MAX,
   SHELF_PAGE_SIZE,
   WATCH_LIMIT_MAX,
-  type QueueByTier,
+  type QueueThread,
   type QueuedTier,
-  groupByTier,
+  type ThreadsByTier,
+  groupThreadsByTier,
   isQueued,
   isShelved,
   queueCount,
@@ -24,14 +25,21 @@ export {
 export {
   EXPIRY_WARNING_DAYS,
   type ExpiryMarker,
+  type RolledUpMarker,
+  type RollUpOptions,
   RETENTION_DAYS,
+  type RowMarkerKind,
   attachmentNotRead,
   decodeFailed,
   expiresSoon,
   isFiltered,
   isRefused,
   isUnjudged,
+  rollUpMarkers,
+  rowMarkerKinds,
 } from './markers';
+
+export { CONVERSATION_GAP_MS, type ShelfConversation, groupConversations } from './conversations';
 
 export {
   ACCOUNT_RECONNECT_GRACE_MS,

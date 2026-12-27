@@ -50,20 +50,58 @@ export type PatchReaderPostInput = z.infer<typeof patchReaderPostSchema>;
 const HANDLE_PATTERN = /^[^\s@<>]+@[^\s@<>]+$/;
 
 /**
- * Body for POST /api/reader/publications — putting a sender on the roster by hand, either from
- * the candidates list or typed in. Only the handle is required: it is the join key every match
- * is made on, so it is trimmed here and normalised further server-side, while the display name
- * falls back to something derived from the handle rather than being demanded of the owner.
+ * A publication's summary kind — which question the summariser asks of its posts. Null, where a
+ * body allows it, is Auto-pick: no kind pinned. The column's CHECK, restated so a bad value is a 400 here rather than a constraint violation's 500.
  */
-export const createReaderPublicationSchema = z.object({
-  handle: z.string().trim().min(1).regex(HANDLE_PATTERN, 'Not an email address'),
-  name: z.string().trim().min(1).optional(),
-});
-
-export type CreateReaderPublicationInput = z.infer<typeof createReaderPublicationSchema>;
+export const readerSummaryKindSchema = z.enum(['essay', 'roundup', 'alerts']);
 
 /**
- * Body for PATCH /api/reader/publications/[id] — every field optional, at least one required
+ * A sender put on the roster by hand, either from the candidates list or typed in. An absent kind
+ * is Auto-pick, as null is. Only the handle is required: it is the join key every
+ * match is made on, so it is trimmed here and normalised further server-side, while the display
+ * name falls back to something derived from the handle rather than being demanded of the owner.
+ */
+export const createReaderSenderSchema = z
+  .object({
+    handle: z.string().trim().min(1).regex(HANDLE_PATTERN, 'Not an email address'),
+    name: z.string().trim().min(1).optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
+  })
+  .strict();
+
+/**
+ * A feed put on the roster by its URL. The route fetches it before anything is stored, and names
+ * the card from the feed's own title when no name is given.
+ */
+export const createReaderFeedSchema = z
+  .object({
+    // An `http(s)` URL is the only kind of feed address the roster takes.
+    feed_url: z
+      .string()
+      .trim()
+      .pipe(z.url({ protocol: /^https?$/, error: 'Not an http(s) URL' })),
+    name: z.string().trim().min(1).optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
+  })
+  .strict();
+
+/**
+ * Body for POST /api/reader/publications — a sender by its handle, or a feed by its URL. Both
+ * shapes are strict, so a body naming both a handle and a feed is a 400 rather than one of them
+ * silently dropped.
+ */
+export const createReaderPublicationSchema = z.union([
+  createReaderSenderSchema,
+  createReaderFeedSchema,
+]);
+
+export type CreateReaderPublicationInput = z.infer<typeof createReaderPublicationSchema>;
+export type CreateReaderSenderInput = z.infer<typeof createReaderSenderSchema>;
+export type CreateReaderFeedInput = z.infer<typeof createReaderFeedSchema>;
+
+/**
+ * Body for PATCH /api/reader/publications/[id] — every field optional, at least one required. A
+ * kind change re-summarises nothing: it applies to the next summary, a Retry included
  * (an empty PATCH has nothing to apply). The handle is NOT editable: it is what every post is
  * matched on, so changing it would orphan a publication's history rather than rename it. A note
  * is nullable because clearing one is a real edit; a name is not, because a card with no name
@@ -74,6 +112,7 @@ export const updateReaderPublicationSchema = z
     enabled: z.boolean().optional(),
     name: z.string().trim().min(1).optional(),
     notes: z.string().nullable().optional(),
+    summary_kind: readerSummaryKindSchema.nullable().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'No fields to update' });
 
@@ -97,6 +136,22 @@ export const sendItemsToResearchSchema = z
   .strict();
 
 export type SendItemsToResearchInput = z.infer<typeof sendItemsToResearchSchema>;
+
+/**
+ * The most articles one dispatch request takes. The route saves each distinct link to Instapaper
+ * in sequence, starting none after 20 s, so ten ordinary saves fit well inside its 60 s; the Inbox
+ * store sends a bigger dispatch as several requests.
+ */
+export const ARTICLE_SEND_MAX = 10;
+
+/** Body for POST /api/reader/articles — the article rows to save and consume. */
+export const sendArticlesSchema = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(ARTICLE_SEND_MAX),
+  })
+  .strict();
+
+export type SendArticlesInput = z.infer<typeof sendArticlesSchema>;
 
 /**
  * The longest report delivery accepts, in characters. The research skill asks for 1 200–3 000

@@ -42,6 +42,8 @@ The `inline` keyword tells Tailwind to resolve the variable at use-time, not at 
 ```
 Then toggle a `.dark` class on `<html>` with JavaScript (e.g. `next-themes`). The `dark:` modifier is then driven by that class.
 
+A media-query variant takes the at-rule shorthand, and level-4 `or` / range syntax passes through verbatim: `@custom-variant touch (@media (width < 48rem) or (pointer: coarse));` (alfred's `touch:`, paired with `TOUCH_QUERY` in `lib/hooks/use-media-query.ts`).
+
 ---
 
 ## Decision Tree
@@ -121,6 +123,10 @@ v3?
 - **Never name a custom `@utility` `text-<word>` (or any other built-in prefix) unless it sets that property.** `cn()`'s tailwind-merge doesn't know the utility, reads `text-glow-blue` as a text colour, and silently drops the `text-accent-blue` beside it — the element loses its colour with no error. Pick a prefix no built-in owns (`title-glow-blue` in `globals.css`), and pin the merged class string in a test that goes through `cn()`.
 
 - **Two variant classes that set the same property on one element have no defined winner.** When both `group-data-[state=lit]/node:font-medium` and `group-data-[featured=true]/node:font-semibold` match, the generated CSS order decides, not the class string. Make the states exclusive with one arbitrary group variant (`group-[[data-state=lit]:not([data-featured])]/node:font-medium`, in `wiki-web.styles.ts`), and pin the computed style in Playwright, since jsdom computes none.
+
+- **Give a link inside an element that moves every frame its own `[text-decoration:none]`.** Preflight's `a { text-decoration: inherit }` explicitly inherits a property that doesn't inherit, so the browser restyles the link whenever its parent's style changes — and a parent whose `transform` is written per frame restyles every such link per frame, at a cost that grows faster than their number (261 links: 25–45 ms a frame). The page looks identical either way; `e2e/wiki-web-restyle.spec.ts` pins it by counting restyled elements in a trace.
+
+- **A state many elements flip together belongs on one ancestor, keyed by a plain descendant variant.** Writing `data-state` to each of N elements whose children use `group-data-[state=…]/x:` restyles every one of those subtrees. One attribute on the common ancestor and `[[data-active=true]_&[data-state=rest]]:opacity-30` on the elements restyles only the elements themselves (`DIMMED` in `wiki-web.styles.ts`).
 
 - **Always pair `motion-reduce:` with every animated class.** The alfred project's design spec requires respecting `prefers-reduced-motion`. Minimum: `motion-reduce:transition-none` or `motion-reduce:animate-none` alongside every `transition-*` or `animate-*`.
 

@@ -4,16 +4,18 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import {
+  type StoredReaderOverview,
+  makeAlertsOverview,
   makeReaderArticle,
   makeReaderOverview,
   makeReaderPost,
   makeReaderPublicationListItem,
   makeResearchPost,
+  makeRoundupOverview,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import { stableSorted } from '@/lib/sort';
 import { useArchivedPosts, useReaderPosts } from '@/lib/stores/reader-store';
-import type { ReaderOverview, ReaderPostListItem } from '@/lib/types';
+import type { Item, ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
 import { PostList } from './post-list';
 import { PostRow } from './post-row';
@@ -32,7 +34,7 @@ const PUBLICATION_ID = '00000000-0000-4000-8000-000000000001';
 
 function post(
   overrides: Partial<Omit<ReaderPostListItem, 'overview'>> & {
-    overview?: ReaderOverview | null;
+    overview?: StoredReaderOverview | null;
   } = {},
 ): ReaderPostListItem {
   const { text: _text, html: _html, ...listItem } = makeReaderPost(PUBLICATION_ID, overrides);
@@ -122,6 +124,39 @@ describe('PostRow — an article from To Reader', () => {
     const send = screen.getByRole('button', { name: 'Send to Instapaper' });
     expect(send).toBeEnabled();
     expect(within(send).getByText('i')).toBeInTheDocument();
+  });
+
+  describe('waiting for its text, just sent from another post', () => {
+    const WAITING = {
+      title: 'Learning Dexterity at Scale',
+      site: 'arxiv.org',
+      word_count: 0,
+      html_extracted: false,
+      received_at: '2026-09-18T11:58:00.000Z',
+      created_at: NOW.toISOString(),
+    } as const;
+
+    it('shows its title and site, that it is being fetched, and no read time', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(screen.getByText('Learning Dexterity at Scale')).toBeInTheDocument();
+      expect(screen.getByText('arxiv.org')).toBeInTheDocument();
+      expect(screen.getByText('fetching…')).toBeInTheDocument();
+      expect(screen.queryByText(/min read/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Fetching the article from Instapaper — its summary lands here in a few minutes.',
+        ),
+      ).toHaveClass('italic');
+    });
+
+    it('holds Send, and keeps Archive, Add to Inbox and Original', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Original']);
+      expect(sendButton()).toBeDisabled();
+      expect(sendButton()).toHaveAttribute('title', "The article hasn't arrived yet.");
+    });
   });
 
   it('shows the newsletter floor states unchanged on an article with no text', () => {
@@ -274,11 +309,11 @@ describe('PostRow — floor-state placeholders and badges', () => {
 /** Every button and link inside `container`, by label, in the order they are drawn. */
 function verbsIn(container: HTMLElement): (string | null)[] {
   const scope = within(container);
-  return stableSorted(
-    [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')],
-    (left, right) =>
+  return [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')]
+    .toSorted((left, right) =>
       left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  ).map((element) => element.textContent);
+    )
+    .map((element) => element.textContent);
 }
 
 /** The verbs directly under the card, in the order drawn — the panel's footer is not among them. */
@@ -300,7 +335,7 @@ describe('PostRow — the verb row', () => {
       />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Archive']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Archive', 'Add to Inbox']);
     expect(screen.queryByText('Open')).not.toBeInTheDocument();
   });
 
@@ -316,7 +351,13 @@ describe('PostRow — the verb row', () => {
       />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Retry summary', 'Archive', 'Original']);
+    expect(verbRow()).toEqual([
+      'Send to Instapaper',
+      'Retry summary',
+      'Archive',
+      'Add to Inbox',
+      'Original',
+    ]);
   });
 
   it('ends a first-time pending row with Original too', () => {
@@ -327,7 +368,7 @@ describe('PostRow — the verb row', () => {
       />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Original']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Original']);
   });
 
   it('reads Unarchive in Archive’s slot in the archive', () => {
@@ -344,7 +385,7 @@ describe('PostRow — the verb row', () => {
       />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Unarchive']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Unarchive', 'Add to Inbox']);
   });
 });
 
@@ -1079,6 +1120,34 @@ describe('PostRow — the summary stamp and Re-summarise', () => {
     expect(screen.getByText('claude-sonnet-5 · prompt v2 · Sep 16')).toBeInTheDocument();
   });
 
+  it.each([
+    ['a picked essay', 'essay', 'picked', 2, 'essay prompt v2 · auto-picked'],
+    ['a picked roundup', 'roundup', 'picked', 1, 'roundup prompt v1 · auto-picked'],
+    ['a failed pick', 'essay', 'failed', 2, 'essay prompt v2 · auto-pick failed'],
+    ['no pick', 'essay', null, 2, 'prompt v2'],
+  ])(
+    'says on the stamp how the kind was decided — %s',
+    async (_name, kind, pick, version, says) => {
+      const user = userEvent.setup();
+      renderReader(
+        <PostRow
+          post={post({
+            ...DONE,
+            prompt_version: version,
+            summary_kind: kind,
+            summary_kind_pick: pick,
+            overview: kind === 'roundup' ? makeRoundupOverview() : makeReaderOverview(),
+          })}
+          now={NOW}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+      expect(screen.getByText(`claude-sonnet-5 · ${says} · Sep 16`)).toBeInTheDocument();
+    },
+  );
+
   it('offers the ghost re-run beneath the overview, and queues the post', async () => {
     const user = userEvent.setup();
     const row = post({ id: 'p-1', ...DONE, overview: makeReaderOverview() });
@@ -1392,7 +1461,7 @@ describe('PostRow — a research post while the report is being written', () => 
   it('draws Send disabled with the reason, then Archive, then the Session link', () => {
     renderReader(<PostRow post={research()} now={NOW} />);
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Session']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Session']);
     expect(sendButton()).toBeDisabled();
     expect(sendButton()).toHaveAttribute('title', "The report hasn't arrived yet.");
     expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
@@ -1420,7 +1489,7 @@ describe('PostRow — a research post while the report is being written', () => 
       <PostRow post={research({ ...JUST_QUEUED, research_session_url: null })} now={NOW} />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox']);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
@@ -1530,14 +1599,14 @@ describe('PostRow — a research post with no report', () => {
       <PostRow post={research({ ...FAILED, research_session_url: SESSION_URL })} now={NOW} />,
     );
 
-    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Session']);
+    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Add to Inbox', 'Session']);
     expect(screen.queryByRole('button', { name: 'Send to Instapaper' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Session' })).toHaveAttribute('href', SESSION_URL);
   });
 
   it('draws no Session link when the fire never got a session', () => {
     renderReader(<PostRow post={research(FAILED)} now={NOW} />);
-    expect(verbRow()).toEqual(['Retry research', 'Archive']);
+    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Add to Inbox']);
   });
 
   it('reads a session silent for three hours as no report, and says so', () => {
@@ -1554,7 +1623,7 @@ describe('PostRow — a research post with no report', () => {
         'No report — the session hasn’t reported back in 3 hours. Open it, or retry to start a new one.',
       ),
     ).toBeInTheDocument();
-    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Session']);
+    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Add to Inbox', 'Session']);
     expect(screen.getByTestId('reader-row')).toHaveClass('opacity-70');
   });
 
@@ -1586,7 +1655,7 @@ describe('PostRow — a research post with no report', () => {
     expect(
       screen.getByText('No report — the research never started. Retry to start a session.'),
     ).toBeInTheDocument();
-    expect(verbRow()).toEqual(['Retry research', 'Archive']);
+    expect(verbRow()).toEqual(['Retry research', 'Archive', 'Add to Inbox']);
   });
 
   it('starts a new session when Retry research is clicked, and the row reads as researching at once', async () => {
@@ -1643,7 +1712,7 @@ describe('PostRow — a research post with no report', () => {
     renderReader(<PostRow post={row} now={NOW} />, [row], undefined, { researchConfigured: false });
 
     expect(screen.queryByRole('button', { name: 'Retry research' })).not.toBeInTheDocument();
-    expect(verbRow()).toEqual(['Archive', 'Session']);
+    expect(verbRow()).toEqual(['Archive', 'Add to Inbox', 'Session']);
   });
 
   it('answers i with nothing: there is no Send to run', async () => {
@@ -1693,7 +1762,7 @@ describe('PostRow — a delivered research report', () => {
     const user = userEvent.setup();
     renderReader(<PostRow post={report()} now={NOW} />);
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Archive']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Archive', 'Add to Inbox']);
     await user.click(screen.getByRole('button', { name: 'Overview' }));
 
     const footer = screen.getByRole('link', { name: 'Session' });
@@ -1741,7 +1810,7 @@ describe('PostRow — a delivered research report', () => {
       screen.getByText('The summary is on its way — send it now, or check back in a few minutes.'),
     ).toBeInTheDocument();
     // Sendable at once — the body is here — and Session sits where Original would.
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Session']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Session']);
     expect(sendButton()).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Retry research' })).not.toBeInTheDocument();
   });
@@ -1754,7 +1823,13 @@ describe('PostRow — a delivered research report', () => {
       />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Retry summary', 'Archive', 'Session']);
+    expect(verbRow()).toEqual([
+      'Send to Instapaper',
+      'Retry summary',
+      'Archive',
+      'Add to Inbox',
+      'Session',
+    ]);
     expect(screen.getByText('summary failed')).toBeInTheDocument();
   });
 
@@ -1774,6 +1849,400 @@ describe('PostRow — a delivered research report', () => {
       <PostRow post={report({ archived_at: minutesBeforeNow(1) })} now={NOW} variant="archive" />,
     );
 
-    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Unarchive']);
+    expect(verbRow()).toEqual(['Send to Instapaper', 'Overview', 'Unarchive', 'Add to Inbox']);
+  });
+});
+
+describe('PostRow — a roundup', () => {
+  const ROUNDUP = {
+    id: 'p-roundup',
+    summary_state: 'done',
+    summary_kind: 'roundup',
+    gist: 'Worth opening for the dexterity benchmark.',
+    word_count: 2070,
+    model: 'claude-sonnet-5',
+    prompt_version: 1,
+    summarized_at: '2026-09-16T14:05:00.000Z',
+    overview: makeRoundupOverview(),
+  } as const;
+
+  it('keeps the gist on the row and Send in its verbs, as an essay does', () => {
+    renderReader(<PostRow post={post(ROUNDUP)} now={NOW} />);
+
+    expect(screen.getByText('Worth opening for the dexterity benchmark.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send to Instapaper/ })).toBeInTheDocument();
+  });
+
+  it('opens on Highlights, then Links — the send checklist under its own heading', async () => {
+    const user = userEvent.setup();
+    renderReader(<PostRow post={post(ROUNDUP)} now={NOW} />);
+
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+    const panel = screen.getByTestId('reader-row-overview');
+    const headings = within(panel)
+      .getAllByRole('heading')
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual(['Highlights', 'Links']);
+    expect(
+      within(panel).getByText(
+        'Public benchmarks now saturate in a median 14 months, down from 30 in 2022.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Select all Links' })).toBeInTheDocument();
+    expect(within(panel).getByText('DexBench: sim-to-real for folding')).toBeInTheDocument();
+    // No essay section, and nothing to pick for the wiki.
+    expect(within(panel).queryByText('Novel ideas')).not.toBeInTheDocument();
+    expect(within(panel).queryByText('Further reading')).not.toBeInTheDocument();
+  });
+
+  it('says so when nothing in the issue stood out, and draws no Links section without links', async () => {
+    const user = userEvent.setup();
+    renderReader(
+      <PostRow
+        post={post({ ...ROUNDUP, overview: { highlights: [' '], further_reading: [] } })}
+        now={NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+    const panel = screen.getByTestId('reader-row-overview');
+    expect(within(panel).getByText('Nothing stood out in the issue itself.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Links')).not.toBeInTheDocument();
+  });
+
+  it('names the kind on the stamp, since each kind’s prompt is versioned apart', async () => {
+    const user = userEvent.setup();
+    renderReader(<PostRow post={post(ROUNDUP)} now={NOW} />);
+
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+    expect(screen.getByText('claude-sonnet-5 · roundup prompt v1 · Sep 16')).toBeInTheDocument();
+  });
+
+  it('renders by the kind it was summarised under — an essay overview stamped roundup shows no sections', async () => {
+    const user = userEvent.setup();
+    renderReader(<PostRow post={post({ ...ROUNDUP, overview: makeReaderOverview() })} now={NOW} />);
+
+    expect(screen.getByText('Worth opening for the dexterity benchmark.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+    const panel = screen.getByTestId('reader-row-overview');
+    expect(within(panel).queryAllByRole('heading')).toEqual([]);
+    expect(within(panel).getByText(/roundup prompt v1/)).toBeInTheDocument();
+  });
+});
+
+describe('PostRow — an Alerts post', () => {
+  const ALERTS = {
+    id: 'p-alerts',
+    summary_state: 'done',
+    summary_kind: 'alerts',
+    canonical_url: 'https://www.patagonia.com/wornwear',
+    gist: 'A members-only sale and a trade-in bonus.',
+    word_count: 410,
+    model: 'claude-sonnet-5',
+    prompt_version: 1,
+    summarized_at: '2026-09-16T14:05:00.000Z',
+    overview: makeAlertsOverview(),
+  } as const;
+
+  it('draws one tagged line per finding in the gist’s place', () => {
+    renderReader(<PostRow post={post(ALERTS)} now={NOW} />);
+
+    const lines = [...screen.getByTestId('alert-findings').children].map(
+      (line) => line.textContent,
+    );
+    expect(lines).toEqual([
+      'Sale40% off used outerwear, members only.',
+      'ActionTrade-in credit doubles if you book by Oct 12.',
+    ]);
+    expect(screen.queryByText('A members-only sale and a trade-in bonus.')).not.toBeInTheDocument();
+  });
+
+  it('tags a security finding in the destructive tone and the rest in the alert tone', () => {
+    renderReader(
+      <PostRow
+        post={post({
+          ...ALERTS,
+          overview: makeAlertsOverview([
+            { category: 'security', detail: 'New sign-in from Lisbon.', deadline: null },
+            { category: 'change', detail: 'Plan price rises to $12.', deadline: 'Nov 1' },
+          ]),
+        })}
+        now={NOW}
+      />,
+    );
+
+    expect(screen.getByText('Security')).toHaveClass('text-destructive');
+    expect(screen.getByText('Change')).toHaveClass('text-amber-400');
+    // A deadline the detail doesn't already say is added after it.
+    expect(screen.getByText('Plan price rises to $12. · by Nov 1')).toBeInTheDocument();
+  });
+
+  it('has no Send — there is nothing to read later in a sale notice — and i does nothing', async () => {
+    const user = userEvent.setup();
+    const onExit = jest.fn();
+    const row = post(ALERTS);
+    renderReader(<PostRow post={row} now={NOW} selected onExit={onExit} />, [row]);
+
+    expect(screen.queryByRole('button', { name: /Send to Instapaper/ })).not.toBeInTheDocument();
+    await user.keyboard('i');
+
+    expect(onExit).not.toHaveBeenCalled();
+    expect(mockApi.sendReaderPostToInstapaper).not.toHaveBeenCalled();
+  });
+
+  it('opens an Overview that holds only the footer: Original, Re-summarise and the stamp', async () => {
+    const user = userEvent.setup();
+    renderReader(<PostRow post={post(ALERTS)} now={NOW} />);
+
+    await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+    const panel = screen.getByTestId('reader-row-overview');
+    expect(within(panel).queryAllByRole('heading')).toEqual([]);
+    expect(within(panel).getByRole('link', { name: /Original/ })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Re-summarise' })).toBeInTheDocument();
+    expect(
+      within(panel).getByText('claude-sonnet-5 · alerts prompt v1 · Sep 16'),
+    ).toBeInTheDocument();
+  });
+
+  it('v toggles that footer panel', async () => {
+    const user = userEvent.setup();
+    const row = post(ALERTS);
+    renderReader(<PostRow post={row} now={NOW} selected />, [row]);
+
+    await user.keyboard('v');
+
+    expect(screen.getByRole('button', { name: 'Hide overview' })).toBeInTheDocument();
+  });
+
+  it('reads "Nothing notable — filed automatically." for a post the tick filed', () => {
+    renderReader(
+      <PostRow
+        post={post({
+          ...ALERTS,
+          gist: 'Nothing notable',
+          overview: makeAlertsOverview([]),
+          archived_at: '2026-09-16T14:05:00.000Z',
+        })}
+        now={NOW}
+        variant="archive"
+      />,
+    );
+
+    expect(screen.getByText('Nothing notable — filed automatically.')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing notable')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unarchive/ })).toBeInTheDocument();
+  });
+
+  it('reads nothing in the gist’s place when its overview fails the Alerts guard', () => {
+    renderReader(<PostRow post={post({ ...ALERTS, overview: makeReaderOverview() })} now={NOW} />);
+
+    expect(screen.queryByTestId('alert-findings')).not.toBeInTheDocument();
+    expect(screen.queryByText('A members-only sale and a trade-in bonus.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/filed automatically/)).not.toBeInTheDocument();
+  });
+
+  it('dims the kept findings while a re-summarise is pending, as a superseded gist is dimmed', () => {
+    renderReader(<PostRow post={post({ ...ALERTS, summary_state: 'pending' })} now={NOW} />);
+
+    expect(screen.getByTestId('alert-findings')).toHaveClass('opacity-60');
+  });
+
+  it('draws a done post’s findings at full strength', () => {
+    renderReader(<PostRow post={post(ALERTS)} now={NOW} />);
+
+    expect(screen.getByTestId('alert-findings')).not.toHaveClass('opacity-60');
+  });
+
+  it('is an ordinary row with Send before it has been summarised as Alerts', () => {
+    renderReader(
+      <PostRow
+        post={post({ ...ALERTS, summary_state: 'pending', gist: null, summary_kind: null })}
+        now={NOW}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Send to Instapaper/ })).toBeInTheDocument();
+    expect(screen.getByText(/The summary is on its way/)).toBeInTheDocument();
+  });
+});
+
+function captureVerb(): HTMLElement {
+  return screen.getByRole('button', { name: 'Add to Inbox' });
+}
+
+/** The server answers a create with the row it was sent, under an id of its own. */
+function echoCreate(): void {
+  mockApi.createItem.mockImplementation((input) =>
+    Promise.resolve({ ...input, id: `server-${input.title ?? 'item'}` } as unknown as Item),
+  );
+}
+
+/** The row drawing `title` — scoped by title because the list orders rows newest first. */
+function rowTitled(title: string): HTMLElement {
+  const row = screen
+    .getAllByTestId('reader-row')
+    .find((candidate) => within(candidate).queryByText(title) !== null);
+  if (row === undefined) throw new Error(`no row titled ${title}`);
+  return row;
+}
+
+describe('PostRow — Add to Inbox', () => {
+  const DONE = {
+    id: 'p-1',
+    title: 'Import AI 412',
+    canonical_url: 'https://example.test/p/import-ai-412',
+    summary_state: 'done',
+    gist: 'a gist',
+    overview: makeReaderOverview(),
+    word_count: 900,
+  } as const;
+
+  it('toggles a focused field under the verbs, the verb carrying aria-expanded', async () => {
+    const user = userEvent.setup();
+    const onSelect = jest.fn();
+    renderReader(<PostRow post={post(DONE)} now={NOW} onSelect={onSelect} />);
+
+    expect(captureVerb()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'New Inbox item' })).not.toBeInTheDocument();
+
+    expect(captureVerb()).not.toHaveAttribute('aria-controls');
+
+    await user.click(captureVerb());
+    expect(captureVerb()).toHaveAttribute('aria-expanded', 'true');
+    const field = screen.getByRole('textbox', { name: 'New Inbox item' });
+    expect(field).toHaveFocus();
+    expect(field.closest('form')).toHaveAttribute(
+      'id',
+      captureVerb().getAttribute('aria-controls'),
+    );
+    expect(onSelect).toHaveBeenCalledWith('p-1');
+
+    await user.click(captureVerb());
+    expect(captureVerb()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'New Inbox item' })).not.toBeInTheDocument();
+  });
+
+  it('sits outside the overview, so a row with no panel has it too', async () => {
+    const user = userEvent.setup();
+    renderReader(<PostRow post={post({ ...DONE, summary_state: 'failed' })} now={NOW} />);
+
+    await user.click(captureVerb());
+
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toBeInTheDocument();
+  });
+
+  it('opens and focuses on a, with a keycap on the selected row only', async () => {
+    const user = userEvent.setup();
+    const row = post(DONE);
+    const { rerender } = renderReader(<PostRow post={row} now={NOW} />, [row]);
+    expect(within(captureVerb()).queryByText('a')).not.toBeInTheDocument();
+
+    rerender(<PostRow post={row} now={NOW} selected />);
+    expect(within(captureVerb()).getByText('a')).toBeInTheDocument();
+
+    await user.keyboard('a');
+
+    const field = screen.getByRole('textbox', { name: 'New Inbox item' });
+    expect(field).toHaveFocus();
+    // The key that opened the field is not typed into it.
+    expect(field).toHaveValue('');
+  });
+
+  it('puts the cursor back in a field already open when a is pressed again', async () => {
+    const user = userEvent.setup();
+    const row = post(DONE);
+    renderReader(<PostRow post={row} now={NOW} selected />, [row]);
+
+    await user.keyboard('a');
+    await user.type(screen.getByRole('textbox', { name: 'New Inbox item' }), 'kept');
+    await user.click(captureVerb());
+    await user.click(captureVerb());
+    // Reopened fresh — the draft went with the close.
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('');
+    await user.type(screen.getByRole('textbox', { name: 'New Inbox item' }), 'draft');
+    captureVerb().focus();
+
+    await user.keyboard('a');
+
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('draft');
+  });
+
+  it('types every verb letter into the field without firing its verb', async () => {
+    const user = userEvent.setup();
+    const onExit = jest.fn();
+    const row = post(DONE);
+    const open = jest.spyOn(globalThis, 'open').mockReturnValue(null);
+    renderReader(<PostRow post={row} now={NOW} selected onExit={onExit} />, [row]);
+
+    await user.click(captureVerb());
+    await user.keyboard('jkeiova');
+
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('jkeiova');
+    expect(onExit).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Hide overview' })).not.toBeInTheDocument();
+    expect(mockApi.patchReaderPost).not.toHaveBeenCalled();
+    expect(mockApi.sendReaderPostToInstapaper).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it('closes on Escape, handing focus back to the verb and keeping the row selected', async () => {
+    const user = userEvent.setup();
+    const row = post(DONE);
+    renderReader(<StoreList />, [row]);
+
+    await user.keyboard('j');
+    await user.keyboard('a');
+    await user.keyboard('half a thought{Escape}');
+
+    expect(screen.queryByRole('textbox', { name: 'New Inbox item' })).not.toBeInTheDocument();
+    expect(captureVerb()).toHaveFocus();
+    expect(screen.getByTestId('reader-row').dataset['selected']).toBe('true');
+  });
+
+  it('leaves the post in the list after an add, the field empty, open and focused', async () => {
+    echoCreate();
+    const user = userEvent.setup();
+    const row = post(DONE);
+    renderReader(<StoreList />, [row]);
+
+    await user.click(captureVerb());
+    await user.keyboard('Ask Ana{Enter}');
+
+    expect(mockApi.createItem).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Import AI 412')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'New Inbox item' })).toHaveFocus();
+    expect(mockApi.patchReaderPost).not.toHaveBeenCalled();
+  });
+
+  it('keeps each open row’s draft its own', async () => {
+    echoCreate();
+    const user = userEvent.setup();
+    const rows = [
+      post({ ...DONE, id: 'p-1', title: 'First post' }),
+      post({ ...DONE, id: 'p-2', title: 'Second post' }),
+    ];
+    renderReader(<StoreList />, rows);
+
+    const first = within(rowTitled('First post'));
+    const second = within(rowTitled('Second post'));
+    await user.click(first.getByRole('button', { name: 'Add to Inbox' }));
+    await user.keyboard('from the first');
+    await user.click(second.getByRole('button', { name: 'Add to Inbox' }));
+    await user.keyboard('from the second{Enter}');
+
+    expect(first.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('from the first');
+    expect(second.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('');
+    expect(mockApi.createItem).toHaveBeenCalledTimes(1);
+    const sent = mockApi.createItem.mock.calls[0]?.[0];
+    expect(sent?.title).toBe('from the second');
+    expect(sent?.notes).toContain('“Second post”');
   });
 });

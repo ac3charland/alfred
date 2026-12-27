@@ -53,26 +53,74 @@ export interface ReaderOverview {
   further_reading?: ReaderFurtherReading[] | undefined;
 }
 
-/** One roster row: a publication the worklist view matches inbound mail against. */
+/**
+ * Which question the summariser asks of a post — pinned on its publication, or picked for the post
+ * (`pick.ts`) — and stamped on each post it summarises: `essay` — what's new, the evidence, the
+ * argument; `roundup` — what's
+ * striking in the issue and which of its links are worth reading; `alerts` — is there a sale, a
+ * security event, an action or a change the owner needs to know about.
+ */
+export type ReaderSummaryKind = 'essay' | 'roundup' | 'alerts';
+
+/** Every kind, in the order the publications card offers them. */
+export const READER_SUMMARY_KINDS: readonly ReaderSummaryKind[] = ['essay', 'roundup', 'alerts'];
+
+/** What `reader_posts.overview` holds for a `done` roundup: its highlights and the links worth reading. */
+export interface ReaderRoundupOverview {
+  highlights: string[];
+  /** The Links, stored under the essay's own key so the same checklist and sent marks serve both. */
+  further_reading: ReaderFurtherReading[];
+}
+
+/** What an Alerts finding is about. */
+export type ReaderAlertCategory = 'sale' | 'security' | 'action' | 'change';
+
+/** One thing in an Alerts post that requires or rewards the owner's attention. */
+export interface ReaderAlertFinding {
+  category: ReaderAlertCategory;
+  detail: string;
+  /** The date by which to act, as the mail states it. The key is absent when it states none. */
+  deadline?: string | undefined;
+}
+
+/** What `reader_posts.overview` holds for a `done` Alerts post. An empty list is "nothing notable". */
+export interface ReaderAlertsOverview {
+  findings: ReaderAlertFinding[];
+}
+
+/**
+ * One roster row: a sender the worklist view matches inbound mail against, or a feed the feed leg
+ * polls — exactly one of `handle` and `feed_url` is set.
+ */
 export interface ReaderPublication {
   id: string;
-  handle: string;
+  handle?: string | undefined;
   name: string;
   domain?: string | undefined;
   enabled: boolean;
   source: 'auto' | 'owner';
   notes?: string | undefined;
+  /** The kind the owner pinned. Absent on Auto-pick: the tick picks one for each post. */
+  summary_kind?: ReaderSummaryKind | undefined;
   first_seen_at: string;
   created_at: string;
+  feed_url?: string | undefined;
+  feed_etag?: string | undefined;
+  feed_last_modified?: string | undefined;
+  feed_checked_at?: string | undefined;
+  feed_last_success_at?: string | undefined;
+  feed_last_error?: string | undefined;
+  feed_last_error_at?: string | undefined;
 }
 
 /**
  * Where a post came from: a newsletter in the Gmail mirror, an article the owner moved into the
- * "To Reader" folder in Instapaper, or a report a research routine wrote for the owner.
+ * "To Reader" folder in Instapaper, a report a research routine wrote for the owner, or an entry
+ * of a feed on the roster.
  * `reader_posts_source_identity` CHECKs what each one carries. A research post has no text until
  * its report is delivered, and the tick reads it only from then on (see `fetchRetries`).
  */
-export type ReaderPostSource = 'gmail' | 'instapaper' | 'research';
+export type ReaderPostSource = 'gmail' | 'instapaper' | 'research' | 'feed';
 
 /** A stored post: every column of `reader_posts`, with its nulls already mapped to `undefined`. */
 export interface ReaderPost {
@@ -86,6 +134,8 @@ export interface ReaderPost {
   gmail_message_id?: string | undefined;
   /** An article's normalised host, written once at intake. Absent on a newsletter. */
   site?: string | undefined;
+  /** A feed post's identity within its feed. Absent on every other source. */
+  feed_entry_id?: string | undefined;
   /** An article's identity; on a newsletter, the bookmark its Send created. */
   instapaper_bookmark_id?: number | undefined;
   rfc822_message_id?: string | undefined;
@@ -102,6 +152,13 @@ export interface ReaderPost {
   overview?: ReaderOverview | undefined;
   model?: string | undefined;
   prompt_version?: number | undefined;
+  /** The kind the summary was written under. Absent on one written before kinds existed: an essay. */
+  summary_kind?: ReaderSummaryKind | undefined;
+  /**
+   * How that kind was decided: by the small model, or by falling back to an essay when its pick
+   * failed. Absent when no pick was made — a pinned publication or a research report.
+   */
+  summary_kind_pick?: 'picked' | 'failed' | undefined;
   summary_state: ReaderSummaryState;
   summarize_attempts: number;
   last_error?: string | undefined;
@@ -174,12 +231,14 @@ export interface DiscoveryRow {
 }
 
 /**
- * The Worker's env bindings for the Reader tick: Supabase, Gmail, the model call, and the four
+ * The Worker's env bindings for the Reader tick: Supabase, Gmail, the two model calls (the summary
+ * on `READER_MODEL`, the pick of its kind on `CLASSIFIER_MODEL`), and the four
  * Instapaper secrets the To Reader leg runs on (all four, or the leg is off).
  */
 export interface ReaderEnv extends SupabaseEnv, GmailEnv, InstapaperEnv {
   ANTHROPIC_API_KEY?: string;
   READER_MODEL?: string;
+  CLASSIFIER_MODEL?: string;
   READER_DAILY_CAP?: string;
 }
 
@@ -187,6 +246,8 @@ export interface ReaderEnv extends SupabaseEnv, GmailEnv, InstapaperEnv {
 
 /** What the tick hands the summariser (and the eval script prints). */
 export interface SummaryInput {
+  /** Which prompt and schema the post is summarised with. */
+  kind: ReaderSummaryKind;
   publication: string;
   author?: string;
   title: string;
@@ -198,6 +259,9 @@ export interface SummaryInput {
   /** The post's own address, so its links to itself are never offered as further reading. */
   canonicalUrl?: string | undefined;
 }
+
+/** A post ready for a model, before the kind it will be summarised as is decided. */
+export type ReaderPostInput = Omit<SummaryInput, 'kind'>;
 
 export interface SummaryConfig {
   apiKey: string;
@@ -223,12 +287,40 @@ export interface ReaderSummary {
   overview: ReaderModelOverview;
 }
 
-/** What is stored: the answer normalised, its picks mapped to the URLs they number. */
-export interface StoredReaderSummary {
+/** A roundup's answer: its links are numbered picks, like the essay's Further reading. */
+export interface ReaderRoundupSummary {
   headline: string;
   gist: string;
-  overview: ReaderOverview & { further_reading: ReaderFurtherReading[] };
+  overview: { highlights: string[]; links: ReaderFurtherReadingPick[] };
 }
+
+/** One finding as the model writes it: the schema's explicit `null` for "no deadline stated". */
+export interface ReaderModelAlertFinding {
+  category: ReaderAlertCategory;
+  detail: string;
+  deadline: string | null;
+}
+
+/** An Alerts answer. */
+export interface ReaderAlertsSummary {
+  headline: string;
+  gist: string;
+  overview: { findings: ReaderModelAlertFinding[] };
+}
+
+/**
+ * What is stored: the answer normalised, its picks mapped to the URLs they number, tagged with the
+ * kind it was written under so the tick can stamp it and the overview's shape is never guessed.
+ */
+export type StoredReaderSummary =
+  | {
+      kind: 'essay';
+      headline: string;
+      gist: string;
+      overview: ReaderOverview & { further_reading: ReaderFurtherReading[] };
+    }
+  | { kind: 'roundup'; headline: string; gist: string; overview: ReaderRoundupOverview }
+  | { kind: 'alerts'; headline: string; gist: string; overview: ReaderAlertsOverview };
 
 export interface SummaryUsage {
   inputTokens: number;

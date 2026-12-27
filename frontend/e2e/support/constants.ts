@@ -12,6 +12,7 @@ import { resetCommFixtureClock } from '@/lib/comms/fixtures';
 import { resetReaderFixtureClock } from '@/lib/reader/fixtures';
 import type {
   CodeItem,
+  CodeSessionLink,
   CommAccount,
   CommClassifierHealth,
   CommCorrection,
@@ -55,6 +56,8 @@ export {
   makeFurtherReading,
   makeInstapaperHealth,
   makeReaderArticle,
+  makeReaderFeed,
+  makeReaderFeedPost,
   makeReaderHealth,
   makeReaderOverview,
   makeReaderPost,
@@ -63,7 +66,7 @@ export {
 } from '@/lib/reader/fixtures';
 
 /** And the wiki's. */
-export { makeWikiPage, makeWikiSync, wikiFixtureSet } from '@/lib/wiki/fixtures';
+export { makeWikiPage, makeWikiSync, wikiFixtureSet, wikiWebFixtureSet } from '@/lib/wiki/fixtures';
 
 export const MOCK_PORT = 54_331;
 export const MOCK_URL = `http://localhost:${String(MOCK_PORT)}`;
@@ -134,6 +137,10 @@ export interface SeedState {
   wikiSync?: WikiSync[];
   /** Folder names already taken in the wiki repo's inbox/ when the test starts. */
   githubInbox?: string[];
+  /** Session-ledger rows (`code_sessions`); the story detail links those naming a ticket. */
+  codeSessions?: (CodeSessionLink & { prompt?: string | null })[];
+  /** The morning digest's pause: the single row, or absent for not paused. */
+  digestPause?: { resume_on: string | null; paused_at?: string };
 }
 
 let sequence = 0;
@@ -198,6 +205,7 @@ export function makeItem(title: string, overrides: Partial<Item> = {}): Item {
     item_type: overrides.item_type ?? 'unclassified',
     status: overrides.status ?? 'active',
     due_date: overrides.due_date ?? null,
+    due_time: overrides.due_time ?? null,
     completed_at: overrides.completed_at ?? null,
     folder_id: overrides.folder_id ?? null,
     // Residency, derived rather than flat: a seed that says `folder_id: 'f1'` means "filed in

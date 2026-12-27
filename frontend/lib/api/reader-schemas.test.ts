@@ -6,6 +6,30 @@ import {
 } from './reader-schemas';
 
 describe('createReaderPublicationSchema', () => {
+  it('takes a feed by its URL, trimmed', () => {
+    expect(
+      createReaderPublicationSchema.parse({ feed_url: '  https://mlarson.org/feed.xml ' }),
+    ).toEqual({ feed_url: 'https://mlarson.org/feed.xml' });
+  });
+
+  it.each([
+    ['not a URL', 'mlarson.org/feed.xml'],
+    ['not http(s)', 'ftp://mlarson.org/feed.xml'],
+    ['a script', 'javascript:alert(1)'],
+    ['empty', ' '],
+  ])('rejects a feed URL that is %s', (_name, feedUrl) => {
+    expect(createReaderPublicationSchema.safeParse({ feed_url: feedUrl }).success).toBe(false);
+  });
+
+  it('rejects a body naming both a handle and a feed', () => {
+    expect(
+      createReaderPublicationSchema.safeParse({
+        handle: 'news@example.com',
+        feed_url: 'https://example.com/feed.xml',
+      }).success,
+    ).toBe(false);
+  });
+
   it('takes a handle on its own — the name is optional', () => {
     const parsed = createReaderPublicationSchema.safeParse({ handle: 'news@example.com' });
 
@@ -16,7 +40,7 @@ describe('createReaderPublicationSchema', () => {
   it('trims the handle, so a pasted address with a stray space still matches the roster', () => {
     const parsed = createReaderPublicationSchema.safeParse({ handle: '  news@example.com ' });
 
-    expect(parsed.data?.handle).toBe('news@example.com');
+    expect(parsed.data).toEqual({ handle: 'news@example.com' });
   });
 
   it('rejects an empty or whitespace-only handle — the roster is keyed on it', () => {
@@ -42,6 +66,26 @@ describe('createReaderPublicationSchema', () => {
 
     expect(parsed.data).toEqual({ handle: 'news@example.com', name: 'Example Weekly' });
   });
+
+  it('leaves an absent kind absent, keeps a chosen one, and takes null as Auto-pick', () => {
+    expect(createReaderPublicationSchema.parse({ handle: 'a@b.c' })).not.toHaveProperty(
+      'summary_kind',
+    );
+    expect(
+      createReaderPublicationSchema.parse({ handle: 'a@b.c', summary_kind: 'alerts' }).summary_kind,
+    ).toBe('alerts');
+    for (const body of [{ handle: 'a@b.c' }, { feed_url: 'https://x.example/rss' }]) {
+      expect(
+        createReaderPublicationSchema.parse({ ...body, summary_kind: null }).summary_kind,
+      ).toBeNull();
+    }
+  });
+
+  it('rejects a kind the column does not allow', () => {
+    expect(
+      createReaderPublicationSchema.safeParse({ handle: 'a@b.c', summary_kind: 'promo' }).success,
+    ).toBe(false);
+  });
 });
 
 describe('updateReaderPublicationSchema', () => {
@@ -50,6 +94,8 @@ describe('updateReaderPublicationSchema', () => {
     ['a rename', { name: 'Renamed' }],
     ['a note', { notes: 'why this one is on the roster' }],
     ['a cleared note', { notes: null }],
+    ['a kind change', { summary_kind: 'roundup' }],
+    ['a pin cleared back to Auto-pick', { summary_kind: null }],
   ])('accepts %s on its own', (_name, body) => {
     expect(updateReaderPublicationSchema.safeParse(body).success).toBe(true);
   });
@@ -60,6 +106,10 @@ describe('updateReaderPublicationSchema', () => {
 
   it('rejects a blank rename rather than letting a card lose its name', () => {
     expect(updateReaderPublicationSchema.safeParse({ name: '  ' }).success).toBe(false);
+  });
+
+  it('rejects a kind the column does not allow', () => {
+    expect(updateReaderPublicationSchema.safeParse({ summary_kind: 'promo' }).success).toBe(false);
   });
 });
 

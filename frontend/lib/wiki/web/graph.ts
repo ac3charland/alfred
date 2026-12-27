@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { WikiPageIndexRow } from '@/lib/types';
 import { sortWikiPages } from '@/lib/wiki/sections';
 
@@ -53,9 +52,9 @@ export function buildWikiWeb(pages: readonly WikiPageIndexRow[]): {
       edges.set(edgeKey(edge), edge);
     }
   }
-  const sorted = stableSorted([...edges.entries()], ([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0,
-  ).map(([, edge]) => edge);
+  const sorted = [...edges.entries()]
+    .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, edge]) => edge);
 
   const degree = new Map<string, number>();
   for (const { a, b } of sorted) {

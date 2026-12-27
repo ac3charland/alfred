@@ -174,7 +174,7 @@ earlier ones for the same rule key. This means:
 
 - TS files not matched by `tsconfig.json`'s `include` globs (e.g. `.storybook/*.ts`) trigger: *"was not found by the project service"*. Fix: `projectService: { allowDefaultProject: ['.storybook/*.ts', '.storybook/*.tsx'] }`. Wildcards like `*.mjs` match root-level files only; subdirectories need explicit patterns (`scripts/*.mjs`).
 - **Two test files with the same basename but different extensions (`foo.test.ts` + `foo.test.tsx`) orphan one from the project service** — TS resolves the pair to a single module, leaving the other *"not found by the project service"* and erroring lint, even though both are inside `include`. Before adding a test, check whether one already exists (`ls <name>.test.*`); add to it rather than creating a sibling with a different extension. **This is the failure mode `eslint --cache` hides locally:** the pre-existing file is cached as clean and skipped, so your local `check:fast` is green while CI (fresh checkout, cold cache) re-lints it and fails. The same hiding happens when a file's *types* change under it without the file changing — a widened `scripts/tsconfig.json` turned `response.json()` into an error type in a probe script the cache still held as clean. When a lint error reproduces only in CI, suspect the cache — `rm <pkg>/.eslintcache && npm run lint -w <pkg>` to see what CI sees.
-- **Concurrent agents editing the same tree race the same cache**: one agent's clean lint run can stamp a file another agent is mid-edit on as unchanged, so a later error in that file stays hidden locally. Before a push that ends a multi-agent session, delete every package's `.eslintcache` (`find . -name .eslintcache -not -path '*/node_modules/*' -delete`) and run `check:fast` once cold — CI has no cache and will catch whatever a stale entry hid.
+- **Editing a file while a lint run is in flight races the cache** — another agent's run, or your own backgrounded `npm run lint`: the run can stamp the file as clean at its new content, so an error in that edit stays hidden locally until CI. Before a push that follows such a run, delete every package's `.eslintcache` (`find . -name .eslintcache -not -path '*/node_modules/*' -delete`) and run `check:fast` once cold — CI has no cache and will catch whatever a stale entry hid.
 - **Every file routed through the default project counts toward typescript-eslint's cap (8).** Exceed it and lint fails hard: *"Too many files (>8) have matched the default project … known to cause performance issues."* Adding one more config/script file (a 9th) is enough to trip it. **Do NOT raise `maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING`** — the flag name says it slows linting; that's weakening the guardrail. Fix it by keeping non-TS files *out* of the default project entirely (next bullet), so only the handful of `.storybook/*.ts` files remain.
 - **The `disableTypeChecked` block's `projectService: false` does NOT override an earlier object `projectService` — ESLint deep-merges `parserOptions`, so the object wins** (and `allowDefaultProject: [...]` even gets mangled into an indexed `{0:…,1:…}`). So a globally-unscoped `projectService: {…}` block silently routes JS/CJS/MJS files through the default project despite the `disableTypeChecked` override. Fix: scope the type-aware `projectService` block to TS files — `files: ['**/*.{ts,tsx,mts,cts}']` — so JS/CJS/MJS files resolve to `false` cleanly and drop out of the default-project count. Verify with `npx eslint --print-config <file.mjs>`: `parserOptions.projectService` must be absent/`false`, not an object.
 
@@ -190,26 +190,12 @@ earlier ones for the same rule key. This means:
   }
   ```
 
-**`unicorn/no-array-reduce` + `unicorn/no-array-sort` + `toSorted` circular constraint**
+**Sorting and reversing: use `toSorted` / `toReversed`**
 
-When you have both `unicorn/no-array-sort` (forbids `.sort()`) AND `unicorn/no-array-reduce` (forbids `.reduce()`), and `tsconfig` targets ES2022 (so `toSorted` is not in the lib), you get a circular constraint: can't use `.sort()`, can't use `.reduce()`, can't use `.toSorted()`. The escape hatch is an explicit insertion-sort `for` loop:
-
-```ts
-const sorted: T[] = [];
-for (const item of items) {
-  const insertAt = sorted.findIndex((existing) => compare(existing, item) > 0);
-  if (insertAt === -1) sorted.push(item);
-  else sorted.splice(insertAt, 0, item);
-}
-```
-
-This creates a new array (satisfies `.sort()` mutation concern) using a loop (not `.reduce()`) and works in ES2022 (no `toSorted` needed).
-
-The same `lib: ["ES2022"]` gap makes a plain, unqualified `Array#toSorted` call fail typecheck
-too — `Unsafe call of a type that could not be resolved` — wherever order doesn't actually
-matter. When the goal is only "do these two lists have the same elements" (e.g. pinning a
-column-name constant against a fixture's keys), skip sorting entirely and compare key **sets**
-with `toStrictEqual`: `expect(new Set(listedColumns)).toStrictEqual(new Set(fixtureColumns))`
+`unicorn/no-array-sort` and `unicorn/no-array-reverse` forbid the in-place forms. Every package's
+`lib` is ES2023, so call `toSorted` / `toReversed` directly (stable, returns a copy; spread a
+`Set`/`Map` iterator first) rather than writing a sort helper. When the goal is only "do these two
+lists have the same elements", compare key **sets** with `toStrictEqual`
 (`frontend/lib/data/reader.test.ts`).
 
 **Two rules make a charset name and an invisible-character class unwritable as spelled**

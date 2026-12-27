@@ -10,6 +10,7 @@
 // `@/lib/api-client` keep working without re-declaring the shapes here.
 import type {
   AddHandleInput,
+  ChangeThreadTierInput,
   ChangeTierInput,
   ClearMessageInput,
   CommMessagesQuery,
@@ -23,6 +24,7 @@ import type {
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
+  SendArticlesInput,
   SendFurtherReadingInput,
   SendItemsToResearchInput,
   SendItemsToWikiInput,
@@ -36,6 +38,7 @@ import type {
   UpdateReaderPublicationInput,
   UpsertHabitEntryInput,
 } from '@/lib/api/schemas';
+import { deploymentGate } from '@/lib/deployment';
 import type {
   CodeFactoryState,
   CodeItem,
@@ -46,6 +49,7 @@ import type {
   CommPersonWithHandles,
   CommRubric,
   CommsSeed,
+  DigestPause,
   Epic,
   Folder,
   FurtherReadingSendResult,
@@ -84,9 +88,20 @@ export class ApiError extends Error {
     readonly status: number,
     /** The `{ error }` sentence from the response envelope, when it carried one. */
     readonly detail: string | undefined,
+    /** The whole parsed JSON body, for a route whose error carries more than the sentence. */
+    readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
+  }
+}
+
+/** A failed response body as JSON, or nothing when it isn't JSON. */
+function parseErrorBody(body: string): unknown {
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    return undefined;
   }
 }
 
@@ -104,16 +119,29 @@ function readErrorDetail(body: string): string | undefined {
   return undefined;
 }
 
+/**
+ * GET, handing the response over only once it may be rendered: after a tab return that waits for
+ * the deployment check, and never comes if the page is reloading instead (lib/deployment).
+ */
+async function read(path: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(path, init);
+  await deploymentGate.ready();
+  return response;
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   // Build headers without spreading HeadersInit (which can be string[][] or Headers,
   // both of which cause @typescript-eslint/no-misused-spread if spread in an object).
   const mergedHeaders = new Headers(init?.headers);
   mergedHeaders.set('Content-Type', 'application/json');
 
-  const response = await fetch(path, {
-    ...init,
-    headers: mergedHeaders,
-  });
+  const request = { ...init, headers: mergedHeaders };
+  // A write's reply is not held: it answers something the owner just did here, and the page may be
+  // waiting on it to finish a draft. A due reload waits for it instead.
+  const response =
+    init?.method === undefined || init.method === 'GET'
+      ? await read(path, request)
+      : await deploymentGate.trackWrite(fetch(path, request));
 
   if (!response.ok) {
     const text = await response.text().catch(() => 'Unknown error');
@@ -121,8 +149,12 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       `API ${init?.method ?? 'GET'} ${path} failed: ${String(response.status)} ${text}`,
       response.status,
       readErrorDetail(text),
+      parseErrorBody(text),
     );
   }
+
+  // A 204 carries no body to parse: the caller asked for `void`.
+  if (response.status === 204) return undefined as T;
 
   return response.json() as Promise<T>;
 }
@@ -519,7 +551,7 @@ export async function moveCodeInProject(ref: string, toTop: boolean): Promise<Co
 export async function getPrRatio(tz?: string): Promise<PrRatioResponse | undefined> {
   const qs = tz === undefined ? '' : `?tz=${encodeURIComponent(tz)}`;
   const path = `/api/code/pr-ratio${qs}`;
-  const response = await fetch(path);
+  const response = await read(path);
 
   if (response.status === 501) return undefined;
   if (!response.ok) {
@@ -552,7 +584,7 @@ export type LocVelocityResult =
  */
 export async function getLocVelocity(): Promise<LocVelocityResult> {
   const path = '/api/code/loc-velocity';
-  const response = await fetch(path);
+  const response = await read(path);
 
   if (response.status === 501) return { status: 'unconfigured' };
   if (response.status === 202) return { status: 'computing' };
@@ -651,6 +683,44 @@ export function makeInboxItemFromMessage(
 ): Promise<{ message: CommMessage; item: Item }> {
   return apiRequest<{ message: CommMessage; item: Item }>(`/api/comms/messages/${id}/inbox-item`, {
     method: 'POST',
+  });
+}
+
+/**
+ * The thread verbs. Each names the ids the view DREW in the thread and its lead — never a thread
+ * key, so a message that landed after the view rendered is never cleared unseen — and each answers
+ * with the rows it actually wrote.
+ */
+export function clearCommThread(
+  messageIds: string[],
+  leadId: string,
+): Promise<{ messages: CommMessage[] }> {
+  return apiRequest<{ messages: CommMessage[] }>('/api/comms/threads/clear', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId, exit: 'not_replying' }),
+  });
+}
+
+/** Re-tier a whole thread: one correction (the lead's), every drawn message moved. */
+export function changeCommThreadTier(
+  messageIds: string[],
+  leadId: string,
+  tier: ChangeThreadTierInput['tier'],
+): Promise<{ messages: CommMessage[] }> {
+  return apiRequest<{ messages: CommMessage[] }>('/api/comms/threads/tier', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId, tier }),
+  });
+}
+
+/** One Inbox item from the thread's lead, every drawn message cleared to it. */
+export function makeInboxItemFromThread(
+  messageIds: string[],
+  leadId: string,
+): Promise<{ messages: CommMessage[]; item: Item }> {
+  return apiRequest<{ messages: CommMessage[]; item: Item }>('/api/comms/threads/inbox-item', {
+    method: 'POST',
+    body: JSON.stringify({ message_ids: messageIds, lead_id: leadId }),
   });
 }
 
@@ -801,7 +871,9 @@ export function fetchReaderPublications(): Promise<ReaderPublicationListItem[]> 
 }
 
 /**
- * Put a sender on the roster. Returns the stored TABLE row — a publication created a moment ago
+ * Put a sender (by handle) or a feed (by URL) on the roster. A feed is fetched first, so its
+ * refusal is an `ApiError` whose `body` names why (`not-a-feed`, `unreachable`, `duplicate`).
+ * Returns the stored TABLE row — a publication created a moment ago
  * has no posts, so there is no derived last-post date to report and the caller supplies null.
  */
 export function createReaderPublication(
@@ -923,6 +995,24 @@ export function sendItemsToResearch(
   });
 }
 
+/** What a dispatch of article rows came to, per item: who left the Inbox, and why the rest stayed. */
+export interface SendArticlesResult {
+  sent: string[];
+  unsent: { id: string; reason: string }[];
+}
+
+/**
+ * Dispatch article rows: each link is saved into the Instapaper folder the Reader reads, and the
+ * rows Instapaper confirmed are deleted. A refused link is not a request failure — its row is still
+ * in the Inbox, named in `unsent` with the reason.
+ */
+export function sendArticles(body: SendArticlesInput): Promise<SendArticlesResult> {
+  return apiRequest<SendArticlesResult>('/api/reader/articles', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 /** Fire the research Routine again for a failed or stale research post; returns the post. */
 export function retryResearch(id: string): Promise<ReaderPostListItem> {
   return apiRequest<ReaderPostListItem>(`/api/reader/research/${id}/retry`, { method: 'POST' });
@@ -952,3 +1042,20 @@ export {
   type UpdateReaderPublicationInput,
   type UpsertHabitEntryInput,
 } from '@/lib/api/schemas';
+
+// ---------------------------------------------------------------------------
+// Morning digest pause
+// ---------------------------------------------------------------------------
+
+/** Pause the morning digest until `resumeOn` (the first day it arrives again), or with no end. */
+export function putDigestPause(resumeOn: string | null): Promise<DigestPause> {
+  return apiRequest<DigestPause>('/api/digest-pause', {
+    method: 'PUT',
+    body: JSON.stringify({ resume_on: resumeOn }),
+  });
+}
+
+/** Resume the morning digest now. */
+export function deleteDigestPause(): Promise<undefined> {
+  return apiRequest<undefined>('/api/digest-pause', { method: 'DELETE' });
+}

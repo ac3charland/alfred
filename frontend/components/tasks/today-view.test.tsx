@@ -36,6 +36,7 @@ function makeItem(title: string, overrides: Partial<Item> = {}): Item {
     item_type: overrides.item_type ?? 'task',
     created_at: overrides.created_at ?? `2026-01-0${String(nextCreated)}T00:00:00Z`,
     due_date: overrides.due_date ?? null,
+    due_time: overrides.due_time ?? null,
     status: overrides.status ?? 'active',
     completed_at: overrides.completed_at ?? null,
     folder_id: overrides.folder_id ?? null,
@@ -187,6 +188,30 @@ describe('TodayView', () => {
     await user.click(screen.getByRole('button', { name: /show completed/i }));
 
     expect(screen.getByRole('link', { name: 'Already done' })).toBeInTheDocument();
+  });
+
+  it('offers no "Set priority" prompt on an unprioritised row, top-level or subtask (ALF-349)', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<TodayView />, {
+      tasks: [
+        makeItem('Unranked', { id: 'u', due_date: TODAY }),
+        makeItem('Unranked step', { id: 'us', parent_id: 'u' }),
+      ],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Expand subtasks' }));
+
+    expect(screen.getByRole('link', { name: 'Unranked step' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set priority' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Set priority')).not.toBeInTheDocument();
+  });
+
+  it('still shows a set level as a chip, so a same-day tie stays legible (ALF-349)', () => {
+    renderWithProviders(<TodayView />, {
+      tasks: [makeItem('Ranked', { due_date: TODAY, priority: 'high' })],
+    });
+
+    expect(screen.getByRole('button', { name: 'Priority: High' })).toBeInTheDocument();
   });
 
   it('explains the empty list rather than showing a bare list', () => {

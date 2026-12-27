@@ -5,19 +5,24 @@ import { expect, userEvent, within } from 'storybook/test';
 import { ToastViewport } from '@/components/shell/toast-viewport';
 import {
   NO_READER_HEALTH,
+  type StoredReaderOverview,
+  makeAlertsOverview,
   makeFurtherReading,
   makeReaderArticle,
+  makeReaderFeed,
+  makeReaderFeedPost,
   makeReaderOverview,
   makeReaderPost,
   makeResearchPost,
+  makeRoundupOverview,
 } from '@/lib/reader/fixtures';
+import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider, useReaderPosts } from '@/lib/stores/reader-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
 import type {
   FurtherReadingSendResult,
   ReaderFurtherReading,
-  ReaderOverview,
   ReaderPostListItem,
 } from '@/lib/types';
 
@@ -46,6 +51,11 @@ import { PostRow } from './post-row';
  * pieces: the checklist being picked from, after two sends (one into the Reader, one to
  * Instapaper), after a send that saved one link of two (the toast under the row, the failed
  * link still ticked), and on a deployment without Instapaper, where it is a plain list of links.
+ *
+ * The `Roundup…` and `Alerts…` stories are the two other summary kinds: a roundup with its panel
+ * open (Highlights, then its Links checklist), an Alerts post with its tagged findings in the
+ * gist's place and no Send, one carrying a security notice, and an Alerts post the tick filed for
+ * finding nothing, as it reads in the archive.
  */
 
 const NOW = new Date(2026, 8, 18, 9, 0);
@@ -53,7 +63,7 @@ const PUBLICATION_ID = '00000000-0000-4000-8000-000000000001';
 
 function post(
   overrides: Partial<Omit<ReaderPostListItem, 'overview'>> & {
-    overview?: ReaderOverview | null;
+    overview?: StoredReaderOverview | null;
   } = {},
 ): ReaderPostListItem {
   const { text: _text, html: _html, ...listItem } = makeReaderPost(PUBLICATION_ID, overrides);
@@ -85,15 +95,13 @@ const withProviders: Decorator = (Story, context) => {
   const configured = context.parameters['instapaperConfigured'] as boolean | undefined;
   return (
     <ToastProvider>
-      <ReaderProvider
-        initialPosts={[row]}
-        initialHealth={NO_READER_HEALTH}
-        instapaperConfigured={configured ?? true}
-      >
-        <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
-          <Story />
-        </ReaderSettingsProvider>
-      </ReaderProvider>
+      <InstapaperConfigProvider configured={configured ?? true}>
+        <ReaderProvider initialPosts={[row]} initialHealth={NO_READER_HEALTH}>
+          <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
+            <Story />
+          </ReaderSettingsProvider>
+        </ReaderProvider>
+      </InstapaperConfigProvider>
     </ToastProvider>
   );
 };
@@ -667,6 +675,7 @@ const PARTIAL_SEND: FurtherReadingSendResult = {
   post: roundupPost({ reader: [SIM_TO_REAL.url] }),
   sent: [SIM_TO_REAL.url],
   unsent: [EVALS_DONT_TRANSFER.url],
+  articles: [],
   failure: "Instapaper didn't answer",
 };
 
@@ -765,6 +774,20 @@ export const InstapaperSummarised: Story = {
       model: 'claude-sonnet-5',
       prompt_version: 1,
       summarized_at: '2026-09-18T08:31:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+};
+
+/** Just sent from another post's Further reading: on the list, its text still to be fetched. */
+export const InstapaperFetching: Story = {
+  args: {
+    post: article({
+      id: 'p-article-fetching',
+      summary_state: 'pending',
+      word_count: 0,
+      html_extracted: false,
+      created_at: '2026-09-18T11:58:00.000Z',
     }),
   },
   parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
@@ -946,5 +969,253 @@ export const ResearchDoneExpanded: Story = {
       'href',
       SESSION_URL,
     );
+  },
+};
+
+/** A summarised roundup, shared by the stories that differ only in how its kind was decided. */
+const ROUNDUP_POST: Parameters<typeof post>[0] = {
+  id: 'p-roundup',
+  author: 'Jack Clark',
+  title: 'Import AI 418: robot dexterity, eval saturation, and a chip export rule',
+  received_at: '2026-09-17T06:00:00.000Z',
+  word_count: 2070,
+  canonical_url: 'https://importai.substack.com/p/import-ai-418',
+  summary_state: 'done',
+  summary_kind: 'roundup',
+  gist:
+    'A week of eval news and one policy change. Worth opening for the dexterity benchmark’s ' +
+    'sim-to-real gap and the export rule’s actual text; the model releases are ones you’ve seen.',
+  overview: makeRoundupOverview(),
+  model: 'claude-sonnet-5',
+  prompt_version: 1,
+  summarized_at: '2026-09-17T06:05:00.000Z',
+};
+
+/** A roundup with its panel open: Highlights, then Links — the send checklist under its own heading. */
+export const RoundupExpanded: Story = {
+  args: {
+    post: post(ROUNDUP_POST),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
+    await expect(await canvas.findByRole('heading', { name: 'Links' })).toBeVisible();
+  },
+};
+
+/** A roundup the small model picked: its stamp names the prompt and says `auto-picked`. */
+export const AutoPickedRoundup: Story = {
+  ...RoundupExpanded,
+  args: {
+    post: post({
+      ...ROUNDUP_POST,
+      id: 'p-auto-roundup',
+      summary_kind_pick: 'picked',
+    }),
+  },
+};
+
+/** An essay because the pick failed: the stamp says so, and names the essay prompt it fell back to. */
+export const AutoPickFailed: Story = {
+  args: {
+    post: post({
+      id: 'p-auto-failed',
+      title: 'Gridwork 213: two papers and a teardown',
+      received_at: '2026-09-17T06:00:00.000Z',
+      word_count: 1380,
+      canonical_url: 'https://gridwork.substack.com/p/213',
+      summary_state: 'done',
+      summary_kind: 'essay',
+      summary_kind_pick: 'failed',
+      gist:
+        'A links issue with little argument of its own; the teardown is the one item with new ' +
+        'measurements.',
+      overview: makeReaderOverview(),
+      model: 'claude-sonnet-5',
+      prompt_version: 2,
+      summarized_at: '2026-09-17T06:05:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Overview' }));
+    await expect(await canvas.findByText(/essay prompt v2 · auto-pick failed/)).toBeVisible();
+  },
+};
+
+/** An Alerts post with findings: one tagged line each in the gist's place, and no Send. */
+export const AlertsNotable: Story = {
+  args: {
+    post: post({
+      id: 'p-alerts',
+      author: 'Patagonia',
+      title: 'Worn Wear fall event',
+      received_at: '2026-09-18T08:00:00.000Z',
+      word_count: 410,
+      canonical_url: 'https://www.patagonia.com/wornwear',
+      summary_state: 'done',
+      summary_kind: 'alerts',
+      gist: 'A members-only sale on used outerwear, and a trade-in bonus until Oct 12.',
+      overview: makeAlertsOverview(),
+      model: 'claude-sonnet-5',
+      prompt_version: 1,
+      summarized_at: '2026-09-18T08:05:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+};
+
+/** An Alerts post with a security notice — the one finding that wears the destructive tone. */
+export const AlertsSecurity: Story = {
+  args: {
+    post: post({
+      id: 'p-alerts-security',
+      author: 'Acme Bank',
+      title: 'Important information about your account',
+      received_at: '2026-09-18T07:00:00.000Z',
+      word_count: 180,
+      summary_state: 'done',
+      summary_kind: 'alerts',
+      gist: 'A new-device sign-in from Lisbon.',
+      overview: makeAlertsOverview([
+        {
+          category: 'security',
+          detail: 'New device sign-in from Lisbon on Oct 2 — if not you, reset now.',
+          deadline: null,
+        },
+      ]),
+      model: 'claude-sonnet-5',
+      prompt_version: 1,
+      summarized_at: '2026-09-18T07:05:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+};
+
+/** An Alerts post the tick filed for finding nothing, as the archive shows it. */
+export const AlertsFiledInArchive: Story = {
+  args: {
+    variant: 'archive',
+    post: post({
+      id: 'p-alerts-filed',
+      author: 'Amazon.com',
+      title: 'Recommended for you: kitchen picks',
+      received_at: '2026-09-18T06:00:00.000Z',
+      word_count: 150,
+      summary_state: 'done',
+      summary_kind: 'alerts',
+      gist: 'Nothing notable',
+      overview: makeAlertsOverview([]),
+      model: 'claude-sonnet-5',
+      prompt_version: 1,
+      summarized_at: '2026-09-18T06:05:00.000Z',
+      archived_at: '2026-09-18T06:05:00.000Z',
+    }),
+  },
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+};
+
+// ── A feed post ──────────────────────────────────────────────────────────────
+
+const MLARSON_FEED = makeReaderFeed('mlarson.org', 'https://mlarson.org/feed.xml', {
+  id: '00000000-0000-4000-8000-0000000000fe',
+});
+
+/**
+ * An entry of a feed on the roster: an ordinary row. The eyebrow is the feed's card name, the date
+ * is the entry's own publish date, Original opens the entry's link, and there is no "via" suffix.
+ */
+export const FeedPost: Story = {
+  args: {
+    post: (() => {
+      const {
+        text: _text,
+        html: _html,
+        ...listItem
+      } = makeReaderFeedPost(MLARSON_FEED.id, {
+        id: 'p-feed',
+        received_at: '2026-09-14T08:11:17.000Z',
+        summary_state: 'done',
+        headline: 'Parenting as a stream of small experiments',
+        gist:
+          'A weekly note on earlier bedtimes, tweaking schedules as a new parent, three books ' +
+          'started (two abandoned), and a healing Saturday long run. Light, warm reading.',
+        overview: makeReaderOverview(),
+        model: 'claude-sonnet-5',
+        prompt_version: 2,
+        summarized_at: '2026-09-14T09:00:00.000Z',
+      });
+      return listItem;
+    })(),
+  },
+  decorators: [
+    (Story) => (
+      <ReaderSettingsProvider
+        initialPublications={[{ ...MLARSON_FEED, last_post_at: null }]}
+        initialCandidates={[]}
+      >
+        <Story />
+      </ReaderSettingsProvider>
+    ),
+  ],
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('mlarson.org')).toBeVisible();
+    await expect(canvas.queryByText(/via/)).toBeNull();
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Add to Inbox
+// ---------------------------------------------------------------------------
+
+const CAPTURE_TEXT = 'Ask Ana whether our classifier evals have a sim-to-real gap too';
+
+/** The verb pressed: its wash, and the field under the verb line with a draft and Add live. */
+export const InboxCaptureOpen: Story = {
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add to Inbox' }));
+    await userEvent.type(canvas.getByRole('textbox', { name: 'New Inbox item' }), CAPTURE_TEXT);
+    await expect(canvas.getByRole('button', { name: 'Add' })).toBeEnabled();
+  },
+};
+
+/**
+ * Right after an add: the field cleared and still open for the next one, the post still in the
+ * list, and the toast whose text links to the Inbox.
+ */
+export const InboxCaptureAdded: Story = {
+  parameters: { visualTest: { target: '[data-testid="row-frame"]' } },
+  decorators: [withToastUnderRow],
+  beforeEach: () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      if (!requestUrl(input).endsWith('/api/items')) return new Promise(() => {});
+      // The api client always sends a JSON string; anything else would be a different request.
+      const sent = typeof init?.body === 'string' ? init.body : '{}';
+      const body = JSON.parse(sent) as Record<string, unknown>;
+      return Response.json(
+        { ...body, id: '00000000-0000-4000-8000-0000000000a1' },
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    };
+    return () => {
+      globalThis.fetch = original;
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add to Inbox' }));
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'New Inbox item' }),
+      `${CAPTURE_TEXT}{Enter}`,
+    );
+    await expect(await canvas.findByRole('link', { name: 'Added to Inbox' })).toBeInTheDocument();
+    await expect(canvas.getByRole('textbox', { name: 'New Inbox item' })).toHaveValue('');
   },
 };

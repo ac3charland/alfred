@@ -237,6 +237,40 @@ async function replayPrRatioExclusion(
   );
 }
 
+/** The migration that turned a publication's kind into a pin, with null for Auto-pick. */
+const AUTO_PICK_MIGRATION = '0062_reader_auto_pick.sql';
+
+/**
+ * Replay the auto-pick migration over a roster with one publication of each kind and a post
+ * already summarised as an essay. Returns each row's kind afterwards, the post's last.
+ */
+async function replayAutoPick(client: Client): Promise<{ name: string; kind: string | null }[]> {
+  return replayMigration(
+    client,
+    AUTO_PICK_MIGRATION,
+    async (probe) => {
+      await probe.query(
+        `insert into reader_publications (handle, name, source, summary_kind) values
+           ('a@example.com', 'alerts', 'owner', 'alerts'),
+           ('e@example.com', 'essay', 'owner', 'essay'),
+           ('r@example.com', 'roundup', 'owner', 'roundup')`,
+      );
+      await probe.query(
+        `insert into reader_posts (source, instapaper_bookmark_id, title, received_at, summary_kind)
+           values ('instapaper', 1, 'post', now(), 'essay')`,
+      );
+    },
+    async (probe) => {
+      const { rows } = await probe.query<{ name: string; kind: string | null }>(
+        `(select name, summary_kind as kind from reader_publications order by name)
+         union all
+         select title, summary_kind from reader_posts where summary_kind_pick is null`,
+      );
+      return rows;
+    },
+  );
+}
+
 /**
  * Create an empty database on this cluster and return a live client on it, seeded with the objects
  * a hosted Supabase project ships with and nothing else. Returned rather than scoped to a callback
@@ -3531,7 +3565,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
            returning id`,
         [account],
       );
-      const [old1, old2] = inserted.map((r) => r.id);
+      const [old1, old2, new1] = inserted.map((r) => r.id);
       for (const id of [old1, old2]) {
         await client.query(
           `insert into comm_verdicts (message_id, tier, owes_reply, ask, reason, provider, model,
@@ -3551,11 +3585,19 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         [old2],
       );
       if (purged[0]?.n !== 1) throw new Error('the purge did not delete exactly one message');
+      // The sweep is table-wide, and earlier assertions seed fixed dates that age past 60 days
+      // as the calendar moves, so expect every expired row — this test's old-1 among them.
+      const { rows: expired } = await client.query<{ n: number }>(
+        `select count(*)::int as n from comm_messages
+          where received_at < now() - interval '60 days'`,
+      );
       const { rows: swept } = await client.query<{ n: number }>(
         `select comm_sweep_expired(60) as n`,
       );
-      if (swept[0]?.n !== 1)
-        throw new Error(`the sweep deleted ${String(swept[0]?.n)} rows, expected 1`);
+      if (swept[0]?.n !== expired[0]?.n)
+        throw new Error(
+          `the sweep deleted ${String(swept[0]?.n)} rows, expected ${String(expired[0]?.n)}`,
+        );
       const { rows: verdicts } = await client.query<{ n: string }>(
         `select count(*)::text as n from comm_verdicts`,
       );
@@ -3577,7 +3619,13 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         [account],
       );
       if (remaining[0]?.n !== '1') throw new Error('the fresh message did not survive');
-      return 'sweep: 1 deleted, verdicts cascaded, example kept; purge: example text nulled';
+      const { rows: left } = await client.query<{ id: string }>(
+        `select id from comm_messages where id = any($1::uuid[])`,
+        [[old1, new1]],
+      );
+      if (left.length !== 1 || left[0]?.id !== new1)
+        throw new Error('the sweep kept the 61-day-old message or deleted the fresh one');
+      return 'sweep: every expired row deleted, the fresh one kept, verdicts cascaded, example kept; purge: example text nulled';
     },
   );
 
@@ -3758,6 +3806,85 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         await first.end();
         await second.end();
       }
+    },
+  );
+
+  const commsThreadInboxItemResult = await attempt(
+    "comm_create_inbox_item: p_also_clear clears the rest of the lead's thread with the same item " +
+      '— skipping rows already drained and ids from another thread — and a retry mints no second ' +
+      'item (ALF-373)',
+    async () => {
+      const account = 'cccccccc-0000-4000-8000-000000000373';
+      await client.query(
+        `insert into comm_accounts (id, key, kind, label, home)
+           values ($1, 'gmail-thread-inbox-item', 'gmail', 'Thread Item Test', 'worker')`,
+        [account],
+      );
+      const seed = async (source: string, thread: string, cleared = false): Promise<string> => {
+        const { rows } = await client.query<{ id: string }>(
+          `insert into comm_messages (account_id, source_id, thread_key, sender_handle, received_at,
+                                      tier, judged_by, cleared_at, cleared_by)
+             values ($1, $2, $3, 'a@example.com', now(), 'today', 'model',
+                     case when $4 then now() end, case when $4 then 'reply' end)
+             returning id`,
+          [account, source, thread, cleared],
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('could not seed a message');
+        return id;
+      };
+      const lead = await seed('thread-lead', 'thread-373');
+      const sibling = await seed('thread-sibling', 'thread-373');
+      const drained = await seed('thread-drained', 'thread-373', true);
+      const stranger = await seed('thread-stranger', 'another-thread');
+
+      const call = () =>
+        asRole(client, 'authenticated', () =>
+          client.query<{
+            result: { item: { id: string }; created: boolean; cleared: { id: string }[] };
+          }>(`select comm_create_inbox_item($1, $2, $3, $4, $5::uuid[]) as result`, [
+            lead,
+            'Thread invoice',
+            'notes',
+            undefined,
+            [lead, sibling, drained, stranger],
+          ]),
+        );
+
+      const { rows: first } = await call();
+      const result = first[0]?.result;
+      if (result?.created !== true) throw new Error('the first call did not create an item');
+      const clearedIds = result.cleared.map((row) => row.id);
+      if (JSON.stringify(clearedIds) !== JSON.stringify([sibling]))
+        throw new Error(`cleared ${JSON.stringify(clearedIds)}, expected only the sibling`);
+
+      const { rows: states } = await client.query<{
+        id: string;
+        cleared_by: string | null;
+        inbox_item_id: string | null;
+      }>(`select id, cleared_by, inbox_item_id from comm_messages where id = any($1::uuid[])`, [
+        [lead, sibling, drained, stranger],
+      ]);
+      const state = (id: string) => states.find((row) => row.id === id);
+      for (const id of [lead, sibling]) {
+        if (state(id)?.cleared_by !== 'inbox_item' || state(id)?.inbox_item_id !== result.item.id)
+          throw new Error(`a thread row was not cleared to the item: ${JSON.stringify(state(id))}`);
+      }
+      if (state(drained)?.cleared_by !== 'reply' || state(drained)?.inbox_item_id !== null)
+        throw new Error('a row a reply drained lost its reply exit');
+      if (state(stranger)?.cleared_by !== null)
+        throw new Error('a row from another thread was cleared');
+
+      const { rows: second } = await call();
+      if (second[0]?.result.created !== false || second[0].result.item.id !== result.item.id)
+        throw new Error('a retry minted a second item');
+      const { rows: itemCount } = await client.query<{ n: string }>(
+        `select count(*)::text as n from items where title = 'Thread invoice'`,
+      );
+      if (itemCount[0]?.n !== '1')
+        throw new Error(`expected exactly one item, found ${String(itemCount[0]?.n)}`);
+
+      return 'the lead and its uncleared sibling share one item; the drained row and the stranger are untouched; a retry reuses it';
     },
   );
 
@@ -4027,7 +4154,10 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         ask: string;
         attempts: number;
       }>(
-        `select reclassify_requested_at::text as requested, reclassify_failed_at::text as failed,
+        // Read back in UTC: a bare `::text` renders in the session's time zone, which is the
+        // machine's own for a local cluster.
+        `select reclassify_requested_at::text as requested,
+                (reclassify_failed_at at time zone 'utc')::text as failed,
                 tier, judged_by, ask, classify_attempts as attempts
            from comm_messages where id = $1`,
         [id],
@@ -4582,6 +4712,112 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const readerSummaryKindsResult = await attempt(
+    'summary kinds: a publication is on Auto-pick (null) by default, both kind columns refuse an ' +
+      'unknown kind, a post’s may be null, and v_reader_publications carries the kind and is ' +
+      'readable as authenticated (ALF-322, ALF-367)',
+    async () => {
+      const { rows } = await client.query<{ id: string; summary_kind: string | null }>(
+        `insert into reader_publications (handle, name, source)
+           values ('kinds-test@example.com', 'Kinds Test', 'owner') returning id, summary_kind`,
+      );
+      const publicationId = rows[0]?.id;
+      if (!publicationId) throw new Error('could not seed the publication');
+      if (rows[0]?.summary_kind !== null) {
+        throw new Error(`a new publication reads ${String(rows[0]?.summary_kind)}, not null`);
+      }
+
+      await client.query(`update reader_publications set summary_kind = 'alerts' where id = $1`, [
+        publicationId,
+      ]);
+      try {
+        await client.query(`update reader_publications set summary_kind = 'promo' where id = $1`, [
+          publicationId,
+        ]);
+        throw new Error('a publication accepted an unknown kind');
+      } catch (error) {
+        const constraint = (error as { constraint?: unknown }).constraint;
+        if (constraint !== 'reader_publications_summary_kind_valid') throw error;
+      }
+
+      const unsummarised = await readerInsertRefusal(
+        `publication_id, account_key, gmail_message_id`,
+        `$1, 'gmail-personal', 'kinds-null'`,
+        [publicationId],
+      );
+      if (unsummarised !== ACCEPTED) throw new Error(`a post with no kind was ${unsummarised}`);
+      for (const kind of ['essay', 'roundup', 'alerts']) {
+        const stamped = await readerInsertRefusal(
+          `publication_id, account_key, gmail_message_id, summary_kind`,
+          `$1, 'gmail-personal', 'kinds-${kind}', '${kind}'`,
+          [publicationId],
+        );
+        if (stamped !== ACCEPTED) throw new Error(`a post stamped ${kind} was ${stamped}`);
+      }
+      const unknown = await readerInsertRefusal(
+        `publication_id, account_key, gmail_message_id, summary_kind`,
+        `$1, 'gmail-personal', 'kinds-promo', 'promo'`,
+        [publicationId],
+      );
+      if (unknown !== 'reader_posts_summary_kind_valid') {
+        throw new Error(`a post stamped with an unknown kind was ${unknown}`);
+      }
+
+      const { rows: viewed } = await client.query<{ summary_kind: string; last_post_at: unknown }>(
+        `select summary_kind, last_post_at from v_reader_publications where id = $1`,
+        [publicationId],
+      );
+      if (viewed[0]?.summary_kind !== 'alerts') throw new Error('the view dropped the kind');
+      if (viewed[0].last_post_at === null) throw new Error('the view lost last_post_at');
+
+      await asRole(client, 'authenticated', () =>
+        client.query(`select summary_kind from v_reader_publications limit 1`),
+      );
+      return 'null by default; unknown kinds refused on both tables; the view carries the kind';
+    },
+  );
+
+  const readerKindPickResult = await attempt(
+    'reader_posts.summary_kind_pick: picked, failed or null, and nothing else (ALF-367)',
+    async () => {
+      const { rows } = await client.query<{ id: string }>(
+        `insert into reader_publications (handle, name, source)
+           values ('pick-test@example.com', 'Pick Test', 'owner') returning id`,
+      );
+      const publicationId = rows[0]?.id;
+      if (!publicationId) throw new Error('could not seed the publication');
+      for (const value of [`null`, `'picked'`, `'failed'`]) {
+        const stored = await readerInsertRefusal(
+          `publication_id, account_key, gmail_message_id, summary_kind_pick`,
+          `$1, 'gmail-personal', 'pick-' || coalesce(${value}, 'null'), ${value}`,
+          [publicationId],
+        );
+        if (stored !== ACCEPTED) throw new Error(`a pick of ${value} was ${stored}`);
+      }
+      const unknown = await readerInsertRefusal(
+        `publication_id, account_key, gmail_message_id, summary_kind_pick`,
+        `$1, 'gmail-personal', 'pick-unknown', 'guessed'`,
+        [publicationId],
+      );
+      if (unknown !== 'reader_posts_summary_kind_pick_valid') {
+        throw new Error(`an unknown pick was ${unknown}`);
+      }
+      return 'null, picked and failed accepted; anything else refused';
+    },
+  );
+
+  const readerAutoPickReplayResult = await attempt(
+    `${AUTO_PICK_MIGRATION}: every essay publication becomes Auto-pick, roundup and alerts stay, ` +
+      'and no post changes (ALF-367)',
+    async () => {
+      const replayed = await replayAutoPick(client);
+      const kinds = replayed.map(({ name, kind }) => `${name}=${String(kind)}`);
+      const expected = 'alerts=alerts, essay=null, roundup=roundup, post=essay';
+      if (kinds.join(', ') !== expected) throw new Error(`got ${kinds.join(', ')}`);
+      return expected;
+    },
+  );
+
   const readerSourceIdentityResult = await attempt(
     'reader_posts_source_identity: a newsletter needs its whole mail identity, an Instapaper ' +
       'article needs its bookmark id and none of the mail identity, and may carry a ' +
@@ -4768,6 +5004,109 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
           throw new Error('the leg’s error did not read back');
       });
       return 'three nullable columns exist and authenticated wrote and read back the leg’s error';
+    },
+  );
+
+  const readerFeedsResult = await attempt(
+    'reader feeds: a roster row is a sender XOR a feed, a feed post needs its feed and entry id ' +
+      'and none of the mail identity, one entry is one post per feed, and v_reader_publications ' +
+      'carries the feed columns (ALF-344)',
+    async () => {
+      const xor = 'reader_publications_sender_xor_feed';
+      for (const [label, columns, values] of [
+        ['a row with neither a handle nor a feed', 'name, source', `'Neither', 'owner'`],
+        [
+          'a row with both a handle and a feed',
+          'handle, feed_url, name, source',
+          `'both@example.com', 'https://both.example/feed.xml', 'Both', 'owner'`,
+        ],
+      ] as const) {
+        try {
+          await client.query(`insert into reader_publications (${columns}) values (${values})`);
+          throw new Error(`${label} was accepted`);
+        } catch (error) {
+          const constraint = (error as { constraint?: unknown }).constraint;
+          if (constraint !== xor) throw error;
+        }
+      }
+
+      const feed = await client.query<{ id: string }>(
+        `insert into reader_publications (feed_url, name, source)
+           values ('https://feeds.example/feed.xml', 'Feeds Example', 'owner') returning id`,
+      );
+      const feedId = feed.rows[0]?.id;
+      if (!feedId) throw new Error('could not seed the feed');
+      const other = await client.query<{ id: string }>(
+        `insert into reader_publications (feed_url, name, source)
+           values ('https://other.example/atom.xml', 'Other Feed', 'owner') returning id`,
+      );
+      const otherId = other.rows[0]?.id;
+      if (!otherId) throw new Error('could not seed the second feed');
+
+      const identity = 'reader_posts_source_identity';
+      const refusals: [string, string, string, unknown[]][] = [
+        ['a feed post with no feed', `source, feed_entry_id`, `'feed', 'entry-a'`, []],
+        ['a feed post with no entry id', `source, publication_id`, `'feed', $1`, [feedId]],
+        [
+          'a feed post carrying a Gmail identity',
+          `source, publication_id, feed_entry_id, account_key, gmail_message_id`,
+          `'feed', $1, 'entry-b', 'gmail-personal', 'feed-msg'`,
+          [feedId],
+        ],
+      ];
+      for (const [label, columns, values, params] of refusals) {
+        const refusal = await readerInsertRefusal(columns, values, params);
+        if (refusal !== identity) {
+          throw new Error(
+            `${label} was ${refusal === ACCEPTED ? 'accepted' : `refused by ${refusal}`}`,
+          );
+        }
+      }
+
+      const first = await readerInsertRefusal(
+        `source, publication_id, feed_entry_id`,
+        `'feed', $1, 'entry-1'`,
+        [feedId],
+      );
+      if (first !== ACCEPTED) throw new Error(`the first feed post was refused by ${first}`);
+      const duplicate = await readerInsertRefusal(
+        `source, publication_id, feed_entry_id`,
+        `'feed', $1, 'entry-1'`,
+        [feedId],
+      );
+      if (duplicate !== 'reader_posts_feed_source_key') {
+        throw new Error(
+          `a second post for one entry was ${duplicate === ACCEPTED ? 'accepted' : `refused by ${duplicate}`}`,
+        );
+      }
+      const sameIdOtherFeed = await readerInsertRefusal(
+        `source, publication_id, feed_entry_id`,
+        `'feed', $1, 'entry-1'`,
+        [otherId],
+      );
+      if (sameIdOtherFeed !== ACCEPTED)
+        throw new Error(`the same entry id on another feed was refused by ${sameIdOtherFeed}`);
+
+      const { rows } = await client.query<{
+        handle: string | null;
+        feed_url: string | null;
+        feed_checked_at: string | null;
+        has_post: boolean;
+      }>(
+        `select handle, feed_url, feed_checked_at, last_post_at is not null as has_post
+           from v_reader_publications where id = $1`,
+        [feedId],
+      );
+      const view = rows[0];
+      if (view?.feed_url !== 'https://feeds.example/feed.xml' || view.handle !== null)
+        throw new Error('v_reader_publications dropped the feed row or its feed_url');
+      if (view.feed_checked_at !== null) throw new Error('a new feed reads as already checked');
+      if (!view.has_post) throw new Error('a feed post does not count as the feed’s last post');
+
+      return (
+        'both malformed roster rows and three malformed feed posts were refused by their CHECKs, ' +
+        'a second post for one entry by the partial unique index, and the view reads the feed'
+      );
     },
   );
 
@@ -5345,6 +5684,22 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const factoryStateOrderResult = await attempt(
+    'code_factory_state sorts in board lane order, in_agent_review sitting just before ' +
+      'ready_for_review (ALF-300)',
+    async () => {
+      const { rows } = await client.query<{ states: string }>(
+        `select array_to_string(enum_range(null::code_factory_state), ',') as states`,
+      );
+      const states = rows[0]?.states;
+      const expected =
+        'needs_refinement,in_refinement,ready_for_dev,in_development,in_agent_review,' +
+        'ready_for_review,done,blocked,abandoned';
+      if (states !== expected) throw new Error(`enum order is ${String(states)}`);
+      return expected;
+    },
+  );
+
   const researchSendItemsResult = await attempt(
     'send_items_to_research refuses a non-research row, a research parent with subtasks, an ' +
       'already-dispatched row and a mixed batch, and consumes a valid batch into queued posts ' +
@@ -5696,6 +6051,193 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  // ── Articles: links dispatched to Instapaper's "To Reader" folder (ALF-346) ──
+
+  const articleEnumResult = await attempt(
+    "item_type has an 'article' value, and an article row dispatches with no folder while a " +
+      'task still cannot (ALF-346)',
+    async () => {
+      const { rows: enumRows } = await client.query<{ has: boolean }>(
+        `select 'article' = any(enum_range(null::item_type)::text[]) as has`,
+      );
+      if (enumRows[0]?.has !== true) throw new Error("item_type has no 'article' value");
+      const { rows } = await client.query<{ id: string; item_type: string }>(
+        `insert into items (title, item_type)
+           values ('https://example.org/a', 'article'), ('A chore', 'task')
+           returning id, item_type`,
+      );
+      const article = rows.find((row) => row.item_type === 'article')?.id;
+      const task = rows.find((row) => row.item_type === 'task')?.id;
+      try {
+        await client.query(`update items set dispatched_at = now() where id = $1`, [article]);
+        let refused = false;
+        try {
+          await client.query(`update items set dispatched_at = now() where id = $1`, [task]);
+        } catch {
+          refused = true;
+        }
+        if (!refused) throw new Error('a folderless task was dispatched');
+      } finally {
+        await client.query(`delete from items where id = any($1::uuid[])`, [[article, task]]);
+      }
+      return 'article dispatched without a folder; the task was refused';
+    },
+  );
+
+  const articleConsumeResult = await attempt(
+    'consume_article_items refuses a non-article row, an article parent with subtasks, an ' +
+      'already-dispatched row and a mixed batch, and deletes a valid batch, returning its count ' +
+      '(ALF-346)',
+    async () => {
+      const insert = async (title: string, type: string, parentId?: string): Promise<string> => {
+        const { rows } = await client.query<{ id: string }>(
+          `insert into items (title, item_type, parent_id) values ($1, $2, $3) returning id`,
+          [title, type, parentId],
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('insert returned no id');
+        return id;
+      };
+      const consume = (ids: string[]): Promise<number | undefined> =>
+        asRole(client, 'authenticated', async () => {
+          const { rows } = await client.query<{ n: number }>(
+            `select consume_article_items($1::uuid[]) as n`,
+            [ids],
+          );
+          return rows[0]?.n;
+        });
+      const expectRefusal = async (label: string, ids: string[]): Promise<void> => {
+        let refused = false;
+        try {
+          await consume(ids);
+        } catch {
+          refused = true;
+        }
+        if (!refused) throw new Error(`${label} was accepted`);
+      };
+
+      const task = await insert('A chore', 'task');
+      const parent = await insert('https://example.org/parent', 'article');
+      const child = await insert('A child chore', 'task', parent);
+      const first = await insert('https://example.org/1', 'article');
+      const second = await insert('https://example.org/2', 'article');
+      const dispatched = await insert('https://example.org/sent', 'article');
+      await client.query(`update items set dispatched_at = now() where id = $1`, [dispatched]);
+      const seeded = [task, parent, child, first, second, dispatched];
+
+      try {
+        await expectRefusal('a task', [task]);
+        await expectRefusal('an article parent with subtasks', [parent]);
+        await expectRefusal('an already-dispatched article', [dispatched]);
+        await expectRefusal('a batch with one bad id', [first, task]);
+        const { rows: stillThere } = await client.query<{ n: string }>(
+          `select count(*)::text as n from items where id = any($1::uuid[]) and
+             (dispatched_at is null or id = $2)`,
+          [seeded, dispatched],
+        );
+        if (stillThere[0]?.n !== String(seeded.length)) {
+          throw new Error('a refused batch changed rows');
+        }
+
+        const count = await consume([first, second]);
+        if (count !== 2) throw new Error(`expected a count of 2, got ${String(count)}`);
+        const { rows: gone } = await client.query<{ n: string }>(
+          `select count(*)::text as n from items where id in ($1, $2)`,
+          [first, second],
+        );
+        if (gone[0]?.n !== '0') throw new Error('consumed rows were not deleted');
+        await expectRefusal('an already-consumed id', [first]);
+        return 'four refusals changed nothing; one batch of two was deleted';
+      } finally {
+        await client.query(`delete from items where id = any($1::uuid[])`, [seeded]);
+      }
+    },
+  );
+
+  const articleConsumeLogsCorrectionResult = await attempt(
+    'consume_article_items stamps dispatched_at first, so an article override of the ' +
+      "classifier logs one item_type correction that outlives the row's delete (ALF-346)",
+    async () => {
+      const captured = 'Sam says read this https://example.org/zoning';
+      const { rows } = await client.query<{ id: string }>(
+        `insert into items (title, item_type) values ($1, 'unclassified') returning id`,
+        [captured],
+      );
+      const id = rows[0]?.id;
+      if (id === undefined) throw new Error('insert returned no id');
+      try {
+        await client.query(
+          `update items set item_type = 'task', classified_at = now(),
+                            classified_provider = 'anthropic', classified_model = 'claude-haiku-4-5',
+                            classified_prompt_version = 6, classified_guess = '{"item_type":"task"}'
+             where id = $1`,
+          [id],
+        );
+        await client.query(`update items set item_type = 'article' where id = $1`, [id]);
+        await asRole(client, 'authenticated', () =>
+          client.query(`select consume_article_items($1::uuid[])`, [[id]]),
+        );
+        const { rows: corrections } = await client.query<{
+          item_id: string | null;
+          field: string;
+          guessed_value: string | null;
+          chosen_value: string | null;
+        }>(
+          `select item_id, field, guessed_value, chosen_value
+             from classification_corrections where captured_text = $1`,
+          [captured],
+        );
+        const correction = corrections[0];
+        if (
+          corrections.length !== 1 ||
+          correction?.item_id !== null ||
+          correction.field !== 'item_type' ||
+          correction.guessed_value !== 'task' ||
+          correction.chosen_value !== 'article'
+        ) {
+          throw new Error(`unexpected corrections ${JSON.stringify(corrections)}`);
+        }
+        return 'task → article logged once, with item_id null after the delete';
+      } finally {
+        await client.query(`delete from classification_corrections where captured_text = $1`, [
+          captured,
+        ]);
+        await client.query(`delete from items where id = $1`, [id]);
+      }
+    },
+  );
+
+  const articleGrantsResult = await attempt(
+    'consume_article_items is executable by service_role and authenticated through its own ' +
+      'grant, not only PUBLIC (ALF-346)',
+    async () => {
+      const fn = 'consume_article_items(uuid[])';
+      await client.query('begin');
+      try {
+        await client.query(`revoke execute on function ${fn} from public`);
+        await client.query('create role article_grant_control nologin');
+        const { rows } = await client.query<{
+          sr_exec: boolean;
+          auth_exec: boolean;
+          control_exec: boolean;
+        }>(
+          `select has_function_privilege('service_role', $1, 'EXECUTE') as sr_exec,
+                  has_function_privilege('authenticated', $1, 'EXECUTE') as auth_exec,
+                  has_function_privilege('article_grant_control', $1, 'EXECUTE') as control_exec`,
+          [fn],
+        );
+        const row = rows[0];
+        if (row?.sr_exec !== true || !row.auth_exec) {
+          throw new Error(`missing grant: ${JSON.stringify(row)}`);
+        }
+        if (row.control_exec) throw new Error('the control role could execute — check is vacuous');
+      } finally {
+        await client.query('rollback');
+      }
+      return 'service_role and authenticated granted; an ungranted role refused';
+    },
+  );
+
   const codeSessionsGrantsResult = await attempt(
     'upsert_code_sessions is security invoker and executable by all three API roles, and anon ' +
       'reads no ledger rows (ALF-309)',
@@ -5863,6 +6405,157 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const dueTimeResult = await attempt(
+    'a due time never outlives its date, rides a recurrence, claims, and is diffed (ALF-161)',
+    async () => {
+      /** Seed a task as `authenticated` (the browser's role) and return its id. */
+      const task = async (fields: Record<string, unknown>): Promise<string> => {
+        const columns = ['title', 'item_type', ...Object.keys(fields)];
+        const values = ['timed', 'task', ...Object.values(fields)];
+        const placeholders = values.map((_, index) => `$${String(index + 1)}`).join(', ');
+        const { rows } = await asRole(client, 'authenticated', () =>
+          client.query<{ id: string }>(
+            `insert into items (${columns.join(', ')}) values (${placeholders}) returning id`,
+            values,
+          ),
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('item insert returned no id');
+        return id;
+      };
+      /** The stored time as Postgres prints it, or the string 'none' for a null column. */
+      const timeOf = async (id: string): Promise<string> => {
+        const { rows } = await client.query<{ due_time: string }>(
+          `select coalesce(due_time::text, 'none') as due_time from items where id = $1`,
+          [id],
+        );
+        return rows[0]?.due_time ?? 'none';
+      };
+
+      // The CHECK: a time with no date is refused loudly, never stored or silently dropped.
+      const undated = await task({});
+      const refused = await asRole(client, 'authenticated', () =>
+        client.query(`update items set due_time = '15:00' where id = $1`, [undated]).then(
+          () => false,
+          (error: unknown) => error instanceof Error && error.message.includes('items_due_time'),
+        ),
+      );
+      if (!refused) throw new Error('a time was stored on an undated task');
+
+      // The read path sees the column (the task_items freeze).
+      const timed = await task({ due_date: '2026-10-03', due_time: '15:00' });
+      const { rows: viewRows } = await client.query<{ due_time: string | null }>(
+        `select due_time::text from task_items where id = $1`,
+        [timed],
+      );
+      if (viewRows[0]?.due_time !== '15:00:00')
+        throw new Error(`task_items read the time as ${String(viewRows[0]?.due_time)}`);
+
+      // Moving the date keeps the time; clearing it clears both.
+      await client.query(`update items set due_date = '2026-10-05' where id = $1`, [timed]);
+      if ((await timeOf(timed)) !== '15:00:00') throw new Error('a date move dropped the time');
+      await client.query(`update items set due_date = null where id = $1`, [timed]);
+      if ((await timeOf(timed)) !== 'none') throw new Error('clearing the date left the time');
+
+      // An RPC that clears the date without knowing the time exists still succeeds.
+      const gated = await task({ due_date: '2026-10-03', due_time: '09:30' });
+      await asRole(client, 'authenticated', () =>
+        client.query(`select enter_code_module($1, $2, $3)`, [gated, PROJECT, EPIC]),
+      );
+      if ((await timeOf(gated)) !== 'none') throw new Error('enter_code_module left a time behind');
+
+      // Completing a recurring timed task spawns the next occurrence at the same time; a child
+      // keeps its own date and time.
+      const recurring = await task({
+        due_date: '2026-10-03',
+        due_time: '15:00',
+        recurrence: JSON.stringify({ freq: 'daily', interval: 1 }),
+      });
+      const { rows: childRows } = await client.query<{ id: string }>(
+        `insert into items (title, item_type, parent_id, due_date, due_time)
+           values ('child', 'task', $1, '2026-10-04', '08:15') returning id`,
+        [recurring],
+      );
+      if (childRows[0]?.id === undefined) throw new Error('could not seed a child');
+      const { rows: spawnRows } = await asRole(client, 'authenticated', () =>
+        client.query<{ spawned: { id: string; due_time: string | null } }>(
+          `select (complete_and_spawn($1, '2026-10-04', 2) -> 'spawned') as spawned`,
+          [recurring],
+        ),
+      );
+      const spawned = spawnRows[0]?.spawned;
+      if (spawned?.due_time !== '15:00:00')
+        throw new Error(`the spawned occurrence carries ${String(spawned?.due_time)}`);
+      const { rows: spawnedChildren } = await client.query<{ due_time: string | null }>(
+        `select due_time::text from items where parent_id = $1`,
+        [spawned.id],
+      );
+      if (spawnedChildren[0]?.due_time !== '08:15:00')
+        throw new Error(`the spawned child carries ${String(spawnedChildren[0]?.due_time)}`);
+
+      // A human time edit claims an unjudged row, like a due-date edit.
+      const unjudged = await task({ due_date: '2026-10-03' });
+      await client.query(`update items set due_time = '10:00' where id = $1`, [unjudged]);
+      const { rows: claimRows } = await client.query<{ classified_at: string | null }>(
+        `select classified_at from items where id = $1`,
+        [unjudged],
+      );
+      if (claimRows[0]?.classified_at == undefined)
+        throw new Error('a due_time edit did not claim the row from the classifier');
+
+      // Dispatch diffs the guessed time as HH:MM against the chosen one.
+      const { rows: folderRows } = await client.query<{ id: string }>(
+        `insert into folders (name) values ('Timed') returning id`,
+      );
+      const folder = folderRows[0]?.id;
+      if (folder === undefined) throw new Error('could not seed a folder');
+      const judged = async (guessedTime: string, chosenTime: string): Promise<string> => {
+        const { rows } = await client.query<{ id: string }>(
+          `insert into items (title, item_type, due_date, due_time, classified_at,
+                              classified_provider, classified_model, classified_prompt_version,
+                              classified_guess)
+             values ('dentist tomorrow at 3pm', 'task', '2026-10-04', $1, now(),
+                     'anthropic', 'claude-haiku-4-5', 5, $2)
+           returning id`,
+          [
+            chosenTime,
+            JSON.stringify({
+              item_type: 'task',
+              due_date: '2026-10-04',
+              due_time: guessedTime,
+              folder_id: folder,
+            }),
+          ],
+        );
+        const id = rows[0]?.id;
+        if (id === undefined) throw new Error('could not seed a judged item');
+        // Filed and dispatched in one step, as triage does — a folder on insert would already
+        // count as dispatched, and the diff only fires on the transition.
+        await client.query(`update items set folder_id = $1, dispatched_at = now() where id = $2`, [
+          folder,
+          id,
+        ]);
+        return id;
+      };
+      const correctionsOf = async (id: string): Promise<string> => {
+        const { rows } = await client.query<{ described: string }>(
+          `select field || ':' || direction || '(' || guessed_value || '→' || chosen_value || ')'
+                    as described
+             from classification_corrections where item_id = $1 order by field`,
+          [id],
+        );
+        return rows.map((row) => row.described).join(', ');
+      };
+      const changed = await correctionsOf(await judged('15:00', '16:30'));
+      if (changed !== 'due_time:changed(15:00→16:30)')
+        throw new Error(`a changed time logged '${changed}'`);
+      const agreed = await correctionsOf(await judged('15:00', '15:00'));
+      if (agreed !== '') throw new Error(`an agreed time logged '${agreed}'`);
+
+      return `CHECK refuses an undated time; date move keeps it, clear and enter_code_module drop it; spawn copies root + child times; a time edit claims; dispatch logs ${changed}`;
+    },
+  );
+
   return [
     createStoryResult,
     enterModuleResult,
@@ -5933,6 +6626,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     commsRetentionResult,
     commsInboxItemAtomicResult,
     commsInboxItemConcurrencyResult,
+    commsThreadInboxItemResult,
     commsRealtimeResult,
     commsRerunAbandonResult,
     readerGrantsResult,
@@ -5947,9 +6641,13 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     readerPublicationsViewResult,
     readerHealthCeilingColumnsResult,
     readerSourceDefaultResult,
+    readerSummaryKindsResult,
+    readerKindPickResult,
+    readerAutoPickReplayResult,
     readerSourceIdentityResult,
     readerInstapaperKeyResult,
     readerInstapaperHealthResult,
+    readerFeedsResult,
     wikiGrantsResult,
     wikiPageChecksResult,
     wikiDispatchCheckResult,
@@ -5960,12 +6658,18 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     furtherReadingSentResult,
     wikiSearchResult,
     researchEnumResult,
+    factoryStateOrderResult,
     researchSendItemsResult,
     researchSendLogsCorrectionResult,
     researchShapeResult,
     researchSweepResult,
     researchGrantsResult,
+    articleEnumResult,
+    articleConsumeResult,
+    articleConsumeLogsCorrectionResult,
+    articleGrantsResult,
     codeSessionsGrantsResult,
     codeSessionsRecordedWinsResult,
+    dueTimeResult,
   ];
 }

@@ -613,6 +613,43 @@ describe('PATCH /api/items/[id]', () => {
       });
     });
 
+    // And for articles, whose only way out is POST /api/reader/articles.
+    describe('refuses to leave an article dispatched', () => {
+      const ARTICLE_REFUSAL = 'An article leaves the Inbox only by being dispatched to the Reader';
+
+      it.each([
+        [
+          'stamping an Inbox article',
+          { item_type: 'article', dispatched_at: null },
+          { dispatched: true },
+        ],
+        [
+          'retyping and stamping in one PATCH',
+          { item_type: 'task', dispatched_at: null },
+          { item_type: 'article', dispatched: true },
+        ],
+        [
+          'retyping a dispatched task',
+          { item_type: 'task', dispatched_at: DISPATCHED_AT },
+          { item_type: 'article' },
+        ],
+      ])('409s %s, and writes nothing', async (_label, stored, body) => {
+        const { response, update } = await patchStoredRow(stored, body);
+        expect(response.status).toBe(409);
+        expect(((await response.json()) as { error: string }).error).toBe(ARTICLE_REFUSAL);
+        expect(update).not.toHaveBeenCalled();
+      });
+
+      it('still lets an Inbox row be retyped to an article', async () => {
+        const { response, update } = await patchStoredRow(
+          { item_type: 'task', dispatched_at: null },
+          { item_type: 'article' },
+        );
+        expect(response.status).toBe(200);
+        expect(update).toHaveBeenCalled();
+      });
+    });
+
     // Each guarded type answers in its own words, and it is the type the row ENDS as that names
     // the refusal — so a retype between the two names the destination it lands on.
     describe('names the refusal for the type the row ends as', () => {
@@ -882,5 +919,38 @@ describe('DELETE /api/items/[id]', () => {
       routeContext,
     );
     expect(response.status).toBe(500);
+  });
+});
+
+async function patchDue(body: Record<string, unknown>) {
+  const mockSupabase = makeMockSupabase(TEST_USER, { data: TEST_ITEM, error: undefined });
+  mockCreateClient.mockResolvedValue(mockSupabase as never);
+  const response = await PATCH(
+    new Request(`http://localhost/api/items/${TEST_ID}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+    }),
+    routeContext,
+  );
+  return { response, chain: mockSupabase._chain, from: mockSupabase.from };
+}
+
+describe('PATCH /api/items/[id] — due_time', () => {
+  it('forwards a time, and a null that clears it', async () => {
+    const set = await patchDue({ due_time: '15:00' });
+    expect(set.chain.update).toHaveBeenCalledWith({ due_time: '15:00' });
+    const cleared = await patchDue({ due_date: null, due_time: null });
+    expect(cleared.chain.update).toHaveBeenCalledWith({ due_date: null, due_time: null });
+  });
+
+  it.each([
+    ['a time while clearing the date', { due_date: null, due_time: '15:00' }],
+    ['a time with seconds', { due_time: '15:00:00' }],
+    ['an out-of-range hour', { due_time: '25:00' }],
+  ])('rejects %s with 400', async (_label, body) => {
+    const { response, from } = await patchDue(body);
+    expect(response.status).toBe(400);
+    expect(from).not.toHaveBeenCalled();
   });
 });

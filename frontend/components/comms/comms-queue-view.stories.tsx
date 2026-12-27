@@ -1,5 +1,5 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/nextjs';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import {
   makeCommAccount,
@@ -256,6 +256,124 @@ const EXPIRING = judged(
 );
 
 /**
+ * The queue in threads. Dana's invoice thread is three messages on one key — her ASAP ask, then
+ * Marco's and her own Today follow-ups — so it is ONE row, in ASAP. Mom's chat is two rows: two
+ * texts this morning, and last night's, which an overnight gap splits off. Jae-won's two Whenever
+ * messages are one thread carrying its soonest deletion.
+ */
+const THREADED: CommMessage[] = [
+  judged(
+    REALPLAY_LIVE.id,
+    {
+      id: 'm-thread-ask',
+      thread_key: 'q3-invoice',
+      tier: 'asap',
+      sender_handle: 'dana@realplay.example',
+      sender_name: 'Dana Whitfield',
+      subject: 'Q3 invoice — approval needed',
+      body: 'The billing run goes out at 5pm and the Q3 invoice is still unapproved.',
+      ask: 'Needs the Q3 invoice approved before the 5pm billing run.',
+      rfc822_message_id: '<q3-invoice-99@realplay.example>',
+      received_at: todayAt(9, 14),
+    },
+    'Dana is on the priority roster and named a hard deadline today.',
+  ),
+  judged(
+    REALPLAY_LIVE.id,
+    {
+      id: 'm-thread-po',
+      thread_key: 'q3-invoice',
+      tier: 'today',
+      sender_handle: 'marco@realplay.example',
+      sender_name: 'Marco Ruiz',
+      subject: 'Re: Q3 invoice — approval needed',
+      body: "Dana — while you're in there, can you confirm the PO number on the Q3 invoice? Finance flagged it.",
+      ask: 'Wants the PO number confirmed too.',
+      rfc822_message_id: '<q3-invoice-po@realplay.example>',
+      received_at: todayAt(9, 40),
+    },
+    'A second, smaller ask on the same thread.',
+  ),
+  judged(
+    REALPLAY_LIVE.id,
+    {
+      id: 'm-thread-revised',
+      thread_key: 'q3-invoice',
+      tier: 'today',
+      sender_handle: 'dana@realplay.example',
+      sender_name: 'Dana Whitfield',
+      subject: 'Re: Q3 invoice — approval needed',
+      body: '',
+      has_attachments: true,
+      ask: 'Sent the revised invoice — see attached.',
+      rfc822_message_id: '<q3-invoice-revised@realplay.example>',
+      received_at: todayAt(10, 2),
+    },
+    'A follow-up carrying the revised invoice.',
+  ),
+  judged(
+    IMESSAGE_LIVE.id,
+    {
+      id: 'm-mom-sunday',
+      thread_key: 'chat-mom',
+      tier: 'today',
+      sender_handle: '+15550119876',
+      sender_name: 'Mom',
+      body: 'Are you coming Sunday? Need to know for the table.',
+      ask: 'Asking whether you’re coming Sunday — wants a yes or no.',
+      received_at: todayAt(8, 2),
+    },
+    'A direct yes-or-no question.',
+  ),
+  judged(
+    IMESSAGE_LIVE.id,
+    {
+      id: 'm-mom-sunday-2',
+      thread_key: 'chat-mom',
+      tier: 'today',
+      sender_handle: '+15550119876',
+      sender_name: 'Mom',
+      body: 'Sunday? Let me know.',
+      ask: 'Sunday? Let me know.',
+      received_at: todayAt(7, 51),
+    },
+    'The same question, asked again.',
+  ),
+  judged(
+    IMESSAGE_LIVE.id,
+    {
+      id: 'm-mom-cake',
+      thread_key: 'chat-mom',
+      tier: 'today',
+      sender_handle: '+15550119876',
+      sender_name: 'Mom',
+      body: 'Can you pick up the cake on your way?',
+      ask: 'Can you pick up the cake on your way?',
+      received_at: new Date(2026, 8, 8, 19, 30).toISOString(),
+    },
+    'A favour asked for a specific trip.',
+  ),
+  ...TODAY_ROWS.filter((message) => message.id === 'm-priya'),
+  { ...EXPIRING, thread_key: 'draft' },
+  judged(
+    PERSONAL.id,
+    {
+      id: 'm-jaewon-2',
+      thread_key: 'draft',
+      tier: 'whenever',
+      sender_handle: 'jaewon@example.com',
+      sender_name: 'Jae-won Sohn',
+      subject: 'Re: Draft',
+      body: 'No rush, whenever you get a minute.',
+      ask: 'Says there is no rush.',
+      rfc822_message_id: '<draft-8@example.com>',
+      received_at: new Date(NOW.getTime() - 40 * DAY).toISOString(),
+    },
+    'No date named.',
+  ),
+];
+
+/**
  * The shelf, at the size sixty days of FYI actually reaches. Seeded in full rather than
  * faked, because the number in the summary line IS the shelf's length — and because the
  * collapsed shelf mounting none of them is the thing worth proving at this size.
@@ -274,6 +392,51 @@ function shelfRows(count: number): CommMessage[] {
     }),
   );
 }
+
+/**
+ * Real conversations on the shelf: a four-message email thread with one refused reply, and one
+ * iMessage chat whose two bursts are more than six hours apart — so it is two conversations, not
+ * one — ahead of the single-message receipts.
+ */
+const SHELF_CONVERSATIONS: CommMessage[] = [
+  ...[
+    {
+      at: todayAt(11, 40),
+      from: 'Dana Whitfield',
+      subject: 'Re: Saturday potluck — final headcount',
+    },
+    { at: todayAt(10, 31), from: 'Ana Ruiz', subject: 'Re: Saturday potluck', refused: true },
+    { at: todayAt(8, 12), from: 'Lee Park', subject: 'Re: Saturday potluck — count me in, +1' },
+    { at: ago(DAY), from: 'Dana Whitfield', subject: "Saturday potluck — who's in?" },
+  ].map(({ at, from, subject, refused }, index) =>
+    makeCommMessage(PERSONAL.id, {
+      id: `potluck-${String(index)}`,
+      thread_key: 'potluck',
+      tier: 'fyi',
+      judged_by: refused === true ? 'refusal' : 'model',
+      sender_handle: `${from.split(' ', 1)[0]?.toLowerCase() ?? 'x'}@example.com`,
+      sender_name: from,
+      subject,
+      received_at: at,
+    }),
+  ),
+  ...[
+    { at: todayAt(11, 47), body: 'Dad says the gutters are done 🎉' },
+    { at: todayAt(11, 45), body: 'He only fell off the ladder once' },
+    { at: ago(14 * HOUR), body: 'Night night' },
+    { at: ago(15 * HOUR), body: 'Did you see the photos from the lake?' },
+  ].map(({ at, body }, index) =>
+    makeCommMessage('acct-imessage', {
+      id: `tomas-${String(index)}`,
+      thread_key: 'chat-tomas',
+      tier: 'fyi',
+      judged_by: 'model',
+      sender_handle: '+15550102233',
+      body,
+      received_at: at,
+    }),
+  ),
+];
 
 /**
  * A week of iMessage history the owner had already answered before alfred ever saw it: inbound,
@@ -445,5 +608,78 @@ export const RecoversAfterTimeAway: Story = {
     await canvas.findByLabelText('RealPlay · live');
     await canvas.findByLabelText('WorkMail · live');
     await canvas.findByLabelText('iMessage · live');
+  },
+};
+
+const THREADED_PARAMETERS = {
+  store: {
+    comms: {
+      accounts: [PERSONAL, REALPLAY_LIVE, WORKMAIL_LIVE, IMESSAGE_LIVE],
+      messages: [...THREADED, ...shelfRows(12)],
+      verdicts: VERDICTS,
+      health: makeCommHealth({ last_run_at: ago(MINUTE), last_success_at: ago(MINUTE) }),
+    },
+    commsSettings: { people: ROSTER },
+  },
+  visualTest: { target: '[data-testid="comms-frame"]' },
+};
+
+/**
+ * The queue in threads, collapsed: Dana's three-message thread is one ASAP row whose line is the
+ * ASAP ask, attributed because two people wrote in it; Mom's chat is two Today rows split by a
+ * quiet night; every count counts threads.
+ */
+export const ThreadedQueue: Story = { parameters: THREADED_PARAMETERS };
+
+/** Dana's thread selected: its four verbs sit between the header and its messages. */
+export const ThreadedQueueThreadSelected: Story = {
+  parameters: THREADED_PARAMETERS,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /3 messages/ }));
+    const asap = within(canvas.getByRole('region', { name: 'ASAP' }));
+    const verbs = within(await asap.findByTestId('comms-thread-verbs'));
+    await expect(verbs.getByRole('button', { name: 'Not replying' })).toBeVisible();
+  },
+};
+
+/**
+ * A message inside Dana's thread selected: Marco's follow-up shows its own detail and verbs, and
+ * says "· Today" because its tier differs from the thread's; the header shows no verbs.
+ */
+export const ThreadedQueueMessageSelected: Story = {
+  parameters: THREADED_PARAMETERS,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /3 messages/ }));
+    await userEvent.click(await canvas.findByText('Wants the PO number confirmed too.'));
+    await canvas.findByRole('button', { name: /Re-run classifier/ });
+  },
+};
+
+/**
+ * The shelf opened, drawn as conversations: the potluck thread is one row of four with its
+ * refused reply rolled up onto it, the chat with Tomas is two rows (its bursts are more than six
+ * hours apart), and a one-message conversation is an ordinary row. The thread is opened, so its
+ * messages show beneath it as full rows, newest first.
+ */
+export const ShelfOpen: Story = {
+  parameters: {
+    store: {
+      comms: {
+        accounts: [PERSONAL, REALPLAY_LIVE, WORKMAIL_LIVE, IMESSAGE_LIVE],
+        messages: [...SHELF_CONVERSATIONS, ...shelfRows(4)],
+        verdicts: VERDICTS,
+        health: makeCommHealth({ last_run_at: ago(MINUTE), last_success_at: ago(MINUTE) }),
+      },
+      commsSettings: { people: ROSTER },
+    },
+    visualTest: { target: '[data-testid="comms-frame"]' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /FYI · 12 messages/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: /4 messages/ }));
+    await canvas.findByRole('button', { expanded: true, name: /4 messages/ });
   },
 };

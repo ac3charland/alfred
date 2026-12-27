@@ -1,4 +1,7 @@
-import type { CommMessage } from '@/lib/types';
+import type { CommMessage, CommPersonWithHandles } from '@/lib/types';
+
+import { resolvePerson } from './people';
+import { isReclassifyPending } from './rerun';
 
 /**
  * The per-row markers the queue draws beside a message — all DERIVED, none stored. Each one
@@ -74,4 +77,109 @@ export function attachmentNotRead(message: CommMessage): boolean {
  */
 export function decodeFailed(message: CommMessage): boolean {
   return !message.body_extracted;
+}
+
+/** Every marker a row can carry, named so a list of them is data before it is chips. */
+export type RowMarkerKind =
+  | 'rerun-pending'
+  | 'priority'
+  | 'unjudged'
+  | 'attachment'
+  | 'decode-failed'
+  | 'expiry'
+  | 'refused'
+  | 'filtered';
+
+/**
+ * The markers one row carries, in the order it draws them. A pending re-run leads, because it
+ * qualifies every other marker — they describe a verdict about to be replaced. Refused and
+ * filtered are shelf-only: a queued row can be neither.
+ */
+export function rowMarkerKinds(
+  message: CommMessage,
+  people: CommPersonWithHandles[],
+  now: Date,
+  shelved: boolean,
+): RowMarkerKind[] {
+  const kinds: RowMarkerKind[] = [];
+  if (isReclassifyPending(message)) kinds.push('rerun-pending');
+  if (resolvePerson(message.sender_handle, people)?.priority === 'high') kinds.push('priority');
+  if (isUnjudged(message)) kinds.push('unjudged');
+  if (attachmentNotRead(message)) kinds.push('attachment');
+  if (decodeFailed(message)) kinds.push('decode-failed');
+  // The sweep is blanket, so a still-owed row can be deleted while still owed; a cleared one
+  // owes nothing and has nothing to warn about.
+  if (expiresSoon(message, now).soon && message.cleared_at === null) kinds.push('expiry');
+  if (shelved && isRefused(message)) kinds.push('refused');
+  if (shelved && isFiltered(message)) kinds.push('filtered');
+  return kinds;
+}
+
+/** The order a row draws its markers in — and so the order a rollup does. */
+const KIND_ORDER: RowMarkerKind[] = [
+  'rerun-pending',
+  'priority',
+  'unjudged',
+  'attachment',
+  'decode-failed',
+  'expiry',
+  'refused',
+  'filtered',
+];
+
+/** One rolled-up chip: a marker kind and how many of the messages carry it. */
+export interface RolledUpMarker {
+  kind: RowMarkerKind;
+  count: number;
+  /** On a kept expiry chip only: the soonest-expiring message's days left. */
+  daysUntilDeletion?: number;
+}
+
+/** How a rollup reads its messages — the shelf's rules unless the queue says otherwise. */
+export interface RollUpOptions {
+  /** Whether the messages are shelved, which decides whether refused/filtered can appear. */
+  shelved?: boolean;
+  /**
+   * Keep ONE expiry chip, for the soonest-expiring message. The queue wants it: a thread there
+   * is an obligation, and the message about to be swept is the one the owner still owes.
+   */
+  keepSoonestExpiry?: boolean;
+}
+
+/**
+ * The markers a collapsed conversation carries: every marker any of its messages does, counted,
+ * so collapsing a refused or unreadable message never hides that it is there.
+ *
+ * On the shelf, expiry does not roll up — in any conversation old enough, its oldest message
+ * always carries one, so it would sit on most old conversations and say nothing; it stays on the
+ * message rows, where it says which one is about to go. A queue thread keeps it as one chip, for
+ * its soonest-expiring message. Priority is counted once: it describes the sender.
+ */
+export function rollUpMarkers(
+  messages: CommMessage[],
+  people: CommPersonWithHandles[],
+  now: Date,
+  { shelved = true, keepSoonestExpiry = false }: RollUpOptions = {},
+): RolledUpMarker[] {
+  const counts = new Map<RowMarkerKind, number>();
+  let soonest: number | undefined;
+  for (const message of messages) {
+    for (const kind of rowMarkerKinds(message, people, now, shelved)) {
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      if (kind === 'expiry') {
+        const { daysUntilDeletion } = expiresSoon(message, now);
+        soonest = soonest === undefined ? daysUntilDeletion : Math.min(soonest, daysUntilDeletion);
+      }
+    }
+  }
+  return KIND_ORDER.flatMap((kind): RolledUpMarker[] => {
+    const count = counts.get(kind);
+    if (count === undefined) return [];
+    if (kind === 'expiry') {
+      return keepSoonestExpiry && soonest !== undefined
+        ? [{ kind, count: 1, daysUntilDeletion: soonest }]
+        : [];
+    }
+    return [{ kind, count: kind === 'priority' ? 1 : count }];
+  });
 }

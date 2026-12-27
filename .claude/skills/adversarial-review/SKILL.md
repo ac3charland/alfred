@@ -31,9 +31,11 @@ override it — more rounds, a named focus, or no review — and when it does, f
 
 ## Spawn it, then wait
 
-Set the model explicitly — in Claude Code, the Agent tool with `model: "opus"` — and run it in the
-foreground: its report is your next input. Waiting on it is your own work, not a check-in on the
-PR. If you can't get an Opus reviewer, say so to the human and in the PR rather than quietly
+Set the model explicitly — in Claude Code, the Agent tool with `model: "opus"` — and dispatch it in
+the background, the Agent tool's default (the harness backgrounds it even when asked not to). Its
+completion notification is your next input: meanwhile do only work its findings can't change, and
+never poll for it, predict its report, or end your turn as if done. Waiting on it is your own work,
+not a check-in on the PR. If you can't get an Opus reviewer, say so to the human and in the PR rather than quietly
 reviewing the change yourself.
 
 ## Brief it cold
@@ -43,15 +45,20 @@ anchors the reviewer and defeats the point. Give it:
 
 - **What was asked:** the ticket ref, title, and context, plus the plan — the spec's path, the plan
   you settled with the human (skip-refinement), or the bug report and how to reproduce it (bug;
-  withhold your diagnosis so it judges the root cause for itself).
+  withhold your diagnosis so it judges the root cause for itself. The PR's postmortem carries that
+  diagnosis, so have it judge the fix on a diff without it (`-- . ':!docs/postmortems'`) first,
+  then check the postmortem's prevention changes would have caught this bug).
 - **Where to look:** the PR number, its diff against the base, and the repo's CLAUDE.md /
   CONTRIBUTING. Fetch the base before diffing against it (the git skill's stale-main trap).
 - **Its first step:** read the PR's demo doc before the diff — the brief names its path, or says
   there is none and why (the repo exempts the change, or the human waived it). Judge its
   *evidence* — open every screenshot and captured output, and check it's current; the prose is the
   author's claim, not proof — against what was asked (the ticket and its spec or plan), in the form
-  the repo's demo conventions call for (a UI change shown, not test output). If it doesn't show each
-  required behavior actually happening — or there's no demo where the repo owes one — that is the
+  the repo's demo conventions call for (a UI change shown, not test output). Where those
+  conventions call for a coverage table, a doc without one is a finding. Check the table against that
+  source, not against itself: every criterion has a row, each link shows what its row claims, and each
+  *Not shown* row really has nothing to observe and names a test that pins it. If the doc doesn't show
+  each required behavior actually happening — or there's no demo where the repo owes one — that is the
   report's **first finding**, ahead of the code findings: a diff that reads right can still do the
   wrong thing. It then finishes the code review; the round isn't spent on the demo alone.
 - **Its job and report:** the block below, as written.
@@ -68,8 +75,11 @@ confirm as a question: the author filters.
 
 Check that every requirement is met (for a bug fix: its root cause, not just the symptom) and
 pinned by a test that would fail without the change; the edge cases the change creates; and the
-repo's CLAUDE.md conventions. Skip what the repo's automated gates (type-check, lint, format)
-already enforce.
+repo's CLAUDE.md conventions. Flag any test, fixture, or SQL assertion that mixes a hard-coded date
+with the real clock (`new Date()`, `Date.now()`, `now()`): it passes today and fails once the
+calendar moves past it. The fix is dates derived from now, or a pinned clock (fake timers / an
+injected `now`), never a later literal. Skip what the repo's automated gates (type-check, lint,
+format) already enforce.
 
 Report, in this order:
 1. Verdict, one line: ship it / ship once the blocking findings are fixed / rethink, and why.
@@ -124,3 +134,9 @@ verdict, then one line per finding with its disposition — *fixed* (the commit)
 *answered*, or *raised with the human*. No findings is still a line. The human audits your declines
 here, so a decline without a reason is a bug. Leave the `alfred` block exactly as it was; the CI
 check re-reads it on every edit.
+
+**Last, mark the PR ready for review** — `gh pr ready`, or the ready-for-review endpoint your
+environment offers. It opened as a draft so nobody could merge code you were still changing; the
+flip is what hands it to the human. Do it however the round ended — findings or none, no reviewer
+available — and straight after opening if the ticket asked for no review. Never finish with the PR
+still a draft.

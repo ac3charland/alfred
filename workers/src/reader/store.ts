@@ -94,6 +94,29 @@ export interface ReaderArticleInsert {
   summarizing_since?: string | undefined;
 }
 
+/**
+ * The columns a feed entry is inserted with — the same floor as an article's, keyed on the feed
+ * (`publication_id`) and the entry's identity in it, and carrying none of the mail identity.
+ * `received_at` is the entry's own date, clamped to the poll instant, so the list orders it where
+ * the blog published it and the retention sweep ages it from then.
+ */
+export interface ReaderFeedPostInsert {
+  source: 'feed';
+  publication_id: string;
+  feed_entry_id: string;
+  title: string;
+  author?: string | undefined;
+  canonical_url?: string | undefined;
+  received_at: string;
+  text: string;
+  word_count: number;
+  html_extracted: boolean;
+  html?: string | undefined;
+  summary_state: 'pending' | 'failed';
+  last_error?: string | undefined;
+  summarizing_since?: string | undefined;
+}
+
 /** What an insert did. A conflict is a value rather than a throw — another tick owns the post. */
 export type InsertPostResult = { inserted: true; id: string } | { inserted: false; conflict: true };
 
@@ -102,8 +125,28 @@ export interface BookmarkedPost {
   id: string;
   /** Whether the owner archived it in the Reader — then the tick puts it back on the list. */
   archived: boolean;
+  /**
+   * An article the app wrote when its link was sent to the Reader, still waiting for the tick to
+   * fetch its text: pending, with no words. Nothing else leaves an article in that state — one
+   * Instapaper has no text for is filed failed in its first write.
+   */
+  awaitingText: boolean;
   bookmarkId: number;
 }
+
+/** What the tick writes onto a post that was waiting for its article. */
+export type ReaderArticleFill = Pick<
+  ReaderArticleInsert,
+  | 'canonical_url'
+  | 'site'
+  | 'text'
+  | 'word_count'
+  | 'html_extracted'
+  | 'html'
+  | 'summary_state'
+  | 'last_error'
+  | 'summarizing_since'
+>;
 
 /**
  * How many rows of `table` match `filters`, without reading any of them.
@@ -145,15 +188,16 @@ export async function countRows(
 /**
  * Insert one post, or report that it already exists.
  *
- * A newsletter's unique key is `(account_key, gmail_message_id)` and an article's is its bookmark
- * id among articles — each a dedupe key, never a cursor — so a 409 means exactly one thing:
+ * A newsletter's unique key is `(account_key, gmail_message_id)`, an article's is its bookmark
+ * id among articles and a feed post's is its entry id within its feed — each a dedupe key, never a
+ * cursor — so a 409 means exactly one thing:
  * another tick (or, for a newsletter, a re-mirrored comms row) already wrote this post. The caller
  * may still have a comms row to stamp, so a conflict is a result and not an error; every other
  * non-2xx throws, as every write in `supabase.ts` does.
  */
 export async function insertPost(
   env: SupabaseEnv,
-  row: ReaderPostInsert | ReaderArticleInsert,
+  row: ReaderPostInsert | ReaderArticleInsert | ReaderFeedPostInsert,
 ): Promise<InsertPostResult> {
   const response = await fetch(restQueryUrl(env, 'reader_posts', {}), {
     method: 'POST',
@@ -181,6 +225,9 @@ export async function insertPost(
 /** A bookmarked post as PostgREST returns it — JSON nulls, not `undefined`. */
 interface WireBookmarkedPost {
   id: string;
+  source: string;
+  summary_state: string;
+  word_count: number;
   archived_at: string | null;
   instapaper_bookmark_id: number;
 }
@@ -199,15 +246,74 @@ export async function fetchPostsForBookmarks(
 ): Promise<BookmarkedPost[]> {
   if (bookmarkIds.length === 0) return [];
   const url = restQueryUrl(env, 'reader_posts', {
-    select: 'id,archived_at,instapaper_bookmark_id',
+    select: 'id,source,summary_state,word_count,archived_at,instapaper_bookmark_id',
     instapaper_bookmark_id: `in.(${bookmarkIds.map(String).join(',')})`,
   });
   const rows = await fetchJson<WireBookmarkedPost[]>(env, url, {}, 'GET reader_posts');
   return rows.map((row) => ({
     id: row.id,
     archived: row.archived_at !== null,
+    awaitingText:
+      row.source === 'instapaper' && row.summary_state === 'pending' && row.word_count === 0,
     bookmarkId: row.instapaper_bookmark_id,
   }));
+}
+
+/**
+ * Put an article's text on the post that was waiting for it. The filter is the claim, as the
+ * insert is for a new article: it matches only while the post still waits, so zero rows back
+ * means another tick filled it first.
+ */
+export function fillArticle(
+  env: SupabaseEnv,
+  id: string,
+  fill: ReaderArticleFill,
+): Promise<number> {
+  return patchRows(
+    env,
+    'reader_posts',
+    { id: `eq.${id}`, summary_state: 'eq.pending', word_count: 'eq.0' },
+    { ...fill },
+  );
+}
+
+/**
+ * Quote one value for a PostgREST `in.(…)` list. An entry id is usually a URL, and a URL may hold
+ * the commas and parentheses the list syntax splits on; inside double quotes only `"` and `\`
+ * need escaping.
+ */
+function quoteListValue(value: string): string {
+  return `"${value.replaceAll('\\', '\\\\').replaceAll('"', String.raw`\"`)}"`;
+}
+
+/**
+ * Which of these entry ids are already posts of this feed — the feed leg's "already a post?" read,
+ * one fetch for the whole poll. Keyed on the ids rather than on a date window: an undated entry is
+ * re-dated at every poll, so only its identity says it was taken before.
+ */
+export async function fetchFeedEntryIds(
+  env: SupabaseEnv,
+  publicationId: string,
+  entryIds: readonly string[],
+): Promise<Set<string>> {
+  if (entryIds.length === 0) return new Set();
+  const url = restQueryUrl(env, 'reader_posts', {
+    select: 'feed_entry_id',
+    source: 'eq.feed',
+    publication_id: `eq.${publicationId}`,
+    feed_entry_id: `in.(${entryIds.map((id) => quoteListValue(id)).join(',')})`,
+  });
+  const rows = await fetchJson<{ feed_entry_id: string }[]>(env, url, {}, 'GET reader_posts');
+  return new Set(rows.map((row) => row.feed_entry_id));
+}
+
+/** Write a feed's poll stamp — its check, its validators, its success or its failure. */
+export function stampFeed(
+  env: SupabaseEnv,
+  publicationId: string,
+  updates: Record<string, unknown>,
+): Promise<number> {
+  return patchRows(env, 'reader_publications', { id: `eq.${publicationId}` }, updates);
 }
 
 /**

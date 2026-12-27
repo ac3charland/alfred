@@ -2,7 +2,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { changedDemoKeys, chooseTrunkRef, gatherDemos, readDeclaredBranch } from './demos.ts';
+import {
+  type GitRunner,
+  changedDemoKeys,
+  chooseTrunkRef,
+  findOutdatedTrunkRef,
+  gatherDemos,
+  readDeclaredBranch,
+} from './demos.ts';
 
 let root: string;
 
@@ -98,37 +105,40 @@ describe('gatherDemos', () => {
 
   it('reports no changes outside docs when every changed path is under docs/', () => {
     const changed = ['docs/code-module-spec.md', 'docs/demos/x/y.md'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(false);
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(false);
   });
 
   it('reports changes outside docs when a changed path is outside docs/', () => {
     const changed = ['tools/demo-lint/src/rules.ts'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(true);
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(true);
   });
 
-  it('counts skill markdown as docs — a skill edit has no behaviour to demo', () => {
-    const changed = ['.claude/skills/supabase/SKILL.md', '.claude/skills/git/references/rebase.md'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(false);
+  it('reports no code changes for skill prose, skill templates and root hygiene files', () => {
+    const changed = [
+      '.claude/skills/supabase/SKILL.md',
+      '.claude/skills/refinement/assets/spec-template.html',
+      '.gitignore',
+    ];
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(false);
   });
 
-  it('still reports changes outside docs for a NON-markdown file under a skill', () => {
-    // A bundled script is code: it has behaviour, so its branch owes a demo like any other.
+  it('still reports code changes for a script bundled with a skill', () => {
     const changed = ['.claude/skills/batch-commits/scripts/batch-commit.mjs'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(true);
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(true);
   });
 
-  it('does not exempt markdown elsewhere under .claude/', () => {
+  it('does not exempt files elsewhere under .claude/', () => {
     const changed = ['.claude/settings.json', '.claude/agents/reviewer.md'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(true);
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(true);
   });
 
   it('reports changes outside docs for a mixed change set', () => {
     const changed = ['docs/code-module-spec.md', 'tools/demo-lint/src/rules.ts'];
-    expect(gatherDemos(root, root, 'feat/x', changed).hasChangesOutsideDocs).toBe(true);
+    expect(gatherDemos(root, root, 'feat/x', changed).hasCodeChanges).toBe(true);
   });
 
   it('conservatively reports changes outside docs when the diff is unknown', () => {
-    expect(gatherDemos(root, root, 'feat/x').hasChangesOutsideDocs).toBe(true);
+    expect(gatherDemos(root, root, 'feat/x').hasCodeChanges).toBe(true);
   });
 
   it('threads the stale-base trunk ref into the context', () => {
@@ -136,6 +146,12 @@ describe('gatherDemos', () => {
       gatherDemos(root, root, 'feat/x', undefined, false, 'origin/main').staleBaseTrunkRef,
     ).toBe('origin/main');
     expect(gatherDemos(root, root, 'feat/x').staleBaseTrunkRef).toBeUndefined();
+  });
+
+  it('threads the outdated trunk ref into the context', () => {
+    const demos = gatherDemos(root, root, 'feat/x', undefined, false, undefined, 'origin/main');
+    expect(demos.outdatedTrunkRef).toBe('origin/main');
+    expect(gatherDemos(root, root, 'feat/x').outdatedTrunkRef).toBeUndefined();
   });
 
   it('changed-only mode narrows demoContents and rootFiles to the demos that changed', () => {
@@ -217,6 +233,42 @@ describe('chooseTrunkRef', () => {
     expect(
       chooseTrunkRef({ originHead: undefined, remote: [], local: [], hasOrigin: false }),
     ).toBeUndefined();
+  });
+});
+
+describe('findOutdatedTrunkRef', () => {
+  const LOCAL = 'a'.repeat(40);
+  const NEWER = 'b'.repeat(40);
+
+  /** A git stand-in: `rev-parse` answers with the local ref, `ls-remote` as given. */
+  function fakeGit(remote: { status: number; stdout: string }): GitRunner {
+    return (args) => (args[0] === 'ls-remote' ? remote : { status: 0, stdout: `${LOCAL}\n` });
+  }
+
+  it('names the trunk ref when the remote has moved on from the local copy', () => {
+    const git = fakeGit({ status: 0, stdout: `${NEWER}\trefs/heads/main\n` });
+    expect(findOutdatedTrunkRef('origin/main', git)).toBe('origin/main');
+  });
+
+  it('is quiet when the local copy matches the remote', () => {
+    const git = fakeGit({ status: 0, stdout: `${LOCAL}\trefs/heads/main\n` });
+    expect(findOutdatedTrunkRef('origin/main', git)).toBeUndefined();
+  });
+
+  it('ignores another branch that merely ends in the trunk name', () => {
+    const stdout = `${NEWER}\trefs/heads/feature/main\n${LOCAL}\trefs/heads/main\n`;
+    expect(findOutdatedTrunkRef('origin/main', fakeGit({ status: 0, stdout }))).toBeUndefined();
+  });
+
+  it('falls back to quiet when the remote cannot be reached (offline)', () => {
+    const git = fakeGit({ status: 128, stdout: '' });
+    expect(findOutdatedTrunkRef('origin/main', git)).toBeUndefined();
+  });
+
+  it('is quiet for a local trunk or an unknown one — there is no remote to compare', () => {
+    const git = fakeGit({ status: 0, stdout: `${NEWER}\trefs/heads/main\n` });
+    expect(findOutdatedTrunkRef('main', git)).toBeUndefined();
+    expect(findOutdatedTrunkRef(undefined, git)).toBeUndefined();
   });
 });
 

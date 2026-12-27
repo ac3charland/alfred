@@ -22,11 +22,12 @@
  *                                     comm_verdicts,comm_people,comm_handles,comm_rubrics,
  *                                     comm_corrections,comm_classifier_health,
  *                                     reader_publications,reader_posts,reader_health,
- *                                     wiki_pages,wiki_sync,code_sessions}
+ *                                     wiki_pages,wiki_sync,code_sessions,digest_pause}
  *                                                             → CRUD + filters
  *     GET  /rest/v1/{task_items,v_code_stories,v_reader_candidates,v_reader_publications}
  *                                                             → computed views
  *     POST /rest/v1/rpc/complete_subtree                      → cascade complete
+ *     POST /rest/v1/rpc/complete_and_spawn                    → complete + next occurrence
  *     POST /rest/v1/rpc/{next_code_ref,create_epic,enter_code_module,create_code_story,
  *                         convert_to_code_epic,swap_code_priority,move_code_priority,
  *                         move_code_priority_in_project}
@@ -39,6 +40,7 @@
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
+ *     POST /rest/v1/rpc/consume_article_items                 → delete articles saved to Instapaper
  *     POST /rest/v1/rpc/{upsert_code_sessions,record_code_session}
  *                                                             → the session ledger's two writes
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
@@ -52,6 +54,10 @@
  *   The research Routine's API trigger (not part of Supabase — the research routes fire it from
  *   the Next server, so RESEARCH_ROUTINE_FIRE_URL points it here):
  *     POST /__mock__/routine/fire      → a session URL, or the status a test set
+ *   A blog's feed (not part of Supabase — adding a feed makes the Next server fetch its URL,
+ *   where page.route() can't reach, so a test adds one of these URLs):
+ *     GET  /__mock__/feeds/blog.xml   → a small Atom feed titled "Mock Blog"
+ *     GET  /__mock__/feeds/homepage   → an HTML page, which is not a feed
  *   Test control (not part of Supabase):
  *     GET  /__mock__/health   POST /__mock__/reset   POST /__mock__/seed   GET /__mock__/state
  *     POST /__mock__/github/fail-next  → make the next matching GitHub request fail once
@@ -163,6 +169,9 @@ let wikiSync = [];
 // ── The session ledger (migration 0049): one row per coding session, keyed by session_id. ──
 /** @type {Record<string, unknown>[]} */
 let codeSessions = [];
+// The morning digest's pause (migration 0058): at most one row, `id` fixed to true.
+/** @type {Record<string, unknown>[]} */
+let digestPause = [];
 // The ledger's column ownership (migration 0050), shared by the two ledger RPCs below.
 const LEDGER_USAGE = [
   'input_tokens',
@@ -174,7 +183,8 @@ const LEDGER_USAGE = [
   'usage_by_model',
 ];
 const LEDGER_HOOK_OWNED = [...LEDGER_USAGE, 'cost_usd', 'recorded_at'];
-const LEDGER_PLATFORM_OWNED = ['session_created_at', 'model', 'effort_level', 'ref'];
+// launch_lane joined this class in migration 0057: the record route reads it from the prompt.
+const LEDGER_PLATFORM_OWNED = ['session_created_at', 'model', 'effort_level', 'ref', 'launch_lane'];
 const LEDGER_STOP_CODES = new Set([
   'start_unrecorded',
   'subagent_usage_partial',
@@ -467,6 +477,7 @@ function tableFor(name) {
   if (name === 'wiki_pages') return wikiPages;
   if (name === 'wiki_sync') return wikiSync;
   if (name === 'code_sessions') return codeSessions;
+  if (name === 'digest_pause') return digestPause;
   return;
 }
 
@@ -483,6 +494,8 @@ function newItem(input) {
     item_type: input.item_type ?? 'unclassified',
     status: input.status ?? 'active',
     due_date: input.due_date ?? null,
+    // A wall-clock time beside the date (migration 0053); the DB returns it as HH:MM:SS.
+    due_time: input.due_time ?? null,
     completed_at: input.completed_at ?? null,
     folder_id: input.folder_id ?? null,
     parent_id: input.parent_id ?? null,
@@ -511,6 +524,11 @@ function newItem(input) {
     // The week-plan document this item was created from (migration 0030); null = an ordinary
     // capture. Only `create_weekly_plan_items` ever sets it.
     weekly_plan_id: input.weekly_plan_id ?? null,
+    // The recurrence lineage (migration 0006), so a seeded recurring task can be completed into
+    // its next occurrence through `complete_and_spawn`.
+    recurrence: input.recurrence ?? null,
+    recurrence_series_id: input.recurrence_series_id ?? null,
+    occurrence_index: input.occurrence_index ?? null,
   };
 }
 
@@ -740,16 +758,27 @@ function commExampleSetVersion() {
 
 /** A roster row. `source` has no DB default (the migration always states it), so this picks one. */
 function newReaderPublication(input) {
+  // Migration 0056: a roster row is a sender (handle) XOR a feed (feed_url).
+  const feedUrl = input.feed_url ?? null;
   return {
     id: input.id ?? randomUUID(),
-    handle: input.handle ?? '',
+    handle: input.handle ?? (feedUrl === null ? '' : null),
     name: input.name ?? '',
     domain: input.domain ?? null,
     enabled: input.enabled ?? true,
     source: input.source ?? 'auto',
     notes: input.notes ?? null,
+    // Migration 0062: null is Auto-pick until the owner pins a kind.
+    summary_kind: input.summary_kind ?? null,
     first_seen_at: input.first_seen_at ?? new Date().toISOString(),
     created_at: input.created_at ?? new Date().toISOString(),
+    feed_url: feedUrl,
+    feed_etag: input.feed_etag ?? null,
+    feed_last_modified: input.feed_last_modified ?? null,
+    feed_checked_at: input.feed_checked_at ?? null,
+    feed_last_success_at: input.feed_last_success_at ?? null,
+    feed_last_error: input.feed_last_error ?? null,
+    feed_last_error_at: input.feed_last_error_at ?? null,
   };
 }
 
@@ -767,6 +796,7 @@ function newReaderPost(input) {
     id: input.id ?? randomUUID(),
     source,
     site: input.site ?? null,
+    feed_entry_id: input.feed_entry_id ?? null,
     publication_id: input.publication_id ?? null,
     comm_message_id: input.comm_message_id ?? null,
     account_key: mailDefault(input.account_key, 'gmail-personal'),
@@ -784,6 +814,8 @@ function newReaderPost(input) {
     overview: input.overview ?? null,
     model: input.model ?? null,
     prompt_version: input.prompt_version ?? null,
+    summary_kind: input.summary_kind ?? null,
+    summary_kind_pick: input.summary_kind_pick ?? null,
     summary_state: input.summary_state ?? 'pending',
     summarize_attempts: input.summarize_attempts ?? 0,
     last_error: input.last_error ?? null,
@@ -875,6 +907,10 @@ function newReaderHealth(input) {
     instapaper_last_success_at: input.instapaper_last_success_at ?? null,
     instapaper_last_error: input.instapaper_last_error ?? null,
     instapaper_last_error_at: input.instapaper_last_error_at ?? null,
+    // The To Inbox leg's (migration 0060).
+    to_inbox_last_success_at: input.to_inbox_last_success_at ?? null,
+    to_inbox_last_error: input.to_inbox_last_error ?? null,
+    to_inbox_last_error_at: input.to_inbox_last_error_at ?? null,
   };
 }
 
@@ -991,6 +1027,15 @@ function setPriority(target, value) {
   target.priority_rev = nextPriorityRev++;
 }
 
+/** A `digest_pause` row (migration 0058): the single row, keyed on `id = true`. */
+function newDigestPause(input) {
+  return {
+    id: true,
+    resume_on: input.resume_on ?? null,
+    paused_at: input.paused_at ?? new Date().toISOString(),
+  };
+}
+
 /** Build a function that picks the right row constructor for a real table. */
 function rowConstructorFor(name) {
   if (name === 'folders') return newFolder;
@@ -1014,6 +1059,7 @@ function rowConstructorFor(name) {
   if (name === 'wiki_pages') return newWikiPage;
   if (name === 'wiki_sync') return newWikiSync;
   if (name === 'reader_health') return newReaderHealth;
+  if (name === 'digest_pause') return newDigestPause;
   return;
 }
 
@@ -1244,6 +1290,67 @@ function handleRpc(req, res, fn, body) {
     return;
   }
 
+  // Migration 0006's atomic complete-and-spawn, with 0053's time carried along: complete the
+  // subtree, then insert the next occurrence (the root's own fields, the engine's next date, the
+  // root's time) and deep-copy its ACTIVE children with their own dates and times.
+  if (fn === 'complete_and_spawn' && req.method === 'POST') {
+    const rootId = String(body?.root_id);
+    const root = items.find((row) => String(row.id) === rootId);
+    if (root === undefined) {
+      sendJson(res, 404, { message: `complete_and_spawn: ${rootId} not found` });
+      return;
+    }
+    const ids = subtreeIds(rootId);
+    const activeChildren = items.filter(
+      (row) => ids.has(row.id) && String(row.id) !== rootId && row.status === 'active',
+    );
+    const now = new Date().toISOString();
+    const completed = [];
+    for (const item of items) {
+      if (ids.has(item.id)) {
+        item.status = 'completed';
+        item.completed_at = now;
+        completed.push(item);
+      }
+    }
+    const spawned = newItem({
+      title: root.title,
+      notes: root.notes,
+      source_url: root.source_url,
+      folder_id: root.folder_id,
+      item_type: root.item_type,
+      raw_capture: root.raw_capture,
+      recurrence: root.recurrence,
+      recurrence_series_id: root.recurrence_series_id,
+      due_date: body?.next_due,
+      due_time: root.due_time,
+      occurrence_index: body?.next_index,
+      dispatched_at: root.dispatched_at,
+    });
+    items.push(spawned);
+    const copies = new Map([[rootId, spawned.id]]);
+    for (const child of activeChildren) copies.set(String(child.id), randomUUID());
+    for (const child of activeChildren) {
+      items.push(
+        newItem({
+          id: copies.get(String(child.id)),
+          title: child.title,
+          notes: child.notes,
+          source_url: child.source_url,
+          folder_id: child.folder_id,
+          item_type: child.item_type,
+          raw_capture: child.raw_capture,
+          parent_id: copies.get(String(child.parent_id)),
+          due_date: child.due_date,
+          due_time: child.due_time,
+          dispatched_at: spawned.dispatched_at,
+        }),
+      );
+    }
+    sendJson(res, 200, { completed, spawned });
+    return;
+  }
+
   // ── Software Factory RPCs (migration 0002) ──
   if (fn === 'next_code_ref' && req.method === 'POST') {
     const n = allocateRef(body?.p_project);
@@ -1276,6 +1383,7 @@ function handleRpc(req, res, fn, body) {
     if (item !== undefined) {
       item.item_type = 'code';
       item.due_date = null;
+      item.due_time = null;
       item.parent_id = null;
       item.status = 'active';
       item.completed_at = null;
@@ -1359,6 +1467,7 @@ function handleRpc(req, res, fn, body) {
       const priority = topOfProjectPriority(body?.p_project);
       child.item_type = 'code';
       child.due_date = null;
+      child.due_time = null;
       child.parent_id = null;
       child.status = 'active';
       child.completed_at = null;
@@ -1564,10 +1673,37 @@ function handleRpc(req, res, fn, body) {
       return;
     }
 
+    // The rest of the lead's thread that this one item discharges (`p_also_clear`): only rows
+    // still uncleared and on the lead's own account + thread key — the migration's guard.
+    const alsoClear = new Set((body?.p_also_clear ?? []).map(String));
+    const clearRest = (itemId) => {
+      const cleared = [];
+      for (const row of commMessages) {
+        if (
+          alsoClear.has(String(row.id)) &&
+          String(row.id) !== String(message.id) &&
+          row.cleared_at == null &&
+          row.account_id === message.account_id &&
+          row.thread_key === message.thread_key
+        ) {
+          row.inbox_item_id = itemId;
+          row.cleared_at = new Date().toISOString();
+          row.cleared_by = 'inbox_item';
+          cleared.push(row);
+        }
+      }
+      return cleared;
+    };
+
     if (message.inbox_item_id != null) {
       const linked = items.find((row) => String(row.id) === String(message.inbox_item_id));
       if (linked !== undefined) {
-        sendJson(res, 200, { item: linked, message, created: false });
+        sendJson(res, 200, {
+          item: linked,
+          message,
+          cleared: clearRest(linked.id),
+          created: false,
+        });
         return;
       }
     }
@@ -1583,7 +1719,7 @@ function handleRpc(req, res, fn, body) {
     message.cleared_at = new Date().toISOString();
     message.cleared_by = 'inbox_item';
 
-    sendJson(res, 200, { item, message, created: true });
+    sendJson(res, 200, { item, message, cleared: clearRest(item.id), created: true });
     return;
   }
 
@@ -1842,6 +1978,44 @@ function handleRpc(req, res, fn, body) {
     return;
   }
 
+  // The same stamp-then-delete for article rows, with the same guards — called once their links
+  // are saved to Instapaper.
+  if (fn === 'consume_article_items' && req.method === 'POST') {
+    const ids = Array.isArray(body?.p_ids) ? body.p_ids.map(String) : [];
+    const bad = ids.find((id) => {
+      const item = items.find((row) => String(row.id) === id);
+      return (
+        item === undefined ||
+        item.item_type !== 'article' ||
+        item.parent_id != null ||
+        item.dispatched_at != null
+      );
+    });
+    if (bad !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${bad} is not an undispatched root article item`,
+      });
+      return;
+    }
+    const parent = items.find(
+      (row) => row.parent_id != null && ids.includes(String(row.parent_id)),
+    );
+    if (parent !== undefined) {
+      sendJson(res, 400, {
+        code: '23514',
+        message: `consume_article_items: ${String(parent.parent_id)} has subtasks`,
+      });
+      return;
+    }
+    const doomed = items.filter((row) => ids.includes(String(row.id)));
+    const now = new Date().toISOString();
+    for (const row of doomed) row.dispatched_at = now;
+    deleteRows('items', doomed);
+    sendJson(res, 200, doomed.length);
+    return;
+  }
+
   // Consume research rows into queued Reader posts, all-or-nothing, with send_items_to_wiki's
   // guards: every id an undispatched, childless root research item, or nothing changes. Answers
   // the new posts, each carrying its brief (the title, then a blank line and the notes).
@@ -1999,23 +2173,29 @@ function handleRest(req, res, url, body) {
   if (req.method === 'POST') {
     const construct = rowConstructorFor(rest);
     const inputs = Array.isArray(body) ? body : [body];
-    // `reader_publications.handle` is UNIQUE (migration 0035), and the roster route's whole 409
-    // case rests on it — so the mock refuses a duplicate with the PostgREST body the real index
-    // produces, rather than quietly storing a second row.
-    const duplicate =
+    // `reader_publications.handle` and `.feed_url` are each UNIQUE (migrations 0035, 0056), and
+    // the roster route's 409 cases rest on them — so the mock refuses a duplicate with the
+    // PostgREST body the real index produces, rather than quietly storing a second row. A null
+    // never collides, as in Postgres.
+    const duplicateOn = (column) =>
       rest === 'reader_publications'
-        ? inputs.find((input) =>
-            readerPublications.some((row) => String(row.handle) === String(input?.handle)),
+        ? inputs.find(
+            (input) =>
+              input?.[column] != null &&
+              readerPublications.some((row) => String(row[column]) === String(input[column])),
           )
         : undefined;
-    if (duplicate !== undefined) {
-      sendJson(res, 409, {
-        code: '23505',
-        details: `Key (handle)=(${String(duplicate.handle)}) already exists.`,
-        hint: null,
-        message: 'duplicate key value violates unique constraint "reader_publications_handle_key"',
-      });
-      return;
+    for (const column of ['handle', 'feed_url']) {
+      const duplicate = duplicateOn(column);
+      if (duplicate !== undefined) {
+        sendJson(res, 409, {
+          code: '23505',
+          details: `Key (${column})=(${String(duplicate[column])}) already exists.`,
+          hint: null,
+          message: `duplicate key value violates unique constraint "reader_publications_${column}_key"`,
+        });
+        return;
+      }
     }
     // An upsert arrives as a POST carrying `Prefer: resolution=merge-duplicates` and the
     // conflict target in `on_conflict` — that is how supabase-js sends `.upsert()`, and it is
@@ -2057,7 +2237,26 @@ function handleRest(req, res, url, body) {
   if (req.method === 'PATCH') {
     const matched = applyFilters(table, url.searchParams);
     const now = new Date().toISOString();
+    // Migration 0053, mirrored exactly: the trigger clears the time only when the date goes from
+    // set to null, and otherwise items_due_time_needs_date refuses a time on an undated row.
+    if (rest === 'items') {
+      const refused = matched.find((row) => {
+        const nextDate = body !== null && 'due_date' in body ? body.due_date : row.due_date;
+        const nextTime = body !== null && 'due_time' in body ? body.due_time : row.due_time;
+        const cleared = row.due_date != null && nextDate == null;
+        return !cleared && nextTime != null && nextDate == null;
+      });
+      if (refused !== undefined) {
+        sendJson(res, 400, {
+          code: '23514',
+          message:
+            'new row for relation "items" violates check constraint "items_due_time_needs_date"',
+        });
+        return;
+      }
+    }
     for (const row of matched) {
+      const hadDate = row.due_date != null;
       // Migration 0029's two triggers (the human-edit claim rule on items, and the
       // dispatch-time correction-log diff) are deliberately NOT reproduced here — the JS mock
       // can't reproduce real-Postgres trigger semantics, same call the residency and epic-hint
@@ -2074,6 +2273,14 @@ function handleRest(req, res, url, body) {
           : undefined;
       Object.assign(row, body);
       if (prunedVersion !== undefined) row.pruned_version = prunedVersion;
+      // Migration 0053's trigger IS mirrored: a writer that clears the date without knowing a
+      // time exists still leaves no time behind. Postgres prints a `time` as HH:MM:SS.
+      if (rest === 'items') {
+        if (hadDate && row.due_date == null) row.due_time = null;
+        else if (typeof row.due_time === 'string' && row.due_time.length === 5) {
+          row.due_time = `${row.due_time}:00`;
+        }
+      }
       // code_items bumps updated_at on every write (mirrors the table trigger).
       if (rest === 'code_items') row.updated_at = now;
     }
@@ -2185,6 +2392,11 @@ function deleteRows(rest, matched) {
       if (removeIds.has(String(post.comm_message_id))) post.comm_message_id = null;
     }
     commMessages = commMessages.filter((message) => !removeIds.has(String(message.id)));
+    return;
+  }
+  if (rest === 'digest_pause') {
+    const removeRows = new Set(matched);
+    digestPause = digestPause.filter((row) => !removeRows.has(row));
     return;
   }
   if (rest === 'reader_publications') {
@@ -2510,6 +2722,7 @@ function handleControl(req, res, url, body) {
     wikiPages = [];
     wikiSync = [];
     codeSessions = [];
+    digestPause = [];
     github = freshGithub();
     nextPriority = 1;
     sendJson(res, 200, { ok: true });
@@ -2584,6 +2797,8 @@ function handleControl(req, res, url, body) {
     codeSessions = Array.isArray(body?.codeSessions)
       ? body.codeSessions.map((r) => ({ ...r }))
       : [];
+    // At most one row, like the table's boolean key.
+    digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
     // already taken (so a send's folder-name suffixing can be exercised).
     github = freshGithub(Array.isArray(body?.githubInbox) ? body.githubInbox : []);
@@ -2643,6 +2858,20 @@ function handleControl(req, res, url, body) {
       codeSessions,
       github: githubState(),
     });
+    return;
+  }
+  if (url.pathname === '/__mock__/feeds/blog.xml' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/atom+xml' });
+    res.end(
+      '<?xml version="1.0" encoding="utf-8"?>' +
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>Mock Blog</title>' +
+        '<entry><id>mock-1</id><title>A post</title></entry></feed>',
+    );
+    return;
+  }
+  if (url.pathname === '/__mock__/feeds/homepage' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!DOCTYPE html><html><head><title>Mock Blog</title></head><body></body></html>');
     return;
   }
   if (url.pathname === '/__mock__/routine/respond' && req.method === 'POST') {
@@ -2711,7 +2940,9 @@ function handleInstapaper(req, res, url, raw) {
     return;
   }
   const bookmarkId = unarchive ? Number(params['bookmark_id']) : 1000 + instapaperRequests.length;
-  sendJson(res, 200, [{ type: 'bookmark', bookmark_id: bookmarkId }]);
+  sendJson(res, 200, [
+    { type: 'bookmark', bookmark_id: bookmarkId, ...(add ? { url: params['url'] ?? '' } : {}) },
+  ]);
 }
 
 // ── server ───────────────────────────────────────────────────────────────────

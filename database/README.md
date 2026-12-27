@@ -18,7 +18,8 @@ Supabase (PostgreSQL) schema for alfred. See `docs/specs/product/SPEC.md` §3 fo
 
 ### `0001_initial_schema.sql`
 
-- **`item_type`** enum: `unclassified | task | code | knowledge` (`research` added by `0046`)
+- **`item_type`** enum: `unclassified | task | code | knowledge` (`research` added
+  by `0046`, `article` by `0060`)
 - **`item_status`** enum: `active | completed`
 - **`folders`** — flat organizational buckets (`id`, `name`, `created_at`, and an optional
   `description` saying what belongs there — see `0028`).
@@ -37,7 +38,8 @@ Supabase (PostgreSQL) schema for alfred. See `docs/specs/product/SPEC.md` §3 fo
 The Software Factory: Project / Epic / Story model + the refine→implement lifecycle.
 
 - **`code_factory_state`** enum: `needs_refinement | in_refinement | ready_for_dev |
-  in_development | ready_for_review | done | blocked | abandoned`.
+  in_development | in_agent_review | ready_for_review | done | blocked | abandoned`
+  (`in_agent_review` added by `0060`).
 - **`code_lane`** enum: `human | local` (only `human` used now; `local` reserved for Lane 1).
 - **`projects`** — a project = a GitHub repo. Immutable 3-char `key` (`^[A-Z][A-Z0-9]{2}$`),
   `repo_owner`/`repo_name`, `ref_seq` (the shared per-project ref counter for epics AND stories),
@@ -241,6 +243,57 @@ column; what is stored here is which of its links the owner has sent.
   column on each run, except that a stored `recorded` prompt keeps its prompt, provenance,
   `builder_sha` and `base_sha` over an incoming `reconstructed` row. Returns `{upserted,
   kept_recorded}`.
+
+### `0052_reader_summary_kinds.sql` — summary kinds (ALF-322)
+
+- **`reader_publications.summary_kind`** — `essay` (the default until `0062`) | `roundup` |
+  `alerts`, CHECKed. Which prompt the summariser reads the publication's mail with; read on every
+  summarise, so a Retry uses the kind as it is now.
+- **`reader_posts.summary_kind`** — the kind a post's summary was written under, stamped by the tick
+  beside `prompt_version` (together they name the prompt). Null = summarised before kinds existed,
+  read as `essay`. The row renders by this, never by its publication's current kind.
+- **`v_reader_publications`** — recreated (explicit column list) to carry `summary_kind`, and
+  re-granted.
+
+### `0053_due_time.sql` — due times (ALF-161)
+
+- **`items.due_time`** — a nullable zone-less `time`, the wall-clock companion to `due_date`
+  (which stays a calendar date in all but type). `items_due_time_needs_date` refuses a time with no
+  date, and the `items_clear_due_time_with_date` trigger nulls the time whenever the date goes from
+  set to null — so `enter_code_module`, `convert_to_code_epic` and any later writer that clears the
+  date need not know the time exists.
+- **`task_items` re-created** so the column reaches the read path.
+- **`claim_item_from_classifier`** — a human edit to `due_time` claims the row, like `due_date`.
+- **`complete_and_spawn`** — both inserts copy `due_time`, so the next occurrence keeps the time.
+- **`classification_corrections`** — `due_time` joins the logged fields; the diff compares the
+  chosen time as `HH24:MI`, the shape the classifier guesses in.
+
+### `0060_article_item_type.sql` — the `article` item type (ALF-346)
+
+- **`item_type`** gains `article`: a link to a piece of writing the owner wants to read. Alone in its
+  file for the same reason as `0046`; everything that names it is in `0061`.
+
+### `0061_article_dispatch.sql` — article items leave for the Reader (ALF-346)
+
+Dispatching an article saves its link into the Instapaper folder "To Reader", which the Reader's tick
+already turns into a post. No `reader_*` table changes.
+
+- **`items_dispatched_needs_folder`** — an `article` row, like `code`, `knowledge` and `research`,
+  leaves the Inbox without a folder.
+- **`consume_article_items(p_ids)`** — all-or-nothing, `send_items_to_wiki`'s guards: stamps
+  `dispatched_at` (logging any classifier correction), deletes the items, and returns the count.
+  Called only for links Instapaper has confirmed.
+
+### `0062_reader_auto_pick.sql` — auto-picked summary styles (ALF-367)
+
+- **`reader_publications.summary_kind`** — now nullable with no default. A value is the owner's pin;
+  null is **Auto-pick**: the tick asks a small model for essay or roundup, post by post. Every
+  `essay` row became null, since the old default can't be told from a choice; `roundup` and `alerts`
+  stayed.
+- **`reader_posts.summary_kind_pick`** — `picked` | `failed` | null, CHECKed: whether the summary's
+  kind was picked by the model, fell back to an essay because the pick failed, or wasn't picked at
+  all (a pinned publication, a research report, or a summary from before this column). Written in the
+  same patch as the summary.
 
 ## Applying on merge (the default path)
 

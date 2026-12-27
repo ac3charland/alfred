@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import type { ReaderPublicationListItem } from '@/lib/types';
 
 /** Substack's own platform sender (the weekly stats digest) — never a roster entry, so it is
@@ -14,7 +13,7 @@ function domainOf(handle: string): string {
 
 /**
  * The Gmail filter query that keeps the owner's hand-maintained inbox rule matched to the
- * roster, over every ENABLED handle. Pasted straight into the "From" field of Gmail's
+ * roster, over every ENABLED sender's handle — feeds are skipped. Pasted straight into the "From" field of Gmail's
  * create-filter dialog, which already scopes the field to `from:` — so the query itself carries
  * no `from:` prefix of its own; pasting one would double it into `from:from:(…)`.
  *
@@ -32,17 +31,17 @@ function domainOf(handle: string): string {
  * rule that keeps it off the front.
  */
 export function gmailFilterQuery(publications: ReaderPublicationListItem[]): string | null {
+  // A feed has no handle and arrives by no mail, so it is never part of the filter.
   const enabledHandles = publications
     .filter((publication) => publication.enabled)
-    .map((row) => row.handle);
+    .flatMap((row) => (row.handle === null ? [] : [row.handle]));
 
   if (enabledHandles.length === 0) return null;
 
   const hasSubstack = enabledHandles.some((handle) => domainOf(handle) === SUBSTACK_DOMAIN);
-  const otherHandles = stableSorted(
-    enabledHandles.filter((handle) => domainOf(handle) !== SUBSTACK_DOMAIN),
-    (a, b) => a.localeCompare(b),
-  );
+  const otherHandles = enabledHandles
+    .filter((handle) => domainOf(handle) !== SUBSTACK_DOMAIN)
+    .toSorted((a, b) => a.localeCompare(b));
 
   const clauses = hasSubstack
     ? [...otherHandles, `*@${SUBSTACK_DOMAIN} AND -${SUBSTACK_STATS_HANDLE}`]

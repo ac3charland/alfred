@@ -80,6 +80,8 @@ const meta = {
   component: ReadingListView,
   decorators: [withFrame],
   args: { now: NOW },
+  // A deployment that can send, as in production.
+  parameters: { store: { instapaperConfigured: true } },
 } satisfies Meta<typeof ReadingListView>;
 
 export default meta;
@@ -90,11 +92,7 @@ export const Populated: Story = {
   decorators: [
     (Story) => (
       <ToastProvider>
-        <ReaderProvider
-          initialPosts={pinnedPosts()}
-          initialHealth={healthySnapshot()}
-          instapaperConfigured
-        >
+        <ReaderProvider initialPosts={pinnedPosts()} initialHealth={healthySnapshot()}>
           <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
             <Story />
           </ReaderSettingsProvider>
@@ -118,11 +116,7 @@ export const SelectedCollapsed: Story = {
   decorators: [
     (Story) => (
       <ToastProvider>
-        <ReaderProvider
-          initialPosts={pinnedPosts()}
-          initialHealth={healthySnapshot()}
-          instapaperConfigured
-        >
+        <ReaderProvider initialPosts={pinnedPosts()} initialHealth={healthySnapshot()}>
           <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
             <Story />
           </ReaderSettingsProvider>
@@ -144,11 +138,7 @@ export const SelectedExpanded: Story = {
   decorators: [
     (Story) => (
       <ToastProvider>
-        <ReaderProvider
-          initialPosts={pinnedPosts()}
-          initialHealth={healthySnapshot()}
-          instapaperConfigured
-        >
+        <ReaderProvider initialPosts={pinnedPosts()} initialHealth={healthySnapshot()}>
           <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
             <Story />
           </ReaderSettingsProvider>
@@ -170,7 +160,7 @@ export const Empty: Story = {
   decorators: [
     (Story) => (
       <ToastProvider>
-        <ReaderProvider initialPosts={[]} initialHealth={healthySnapshot()} instapaperConfigured>
+        <ReaderProvider initialPosts={[]} initialHealth={healthySnapshot()}>
           <ReaderSettingsProvider initialPublications={[]} initialCandidates={[]}>
             <Story />
           </ReaderSettingsProvider>

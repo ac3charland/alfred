@@ -11,11 +11,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 
 import type { ClassifyRequest } from './prompt';
+import { thinkingOffParams } from './thinking';
 import { type ClassifyFailure, type ClassifyOutcome, parseVerdict } from './verdict';
 
 /** The bindings this module reads. The key is a Cloudflare SECRET and lives only here. */
 export interface ClassifierEnv {
   ANTHROPIC_API_KEY?: string;
+  /** Required here: a sweep validates the `[vars]` entry before it calls (`classifier-config`). */
   CLASSIFIER_MODEL: string;
 }
 
@@ -77,7 +79,7 @@ export type JsonOutcome = { ok: unknown } | { failed: ClassifyFailure };
  *
  * The provider-agnostic half of this module, and the one both classifiers share: the SDK call,
  * the error taxonomy and the `stop_reason` guards are identical whatever is being judged, while
- * the SHAPE of a verdict is not — the Inbox answers with six nullable fields, Comms with a tier
+ * the SHAPE of a verdict is not — the Inbox answers with seven nullable fields, Comms with a tier
  * and an ask. Rather than fork the call per shape, the caller supplies the schema and reads its
  * own answer out of the JSON, which is what keeps the retry policy and the failure reasons in
  * exactly one place.
@@ -102,6 +104,9 @@ export async function classifyJson(
     message = await client.messages.create({
       model: env.CLASSIFIER_MODEL,
       max_tokens: MAX_TOKENS,
+      // Haiku 5.5 thinks adaptively when this key is omitted (Haiku 4.5 never did), and thinking
+      // counts against MAX_TOKENS. No `effort`: thinking off keeps the call as it was on 4.5.
+      ...thinkingOffParams(env.CLASSIFIER_MODEL),
       system: request.system,
       messages: [{ role: 'user', content: request.user }],
       // Structured outputs: the schema is rebuilt per sweep from live folder/project/epic ids,

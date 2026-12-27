@@ -10,7 +10,6 @@ import {
 } from '@/lib/api-client';
 import { copyToClipboard } from '@/lib/clipboard';
 import { gmailFilterQuery } from '@/lib/reader/gmail-filter';
-import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -21,7 +20,12 @@ import {
   simpleReducer,
 } from '@/lib/stores/reducer-actions';
 import { useToastActions } from '@/lib/stores/toast-store';
-import type { ReaderCandidate, ReaderPublication, ReaderPublicationListItem } from '@/lib/types';
+import type {
+  ReaderCandidate,
+  ReaderPublication,
+  ReaderPublicationListItem,
+  ReaderSummaryKind,
+} from '@/lib/types';
 
 /**
  * Reader settings store — the roster the owner keeps, and the bulk senders that could join it.
@@ -51,10 +55,27 @@ export interface ReaderSettingsActions {
   /** Set or clear the owner's note on a publication. */
   setNotes: (id: string, notes: string | null) => Promise<ReaderPublicationListItem>;
   /**
-   * Promote a candidate sender to the roster. Not optimistic once it is real: the server assigns
-   * the publication's id, so the caller awaits the stored row rather than inventing one.
+   * Pin which question the summariser asks of a publication's posts, or null to clear the pin and
+   * have each post's picked for it (Auto-pick). Applies to its next
+   * summary — a Retry included — and to no summary already written.
    */
-  addCandidate: (handle: string) => Promise<ReaderPublicationListItem>;
+  setKind: (id: string, kind: ReaderSummaryKind | null) => Promise<ReaderPublicationListItem>;
+  /**
+   * Promote a candidate sender to the roster as the kind the owner chose for it, null being
+   * Auto-pick. Not optimistic
+   * once it is real: the server assigns the publication's id, so the caller awaits the stored row
+   * rather than inventing one.
+   */
+  addCandidate: (
+    handle: string,
+    kind: ReaderSummaryKind | null,
+  ) => Promise<ReaderPublicationListItem>;
+  /**
+   * Put a feed on the roster by its URL. Not optimistic: the route fetches the URL first and the
+   * row doesn't exist until that passes, so the caller shows pending and the card appears on
+   * success. A refusal re-throws the `ApiError` untouched — the Add field words it, no toast.
+   */
+  addFeed: (url: string) => Promise<ReaderPublicationListItem>;
   /** Put the Gmail filter query that matches the roster on the clipboard. */
   copyFilterQuery: () => Promise<void>;
 }
@@ -194,7 +215,15 @@ export function ReaderSettingsProvider({
           "Couldn't save that publication",
         );
       },
-      async addCandidate(handle) {
+      setKind(id, kind) {
+        return writePublication(
+          id,
+          { summary_kind: kind },
+          () => updateReaderPublication(id, { summary_kind: kind }),
+          "Couldn't update that publication",
+        );
+      },
+      async addCandidate(handle, kind) {
         const candidate = stateRef.current.candidates.find((row) => row.handle === handle);
         if (candidate === undefined) {
           throw new Error(`No candidate ${handle} to promote`);
@@ -211,6 +240,7 @@ export function ReaderSettingsProvider({
           saved = await createReaderPublication({
             handle,
             ...(candidate.name === null ? {} : { name: candidate.name }),
+            summary_kind: kind,
           });
         } catch (error) {
           if (error instanceof ApiError && error.status === 409) {
@@ -245,6 +275,12 @@ export function ReaderSettingsProvider({
         dispatch({ type: 'candidates', action: { type: 'remove', ids: [handle] } });
         return publication;
       },
+      async addFeed(url) {
+        const saved = await createReaderPublication({ feed_url: url });
+        const publication: ReaderPublicationListItem = { ...saved, last_post_at: null };
+        dispatch({ type: 'publications', action: { type: 'upsert', items: [publication] } });
+        return publication;
+      },
       async copyFilterQuery() {
         const query = gmailFilterQuery(stateRef.current.publications);
         // Nothing to copy — the button that reaches this is disabled in that state anyway.
@@ -274,7 +310,7 @@ export function ReaderSettingsProvider({
 export function useReaderPublications(): ReaderPublicationListItem[] {
   const { publications } = useStateValue('useReaderPublications');
   return React.useMemo(
-    () => stableSorted(publications, (a, b) => a.name.localeCompare(b.name)),
+    () => publications.toSorted((a, b) => a.name.localeCompare(b.name)),
     [publications],
   );
 }

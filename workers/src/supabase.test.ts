@@ -49,6 +49,22 @@ describe('patchCodeItem', () => {
     expect(headers['Content-Type']).toBe('application/json');
   });
 
+  it('narrows the PATCH to rows in one of `fromStates` when given', async () => {
+    const spy = mockFetch(new Response('[]', { status: 200 }));
+
+    const count = await patchCodeItem(env, 'ALF-42', { factory_state: 'ready_for_review' }, [
+      'in_development',
+      'in_agent_review',
+    ]);
+
+    // A row outside the set matches nothing, so the write is a no-op rather than an error.
+    expect(count).toBe(0);
+    const [url] = spy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42&factory_state=in.(in_development,in_agent_review)',
+    );
+  });
+
   it('returns 0 when no row matched the ref (a ticket we do not track)', async () => {
     mockFetch(new Response('[]', { status: 200 }));
     await expect(patchCodeItem(env, 'XXX-1', { factory_state: 'done' })).resolves.toBe(0);
@@ -106,8 +122,10 @@ describe('fetchEligibleItems', () => {
     expect(parsed.searchParams.get('dispatched_at')).toBe('is.null');
     expect(parsed.searchParams.get('classified_at')).toBe('is.null');
     expect(parsed.searchParams.get('classify_attempts')).toBe('lt.3');
+    // Nothing is ever written onto an article, so judging one would waste a call.
+    expect(parsed.searchParams.get('item_type')).toBe('neq.article');
     expect(parsed.searchParams.get('select')).toBe(
-      'id,title,notes,raw_capture,source_url,item_type,priority,due_date,folder_id,intended_project_id,intended_epic_id,classify_attempts',
+      'id,title,notes,raw_capture,source_url,item_type,priority,due_date,due_time,folder_id,intended_project_id,intended_epic_id,classify_attempts',
     );
     expect(parsed.searchParams.get('order')).toBe('created_at.asc');
     expect(parsed.searchParams.get('limit')).toBe('25');
@@ -129,6 +147,7 @@ describe('fetchEligibleItems', () => {
         "item_type": "unclassified",
         "priority": null,
         "due_date": null,
+        "due_time": null,
         "folder_id": null,
         "intended_project_id": null,
         "intended_epic_id": null,
@@ -149,12 +168,39 @@ describe('fetchEligibleItems', () => {
         item_type: 'unclassified',
         priority: undefined,
         due_date: undefined,
+        due_time: undefined,
         folder_id: undefined,
         intended_project_id: undefined,
         intended_epic_id: undefined,
         classify_attempts: 0,
       },
     ]);
+  });
+
+  it('normalises the HH:MM:SS time PostgREST returns to HH:MM', async () => {
+    const body = `[
+      {
+        "id": "item-1",
+        "title": "Dentist",
+        "notes": null,
+        "raw_capture": null,
+        "source_url": null,
+        "item_type": "task",
+        "priority": null,
+        "due_date": "2026-10-04T00:00:00+00:00",
+        "due_time": "15:00:00",
+        "folder_id": null,
+        "intended_project_id": null,
+        "intended_epic_id": null,
+        "classify_attempts": 0
+      }
+    ]`;
+    mockFetch(new Response(body, { status: 200 }));
+
+    const items = await fetchEligibleItems(env, { limit: 10, attemptCeiling: 3 });
+
+    expect(items[0]?.due_date).toBe('2026-10-04T00:00:00+00:00');
+    expect(items[0]?.due_time).toBe('15:00');
   });
 
   it('returns an empty array when nothing is eligible', async () => {

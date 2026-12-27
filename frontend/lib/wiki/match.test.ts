@@ -1,4 +1,3 @@
-import { stableSorted } from '@/lib/sort';
 import { makeWikiPage, toWikiIndexRow } from '@/lib/wiki/fixtures';
 
 import { compareWikiMatches, rankWikiPage } from './match';
@@ -45,7 +44,7 @@ describe('compareWikiMatches', () => {
       { id: 'd', rank: 0, updated: '2026-09-01' },
       { id: 'e', rank: 1, updated: '2025-01-01' },
     ];
-    expect(stableSorted(matches, compareWikiMatches).map(({ id }) => id)).toEqual([
+    expect(matches.toSorted(compareWikiMatches).map(({ id }) => id)).toEqual([
       'd',
       'c',
       'b',

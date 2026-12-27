@@ -33,6 +33,7 @@ const BASE_NODE: ItemNode = {
   created_at: '2025-01-01T10:00:00Z',
   raw_capture: null,
   due_date: null,
+  due_time: null,
   status: 'active',
   completed_at: null,
   folder_id: null,
@@ -143,6 +144,20 @@ export const KnowledgeClassified: Story = {
     },
   },
   parameters: { store: { wiki: { writable: true } } },
+};
+
+// An article row — a captured link bound for the Reader: the open book fills the checkbox slot, and
+// with Instapaper connected the green pip says Dispatch will send it. It wears no provenance mark,
+// because the classifier never judges one.
+export const ArticleClassified: Story = {
+  args: {
+    node: {
+      ...BASE_NODE,
+      item_type: 'article',
+      title: 'https://worksinprogress.example/issue/why-ferries-are-late',
+    },
+  },
+  parameters: { store: { instapaperConfigured: true } },
 };
 
 // A subtask row: title + affordances and no row badge (ALF-67/ALF-224 removed it everywhere).

@@ -184,11 +184,8 @@ export function createFakeSession(mailboxes: readonly FakeMailbox[]): FakeSessio
       if (current === undefined) throw new Error('no mailbox is open');
       return current;
     };
-    const sorted = (mailbox: FakeMailbox): FakeMessage[] => {
-      const messages = [...mailbox.messages];
-      messages.sort((a, b) => a.uid - b.uid);
-      return messages;
-    };
+    const sorted = (mailbox: FakeMailbox): FakeMessage[] =>
+      mailbox.messages.toSorted((a, b) => a.uid - b.uid);
 
     const session: ImapSession = {
       list: () => Promise.resolve(mailboxes.map((mailbox) => listingOf(mailbox))),

@@ -2,7 +2,6 @@ import type { Json } from '@/lib/database.types';
 import { parseCriteria } from '@/lib/habits/criteria';
 import type { DateWindow } from '@/lib/habits/dates';
 import type { FormationStage, HabitCriterion, HabitStats } from '@/lib/habits/types';
-import { stableSorted } from '@/lib/sort';
 import type { Habit, HabitDayStatus, HabitEntry } from '@/lib/types';
 
 /**
@@ -122,9 +121,9 @@ function toHabitPayload({ habit, stats, entries }: HabitPayloadInput): HabitPayl
     stats: toStatsPayload(stats),
     // Newest first, sorted here rather than trusted from the caller: the order is part of the
     // published contract, so it is produced in the same place the contract is tested.
-    entries: stableSorted(entries, (a, b) =>
-      a.entry_date < b.entry_date ? 1 : a.entry_date > b.entry_date ? -1 : 0,
-    ).map((entry) => toEntryPayload(entry)),
+    entries: entries
+      .toSorted((a, b) => (a.entry_date < b.entry_date ? 1 : a.entry_date > b.entry_date ? -1 : 0))
+      .map((entry) => toEntryPayload(entry)),
   };
 }
 

@@ -2,7 +2,7 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
 import type {
-  CreateReaderPublicationInput,
+  CreateReaderSenderInput,
   UpdateReaderPublicationInput,
 } from '@/lib/api/reader-schemas';
 import { toUpdatePayload } from '@/lib/api/updates';
@@ -111,11 +111,13 @@ export async function getReaderSettingsSeed(
  * NOT how discovery derives a domain for an auto row (`workers/src/reader/discovery.ts` builds a
  * Substack-specific `<publication>.substack.com`, stripping any `+section` tag first) — the two
  * derivations differ on purpose, since a hand-typed handle carries no such convention to parse.
- * Always `source: 'owner'`: this route is never how an auto row is created.
+ * Always `source: 'owner'`: this route is never how an auto row is created. The kind is the
+ * caller's choice — the candidates' "Add as" asks for one, so a promo sender can be pinned to Alerts
+ * before the next tick reads it. Null and absent both store null, Auto-pick.
  */
 export async function createReaderPublication(
   supabase: SupabaseClient<Database>,
-  input: CreateReaderPublicationInput,
+  input: CreateReaderSenderInput,
 ): Promise<{ data: ReaderPublication | null; error: PostgrestError | null }> {
   const handle = input.handle.trim().toLowerCase();
   const atIndex = handle.indexOf('@');
@@ -130,13 +132,49 @@ export async function createReaderPublication(
       domain,
       source: 'owner',
       enabled: true,
+      summary_kind: input.summary_kind ?? null,
     })
     .select()
     .single();
 }
 
 /**
- * Pause, resume, rename or annotate a publication. The handle is never a field here — it is what
+ * The roster row already holding this (normalised) feed URL, if any — read before the route
+ * fetches the URL, so a feed already on the roster is a 409 even while its blog is down.
+ */
+export async function findReaderFeed(
+  supabase: SupabaseClient<Database>,
+  feedUrl: string,
+): Promise<{ data: { id: string } | null; error: PostgrestError | null }> {
+  return supabase.from('reader_publications').select('id').eq('feed_url', feedUrl).maybeSingle();
+}
+
+/**
+ * Put a feed on the roster, once the route has fetched it and found a feed. `feedUrl` arrives
+ * already normalised and `name` already chosen (the feed's title, else its host) — this layer
+ * only stores. A feed has no handle and no mail domain; it is always `source: 'owner'`, and its
+ * `feed_checked_at` is left null so the Worker's next tick polls it at once. A URL already on the
+ * roster comes back as the unique violation's error, which the route answers as a 409.
+ */
+export async function createReaderFeed(
+  supabase: SupabaseClient<Database>,
+  input: { feedUrl: string; name: string; summaryKind?: ReaderPublication['summary_kind'] },
+): Promise<{ data: ReaderPublication | null; error: PostgrestError | null }> {
+  return supabase
+    .from('reader_publications')
+    .insert({
+      feed_url: input.feedUrl,
+      name: input.name,
+      source: 'owner',
+      enabled: true,
+      summary_kind: input.summaryKind ?? null,
+    })
+    .select()
+    .single();
+}
+
+/**
+ * Pause, resume, rename, annotate or re-kind a publication. The handle is never a field here — it is what
  * every post is matched against, so changing it would orphan a publication's history rather than
  * rename it.
  *
@@ -148,7 +186,12 @@ export async function updateReaderPublication(
   id: string,
   patch: UpdateReaderPublicationInput,
 ): Promise<{ data: ReaderPublication | null; error: PostgrestError | null }> {
-  const updates = toUpdatePayload<ReaderPublicationUpdate>(patch, ['enabled', 'name', 'notes']);
+  const updates = toUpdatePayload<ReaderPublicationUpdate>(patch, [
+    'enabled',
+    'name',
+    'notes',
+    'summary_kind',
+  ]);
 
   return supabase.from('reader_publications').update(updates).eq('id', id).select().maybeSingle();
 }

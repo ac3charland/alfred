@@ -172,7 +172,8 @@ cleanup (the returned function) always runs when navigating away — use this fo
   `todayISODate()` for the case being shown, permanently-past/future literals (`2020-…` / `2099-…`)
   elsewhere. This bites more than a literal "today": any fixture read by a today-relative
   formatter (e.g. `formatDueDate`'s "Today"/"Tomorrow"/"Yesterday" window) re-enters that window on
-  the ~3 calendar days a year it lands within a day of the real date — a near-term literal
+  the ~3 calendar days a year it lands within a day of the real date, and `formatCalendarDate`
+  (due badges, recurrence "until") adds `, YYYY` once the real year moves past it — a near-term literal
   (`'2026-08-07'`) isn't safe just because it looked far away when written; only a `2020…`/`2099…`-
   scale literal is. The drift can hide under a `visualTest` story's 1% threshold in a bigger crop
   (more rows/whitespace) even while a tighter crop of the same fixture fails — grep sibling stories
@@ -384,7 +385,7 @@ Turn that failure into a reviewable, self-approving event:
 2. **Embed the diff in the demo doc** so the reviewer sees exactly what moved:
    `npm run demo -- image docs/demos/<doc>.md frontend/__image_snapshots__/__diff_output__/<story-id>-diff.png`
    (Add a `note` first describing the intended change. The diff *is* the demo evidence for
-   a visual change — see the showboat skill.)
+   a moved baseline — see the create-demo skill.)
 3. **Approve the new render** — this regenerates the baselines, rewriting **only** the
    mismatched PNGs: `npm run test:storybook:update -w frontend`. A change that lands under the
    1% threshold (easy on a big crop like a whole dialog) leaves its baseline passing-but-stale,
@@ -495,6 +496,11 @@ See the `withVisualFrame` decorator + `VISUAL_TARGET` in
 screen), the threshold can't see a lone control **resize** either — a close button growing
 24px → 44px moved ~0.7% and passed green; pin that with a Playwright `boundingBox()` assertion.
 
+**A story that needs a different frame needs its own target.** Story decorators nest *inside* the
+meta's, and the capture takes the `.first()` match, so a wider frame reusing the meta's test id is
+silently clipped to the outer one. Give it its own test id and `visualTest.target`
+(`AgentReview` in `components/code/board.stories.tsx`).
+
 **Skip the autodocs Docs entry.** `tags: ['autodocs']` generates a separate `*--docs`
 entry that renders every story at once. Guard `postVisit` with
 `if (storyContext.tags.includes('docs')) return;` or it screenshots the whole docs page.
@@ -525,6 +531,12 @@ that's what Apple Silicon dev machines and the arm64 runner both produce nativel
 a named cache volume **keyed by arch**: native bindings (`@oxc-parser`, `lightningcss`) are
 arch-specific, so a volume shared across arches feeds the wrong binaries to the container and
 crashes the Storybook build with `Cannot find native binding`.
+
+**Stale node_modules cache gotcha.** On macOS the volumes are filled by one `npm ci` and reused
+behind a marker file that a changed `package-lock.json` does not clear. After a dependency lands
+on `main`, the Storybook build in the container dies with `unable to find package.json for
+<package>` and `Module not found`, though the host build is fine. Re-run with `REINSTALL=1` (it
+passes through `git push` to the hook: `REINSTALL=1 git push`).
 
 **`getStoryContext` for per-story directives.** `getStoryContext(page, context)` (from
 `@storybook/test-runner`) returns the resolved story context — read

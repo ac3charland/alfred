@@ -25,6 +25,7 @@ import { TaskRowMenu } from '@/components/tasks/task-row/task-row-menu';
 import { TypeGlyph } from '@/components/tasks/type-glyph';
 import type { ConvertedEpic } from '@/lib/api-client';
 import { projectBoardHref, storyBoardHref } from '@/lib/code/board-links';
+import { normalizeDueTime, todayISODate } from '@/lib/date-utils';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
 import { useBucketName } from '@/lib/hooks/use-bucket-name';
 import { useClassifiedFlash } from '@/lib/hooks/use-classified-flash';
@@ -47,12 +48,18 @@ import { useDepartingItems, useDepartingItemsActions } from '@/lib/stores/depart
 import { useExpansion, useExpansionActions } from '@/lib/stores/expansion-store';
 import { useFolders } from '@/lib/stores/folders-store';
 import { useInboxSelection, useInboxSelectionActions } from '@/lib/stores/inbox-selection-store';
+import { useInstapaperConfigured } from '@/lib/stores/instapaper-config';
 import { useResearchConfigured } from '@/lib/stores/research-config';
 import { type ClassifyTarget, useTaskActions, useTasks } from '@/lib/stores/tasks-store';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { useWikiConfig } from '@/lib/stores/wiki-store';
 import { classificationOrigin } from '@/lib/tasks/classification';
-import { dispatchReadiness, researchSentToast, rowDispatchAction } from '@/lib/tasks/dispatch';
+import {
+  articleSentToast,
+  dispatchReadiness,
+  researchSentToast,
+  rowDispatchAction,
+} from '@/lib/tasks/dispatch';
 import { isDispatched } from '@/lib/tasks/residency';
 import type { ItemNode } from '@/lib/tree';
 import { getAncestorTitles, getDescendantIds, hasActiveDescendant, isTempId } from '@/lib/tree';
@@ -153,6 +160,7 @@ export function TaskRow({
   const { showToast } = useToastActions();
   const { writable: wikiWritable } = useWikiConfig();
   const researchConfigured = useResearchConfigured();
+  const instapaperConfigured = useInstapaperConfigured();
   const activeEditor = useActiveEditor();
   const { openEditor, closeEditor } = useActiveEditorActions();
   const prefersReducedMotion = usePrefersReducedMotion();
@@ -195,7 +203,7 @@ export function TaskRow({
   // The whole row is a drag source (the row sensors ignore presses on its buttons
   // and inline input, so only a press-and-drag elsewhere lifts it). A task at ANY depth can
   // be dragged to re-parent it; an active task can also be filed into a folder. Which rows may
-  // lift at all — not a completed or temp row, nor a code, knowledge or research ROOT, which
+  // lift at all — not a completed or temp row, nor a code, knowledge, research or article ROOT, which
   // have no legitimate drag target — is `canDrag`, derived with the other flags.
   const { draggedSubtreeIds, activeDragItemType } = useTaskDrag();
   // Item-type flags + drop-target validity (completion/due-date/subtask gating, the drop
@@ -205,6 +213,7 @@ export function TaskRow({
     isCode,
     isKnowledge,
     isResearch,
+    isArticle,
     canAddSubtask,
     isValidDropTarget,
     canChangeType,
@@ -249,7 +258,11 @@ export function TaskRow({
   // the same hasChildren the bulk bar passes, so the row and the press agree by construction.
   const isDispatchReady =
     isInboxRow &&
-    dispatchReadiness(node, node.children.length > 0, { wikiWritable, researchConfigured }).ready;
+    dispatchReadiness(node, node.children.length > 0, {
+      wikiWritable,
+      researchConfigured,
+      instapaperConfigured,
+    }).ready;
 
   // The completion exit: the once-only mutation fire, the navigate-away fallback, and the
   // collapse-end commit, encapsulated. Begin plays the animation (or commits immediately under
@@ -459,12 +472,33 @@ export function TaskRow({
     }
   };
 
+  // Clearing the date clears its time with it — sent explicitly (when there is one) so the
+  // optimistic row is right before the server answers; the database clears it either way.
   const handleClearDueDate = async () => {
     if (node.due_date === null) return;
     try {
-      await (node.recurrence === null
-        ? updateTask(node.id, { due_date: null })
-        : updateTask(node.id, { due_date: null, recurrence: null }));
+      await updateTask(node.id, {
+        due_date: null,
+        ...(normalizeDueTime(node.due_time) !== null && { due_time: null }),
+        ...(node.recurrence !== null && { recurrence: null }),
+      });
+    } catch {
+      // The store already rolled the row back.
+    }
+  };
+
+  // A committed time (or null from the picker's ×). A date move keeps the time, so this is the
+  // only write that changes it. A time on an undated task dates it today — no time floats without
+  // a day (the same way the Repeat chip stamps today as its anchor).
+  const handleSetDueTime = async (time: string | null) => {
+    if (time === normalizeDueTime(node.due_time)) return;
+    try {
+      await updateTask(
+        node.id,
+        node.due_date === null && time !== null
+          ? { due_date: todayISODate(), due_time: time }
+          : { due_time: time },
+      );
     } catch {
       // The store already rolled the row back.
     }
@@ -564,6 +598,9 @@ export function TaskRow({
     onClearDueDate: () => {
       void handleClearDueDate();
     },
+    onSetDueTime: (time: string | null) => {
+      void handleSetDueTime(time);
+    },
     onChangePriority: (next: TaskPriority | null) => {
       void handleSavePriority(next);
     },
@@ -653,6 +690,7 @@ export function TaskRow({
         groupHasTempIds,
         wikiWritable,
         researchConfigured,
+        instapaperConfigured,
       })
     : null;
 
@@ -687,8 +725,8 @@ export function TaskRow({
         showToast('Sent to the wiki');
         return;
       }
-      if (isResearch) {
-        const { message, href } = researchSentToast(1);
+      if (isResearch || isArticle) {
+        const { message, href } = isResearch ? researchSentToast(1) : articleSentToast(1);
         showToast(message, 'default', href);
         return;
       }
@@ -909,7 +947,7 @@ export function TaskRow({
               </IconButton>
 
               {/* Completion is `task`-only: an unclassified row shows no checkbox, just a spacer
-                so its title stays aligned with task rows; a code, knowledge or research row shows
+                so its title stays aligned with task rows; a code, knowledge, research or article row shows
                 its ALF-224 type glyph in the same slot instead, so it still names itself without
                 a row badge. */}
               {isTask ? (
@@ -951,9 +989,9 @@ export function TaskRow({
                   </CheckboxButton>
                 ) /* Completion checkbox — or, while a task is dropped onto this row, a "+" that
                 signals it will become a child here (replaces the checkbox; no animation). */
-              ) : isCode || isKnowledge || isResearch ? (
-                // The ALF-224 type glyph (`code`, a knowledge row's lightbulb or a research row's
-                // binoculars) fills the checkbox slot a row that can't be completed has none of
+              ) : isCode || isKnowledge || isResearch || isArticle ? (
+                // The ALF-224 type glyph (`code`, a knowledge row's lightbulb, a research row's
+                // binoculars or an article's book) fills the checkbox slot a row that can't be completed has none of
                 // — visible at every width, unlike the unclassified spacer below, since it
                 // carries real information rather than reserving blank alignment space.
                 <div
@@ -1159,6 +1197,9 @@ export function TaskRow({
                 }}
                 onClearDueDate={() => {
                   void handleClearDueDate();
+                }}
+                onSetDueTime={(time) => {
+                  void handleSetDueTime(time);
                 }}
                 onChangePriority={(next) => {
                   void handleSavePriority(next);

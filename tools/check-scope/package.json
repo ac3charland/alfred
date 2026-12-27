@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Runs a command only when the branch changes code — a docs-only branch skips it.",
+  "description": "Runs a command only when the branch changes code — a prose-only branch skips it.",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint --fix --cache --cache-location .eslintcache .",

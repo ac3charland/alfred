@@ -2,6 +2,7 @@
 import { makeChain, makeSupabaseDouble } from '@/lib/api/supabase-route-double';
 import { makeCommAccount } from '@/lib/comms/fixtures';
 import {
+  makeReaderArticle,
   makeReaderHealth,
   makeReaderPost,
   makeReaderPublication,
@@ -16,6 +17,7 @@ import {
   deliverResearchReport,
   getReaderHealthSeed,
   getReaderHealthSnapshot,
+  getReaderPostForFurtherReading,
   getReaderPostForResearch,
   getReaderPostForSend,
   getReaderPostForWiki,
@@ -26,6 +28,7 @@ import {
   getResearchPostForDelivery,
   markReaderPostSent,
   patchReaderPost,
+  placeSentArticle,
   recordResearchFire,
 } from './reader';
 
@@ -432,6 +435,23 @@ describe('getReaderPostResummarizeState', () => {
   });
 });
 
+describe('getReaderPostForFurtherReading', () => {
+  it('reads the overview with the kind it was written under, and both sent lists', async () => {
+    const supabase = makeSupabaseDouble({ reader_posts: { maybeSingle: { data: null } } });
+
+    await getReaderPostForFurtherReading(supabase as never, POST_ID);
+
+    expect(supabase.table('reader_posts').eq).toHaveBeenCalledWith('id', POST_ID);
+    const [columns] = supabase.table('reader_posts').select.mock.calls[0] as [string];
+    expect(columns.split(',')).toStrictEqual([
+      'overview',
+      'summary_kind',
+      'further_sent_reader',
+      'further_sent_instapaper',
+    ]);
+  });
+});
+
 describe('getReaderPostForWiki', () => {
   it('reads exactly what a send needs, the body included, for the row asked for', async () => {
     const stored = makeReaderPost(PUBLICATION.id, { id: POST_ID, text: 'The body.' });
@@ -451,6 +471,7 @@ describe('getReaderPostForWiki', () => {
       'received_at',
       'text',
       'overview',
+      'summary_kind',
       'wiki_sent_ideas',
       'wiki_sent_evidence',
     ]);
@@ -856,5 +877,86 @@ describe('deliverResearchReport', () => {
     });
     const { error } = await deliverResearchReport(broken as never, POST_ID, REPORT, HTML, NOW);
     expect(error).toEqual({ message: 'boom' });
+  });
+});
+
+/** A client whose lookups by bookmark answer `held`, in turn, and whose insert answers `inserted`. */
+function placingClient(held: unknown[], inserted?: { data: unknown; error: unknown }) {
+  const supabase = makeSupabaseDouble({});
+  const posts = supabase.table('reader_posts');
+  for (const data of held) posts.maybeSingle.mockResolvedValueOnce({ data, error: null });
+  if (inserted !== undefined) posts.single.mockResolvedValue(inserted);
+  return { supabase, posts };
+}
+
+describe('placeSentArticle', () => {
+  const NOW = new Date('2026-09-30T12:00:00.000Z');
+  const SENT = {
+    bookmarkId: 11,
+    url: 'https://www.example.com/dexterity',
+    title: 'Learning Dexterity at Scale',
+  };
+
+  it('writes a pending article with no text, keyed on its bookmark', async () => {
+    const written = makeReaderArticle({ word_count: 0 });
+    const { supabase, posts } = placingClient([null], { data: written, error: null });
+
+    const { data } = await placeSentArticle(supabase as never, SENT, NOW);
+
+    expect(data).toBe(written);
+    expect(posts.eq).toHaveBeenCalledWith('instapaper_bookmark_id', 11);
+    // No state and no text: the column defaults (pending, zero words) are what the tick reads as
+    // a post waiting for its article.
+    expect(posts.insert).toHaveBeenCalledWith({
+      source: 'instapaper',
+      instapaper_bookmark_id: 11,
+      title: 'Learning Dexterity at Scale',
+      canonical_url: 'https://www.example.com/dexterity',
+      site: 'example.com',
+      received_at: NOW.toISOString(),
+    });
+    expect(posts.update).not.toHaveBeenCalled();
+  });
+
+  it('answers the post that already holds the bookmark, writing nothing', async () => {
+    const held = makeReaderArticle();
+    const { supabase, posts } = placingClient([held]);
+
+    await expect(placeSentArticle(supabase as never, SENT, NOW)).resolves.toMatchObject({
+      data: held,
+    });
+    expect(posts.insert).not.toHaveBeenCalled();
+    expect(posts.update).not.toHaveBeenCalled();
+  });
+
+  it('brings that post back to the list when it was archived', async () => {
+    const held = makeReaderArticle({ archived_at: '2026-09-20T00:00:00.000Z' });
+    const back = { ...held, archived_at: null };
+    const { supabase, posts } = placingClient([held, back]);
+
+    const { data } = await placeSentArticle(supabase as never, SENT, NOW);
+
+    expect(data).toBe(back);
+    expect(posts.update).toHaveBeenCalledWith({ archived_at: null });
+    expect(posts.eq).toHaveBeenLastCalledWith('id', held.id);
+    expect(posts.insert).not.toHaveBeenCalled();
+  });
+
+  it('answers the tick’s post when a tick took the bookmark in first', async () => {
+    const ticks = makeReaderArticle();
+    const { supabase } = placingClient([null, ticks], { data: null, error: { code: '23505' } });
+
+    const { data } = await placeSentArticle(supabase as never, SENT, NOW);
+
+    expect(data).toBe(ticks);
+  });
+
+  it('hands back any other failure', async () => {
+    const { supabase } = placingClient([null], { data: null, error: { code: '42501' } });
+
+    await expect(placeSentArticle(supabase as never, SENT, NOW)).resolves.toMatchObject({
+      data: null,
+      error: { code: '42501' },
+    });
   });
 });

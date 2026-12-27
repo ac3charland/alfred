@@ -2,10 +2,19 @@ import type { GmailMessage } from '../comms/gmail-api';
 import { type FetchInit, type FetchInput, spyOnFetch } from '../fetch-stub';
 import { READER_DEFAULT_DAILY_CAP } from './config';
 import { ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE, READ_IN_APP_MESSAGE } from './fixtures';
+import { RSS_DESCRIPTION_ONLY_FEED, numberedFeed } from './fixtures/feeds';
+import * as pick from './pick';
+import type { KindPick } from './pick';
 import * as retention from './retention';
 import { READER_TICK_BUDGET_MS, runReaderRetention, runReaderTick } from './scheduled';
 import * as summarize from './summarize';
-import type { ReaderEnv, StoredReaderSummary, SummaryInput, SummaryOutcome } from './types';
+import type {
+  ReaderEnv,
+  ReaderPostInput,
+  StoredReaderSummary,
+  SummaryInput,
+  SummaryOutcome,
+} from './types';
 
 const SUPABASE_URL = 'https://proj.supabase.co';
 const OAUTH_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -25,6 +34,7 @@ const env: ReaderEnv = {
   GMAIL_PERSONAL_REFRESH_TOKEN: 'personal-refresh',
   ANTHROPIC_API_KEY: 'sk-test',
   READER_MODEL: 'claude-sonnet-5',
+  CLASSIFIER_MODEL: 'claude-haiku-5-5',
   READER_DAILY_CAP: '30',
 };
 
@@ -36,13 +46,19 @@ const env: ReaderEnv = {
  * two are different things: the key may be missing, but it may not be present and empty.
  */
 function without(
-  key: 'READER_MODEL' | 'READER_DAILY_CAP' | 'ANTHROPIC_API_KEY' | 'GMAIL_OAUTH_CLIENT_ID',
+  key:
+    | 'READER_MODEL'
+    | 'CLASSIFIER_MODEL'
+    | 'READER_DAILY_CAP'
+    | 'ANTHROPIC_API_KEY'
+    | 'GMAIL_OAUTH_CLIENT_ID',
 ): ReaderEnv {
   const entries = Object.entries(env).filter(([name]) => name !== key);
   return Object.fromEntries(entries) as unknown as ReaderEnv;
 }
 
 const SUMMARY: StoredReaderSummary = {
+  kind: 'essay',
   headline: 'Open port telemetry narrowed the routing spread',
   gist: 'Three ports published berth telemetry and the spread fell from $4.10 to $1.30 a tonne.',
   overview: {
@@ -66,14 +82,16 @@ interface Call {
   url: string;
   method: string;
   body: string | undefined;
+  /** The request's headers, lower-cased — recorded by `harness`, absent from hand-rolled stubs. */
+  headers?: Record<string, string>;
 }
 
 /** What the fake world holds for one test. */
 interface Scenario {
   /** Rows `v_reader_discovery` answers with. */
   discovery?: unknown[];
-  /** Rows `reader_publications?select=id,name` answers with. */
-  roster?: { id: string; name: string }[];
+  /** Rows the roster read (`reader_publications?select=…`) answers with. */
+  roster?: Record<string, unknown>[];
   /** The `Content-Range` total the ceiling count reads. */
   callsToday?: number;
   /** Rows the pending-retry read answers with. */
@@ -96,6 +114,10 @@ interface Scenario {
   instapaper?: InstapaperWorld;
   /** Rows the "already a post?" read answers with, by bookmark id. */
   bookmarked?: Record<string, unknown>[];
+  /** What each feed or entry page answers, by URL. A URL with no answer here is a 404. */
+  web?: Record<string, () => Response>;
+  /** Rows the feed leg's "already a post?" read answers with. */
+  feedPosts?: { feed_entry_id: string }[];
 }
 
 /** Instapaper, as the To Reader leg sees it. */
@@ -153,7 +175,12 @@ function harness(scenario: Scenario = {}): Call[] {
   spyOnFetch().mockImplementation((input: FetchInput, init?: FetchInit) => {
     const url = input as string;
     const method = init?.method ?? 'GET';
-    calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+    calls.push({
+      url,
+      method,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+    });
 
     if (url.startsWith(OAUTH_ENDPOINT)) {
       const respond = scenario.oauth ?? (() => Response.json({ access_token: 'ya29.access' }));
@@ -198,6 +225,12 @@ function harness(scenario: Scenario = {}): Call[] {
       }
     }
 
+    const page = scenario.web?.[url];
+    if (page !== undefined) return Promise.resolve(page());
+    if (!url.startsWith(SUPABASE_URL) && !url.startsWith(GMAIL_PREFIX)) {
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    }
+
     if (url.startsWith(GMAIL_PREFIX)) {
       const id = new URL(url).pathname.slice('/gmail/v1/users/me/messages/'.length);
       const status = scenario.messageStatus?.[id];
@@ -237,6 +270,9 @@ function harness(scenario: Scenario = {}): Call[] {
         return Promise.resolve(
           Response.json(Array.from({ length: matched }, () => ({ id: 'row' }))),
         );
+      }
+      if (url.includes('feed_entry_id=in.')) {
+        return Promise.resolve(Response.json(scenario.feedPosts ?? []));
       }
       if (url.includes('instapaper_bookmark_id=in.')) {
         return Promise.resolve(Response.json(scenario.bookmarked ?? []));
@@ -298,6 +334,35 @@ function mockSummarize(...outcomes: SummaryOutcome[]): jest.SpyInstance {
   return spy;
 }
 
+/**
+ * Mock the auto-pick seam: these picks in order, the last one repeating. Every test starts with an
+ * essay picked for each unpinned post, so none of them reaches the model by accident.
+ */
+function mockPick(...picks: [KindPick, ...KindPick[]]): jest.SpyInstance {
+  const spy = jest.spyOn(pick, 'pickSummaryKind');
+  spy.mockReset();
+  for (const picked of picks) spy.mockResolvedValueOnce(picked);
+  spy.mockResolvedValue(picks.at(-1) ?? picks[0]);
+  return spy;
+}
+
+/** The titles the pick was asked about, in call order. */
+function pickedTitles(spy: jest.SpyInstance): string[] {
+  return (spy.mock.calls as [ReaderPostInput, unknown][]).map(([post]) => post.title);
+}
+
+const PICKED_ESSAY: KindPick = { kind: 'essay', pick: 'picked' };
+const PICKED_ROUNDUP: KindPick = { kind: 'roundup', pick: 'picked' };
+const PICK_FAILED: KindPick = {
+  kind: 'essay',
+  pick: 'failed',
+  error: 'transport: 529 overloaded',
+};
+
+beforeEach(() => {
+  mockPick(PICKED_ESSAY);
+});
+
 describe('runReaderTick — failing closed', () => {
   it('records a health error and touches nothing when a var is unusable', async () => {
     // The ceiling is the money guard, and the one failure it must not have is an unparsable value
@@ -324,6 +389,14 @@ describe('runReaderTick — failing closed', () => {
 
     expect(summary.failures).toEqual(['READER_MODEL is not set']);
     expect(calls.filter((call) => call.url.startsWith(GMAIL_PREFIX))).toEqual([]);
+  });
+
+  it('refuses to run without the model that picks a kind, the same way', async () => {
+    const calls = harness();
+    const summary = await runReaderTick(without('CLASSIFIER_MODEL'), NOW);
+
+    expect(summary.failures).toEqual(['CLASSIFIER_MODEL is not set']);
+    expect(calls.filter((call) => !call.url.includes('reader_health'))).toEqual([]);
   });
 
   it('treats a missing model key as systemic, like the classifier does', async () => {
@@ -768,7 +841,9 @@ describe('runReaderTick — the terminal patch', () => {
       gist: SUMMARY.gist,
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
-      prompt_version: 2,
+      summary_kind: 'essay',
+      summary_kind_pick: 'picked',
+      prompt_version: 3,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1053,7 +1128,7 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
     expect(inserts[0]?.['html']).toEqual(expect.stringContaining('Every port keeps two sets'));
 
     // The subrequest arithmetic in `READER_TICK_LIMIT`'s doc comment, minus the model calls
-    // (`summarizePost` is mocked above): nine per tick, plus the Gmail read, the insert, the
+    // (the pick and `summarizePost` are mocked above): nine per tick, plus the Gmail read, the insert, the
     // comms stamp and the terminal patch per fresh post. Keeping the HTML adds none.
     expect(calls).toHaveLength(9 + 3 * 4);
 
@@ -1076,11 +1151,14 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
       // No Instapaper secrets in this env, so the leg says it is off rather than going quiet.
       instapaper: { skipped: 'unconfigured' },
+      // Three newsletters leave one slot, which is what a feed poll's own fetches would cost.
+      feed: { skipped: 'no free slot' },
     });
   });
 });
@@ -1309,7 +1387,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
   });
 
   it('never lists when newsletters and retries fill every slot', async () => {
-    const fresh = Array.from({ length: 6 }, (_, index) =>
+    const fresh = Array.from({ length: 4 }, (_, index) =>
       worklistRow({
         comm_message_id: `comm-${String(index)}`,
         gmail_message_id: `gone-${String(index)}`,
@@ -1325,7 +1403,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
   });
 
   it('takes only the slots the newsletters left, oldest bookmark first', async () => {
-    const fresh = Array.from({ length: 4 }, (_, index) =>
+    const fresh = Array.from({ length: 2 }, (_, index) =>
       worklistRow({
         comm_message_id: `comm-${String(index)}`,
         gmail_message_id: `gone-${String(index)}`,
@@ -1346,7 +1424,7 @@ describe('runReaderTick — the To Reader leg, listing', () => {
 
     const summary = await runReaderTick(instapaperEnv, NOW);
 
-    // Six slots, four newsletters: two bookmarks, and the two oldest.
+    // Four slots, two newsletters: two bookmarks, and the two oldest.
     expect(instapaperCalls(calls, 'bookmarks/get_text').map((call) => bookmarkIdOf(call))).toEqual([
       11, 12,
     ]);
@@ -1454,6 +1532,7 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
 
     expect(summarizedInputs(summarized)).toEqual([
       {
+        kind: 'essay',
         publication: 'worksinprogress.co',
         title: 'Cities Are Getting Quieter',
         receivedAt: NOW_ISO,
@@ -1467,7 +1546,7 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 2,
+      prompt_version: 3,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });
@@ -1579,6 +1658,140 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
     expect(summary.instapaper).toMatchObject({
       failures: ['bookmark 11: bookmarks/get_text: credentials'],
     });
+  });
+});
+
+describe('runReaderTick — the To Reader leg, a post waiting for its article', () => {
+  /** The post the app wrote when the link was sent, as the "already a post?" read answers it. */
+  const WAITING = {
+    id: 'post-waiting',
+    source: 'instapaper',
+    summary_state: 'pending',
+    word_count: 0,
+    archived_at: WIRE_NULL,
+    instapaper_bookmark_id: 11,
+  };
+
+  it('fills that post instead of inserting a second, then archives the bookmark and summarises it', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'POST')).toEqual([]);
+    const [fill, done] = restCalls(calls, 'reader_posts', 'PATCH');
+    // Taken only while it is still waiting, so of two ticks one fills it. Its title and arrival
+    // are not rewritten: the owner has been looking at both.
+    expect(decodeURIComponent(fill?.url ?? '')).toMatch(
+      /id=eq\.post-waiting&summary_state=eq\.pending&word_count=eq\.0$/,
+    );
+    expect(payload(fill)).toEqual({
+      canonical_url: 'https://www.worksinprogress.co/issue/quiet-cities',
+      site: 'worksinprogress.co',
+      text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+      word_count: 10,
+      html_extracted: true,
+      html: ARTICLE_HTML,
+      summary_state: 'pending',
+      summarizing_since: NOW_ISO,
+    });
+    expect(done?.url).toContain('post-waiting');
+    expect(payload(done)).toMatchObject({ summary_state: 'done' });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarizedTitles(summarized)).toEqual(['Cities Are Getting Quieter']);
+    expect(summary.instapaper).toMatchObject({ taken: 1, archived: 1, restored: 0 });
+  });
+
+  it('summarises one the owner has archived, and leaves it archived', async () => {
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(summarized).toHaveBeenCalledTimes(1);
+    for (const patch of restCalls(calls, 'reader_posts', 'PATCH')) {
+      expect(payload(patch)).not.toHaveProperty('archived_at');
+    }
+    expect(summary.instapaper).toMatchObject({ taken: 1, restored: 0 });
+  });
+
+  it('writes nothing onto an archived one until its bookmark is out of To Reader', async () => {
+    // Filled with the bookmark still in the folder, it would read next tick as an article the
+    // owner had moved back there, and return to the list.
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        texts: { 11: ARTICLE_HTML },
+        fail: { 'bookmarks/archive': { status: 503, body: 'down' } },
+      },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({
+      taken: 0,
+      archived: 0,
+      restored: 0,
+      failures: ['bookmark 11: bookmarks/archive: unavailable (HTTP 503)'],
+    });
+  });
+
+  it('files it failed when Instapaper has no text for the page', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()] },
+    });
+    const summarized = mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
+      summary_state: 'failed',
+      last_error: 'no readable body',
+    });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarized).not.toHaveBeenCalled();
+  });
+
+  it('moves on when another tick filled it first', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      leased: 0,
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({ taken: 0, archived: 0 });
+  });
+
+  it('leaves it waiting, and the bookmark in To Reader, when get_text fails', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        failTexts: { 11: { status: 503, body: 'down' } },
+      },
+    });
+    mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
   });
 });
 
@@ -1888,8 +2101,378 @@ describe('runReaderTick — a research report retried', () => {
   });
 });
 
+const ROUNDUP_DONE: SummaryOutcome = {
+  kind: 'done',
+  summary: {
+    kind: 'roundup',
+    headline: 'Robot dexterity and eval saturation',
+    gist: 'Worth opening for the dexterity benchmark.',
+    overview: { highlights: ['Sim-to-real drops 95% to 55–60%.'], further_reading: [] },
+  },
+};
+
+/** An Alerts outcome with the given findings. */
+function alertsDone(
+  findings: { category: 'sale' | 'security' | 'action' | 'change'; detail: string }[],
+): SummaryOutcome {
+  return {
+    kind: 'done',
+    summary: {
+      kind: 'alerts',
+      headline: 'Worn Wear fall event',
+      gist: findings.length === 0 ? 'Nothing notable' : 'A members-only sale.',
+      overview: { findings },
+    },
+  };
+}
+
+describe('runReaderTick — summary kinds', () => {
+  it('reads each publication’s kind with the roster it already reads — no extra fetch', async () => {
+    const calls = harness({
+      fresh: [worklistRow()],
+      messages: [ESSAY_MESSAGE],
+      roster: [{ id: 'pub-harborline', name: 'Harborline', summary_kind: 'roundup' }],
+    });
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    const rosterReads = restCalls(calls, 'reader_publications', 'GET');
+    expect(rosterReads).toHaveLength(1);
+    expect(new URL(rosterReads[0]?.url ?? '').searchParams.get('select')).toBe(
+      'id,name,summary_kind,enabled,feed_url,feed_etag,feed_last_modified,feed_checked_at',
+    );
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      kind: 'roundup',
+      publication: 'Harborline',
+    });
+  });
+
+  it('retries a newsletter under its publication’s CURRENT kind', async () => {
+    harness({
+      retries: [retryRow()],
+      roster: [{ id: 'pub-harborline', name: 'Harborline', summary_kind: 'alerts' }],
+    });
+    const summarized = mockSummarize(alertsDone([]));
+
+    await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('alerts');
+  });
+
+  it('gives an Instapaper article its linked publication’s kind', async () => {
+    harness({
+      roster: [{ id: 'pub-wip', name: 'Works in Progress', summary_kind: 'roundup' }],
+      retries: [articleRetry({ publication_id: 'pub-wip' })],
+    });
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized).map((input) => input.kind)).toEqual(['roundup']);
+  });
+
+  it('always summarises a research report as an essay, whatever its row links', async () => {
+    harness({
+      roster: [{ id: 'pub-harborline', name: 'Harborline', summary_kind: 'alerts' }],
+      retries: [researchRetry({ publication_id: 'pub-harborline' })],
+    });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
+  });
+
+  it('stamps a roundup with its kind and its own prompt version', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
+    mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    const patch = payload(restCalls(calls, 'reader_posts', 'PATCH')[0]);
+    expect(patch).toMatchObject({
+      summary_kind: 'roundup',
+      prompt_version: 1,
+      overview: { highlights: ['Sim-to-real drops 95% to 55–60%.'], further_reading: [] },
+      summary_state: 'done',
+    });
+    expect(patch).not.toHaveProperty('archived_at');
+  });
+
+  it('files an Alerts post with no findings to the archive in the same write as its summary', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
+    mockSummarize(alertsDone([]));
+
+    await runReaderTick(env, NOW);
+
+    const patches = restCalls(calls, 'reader_posts', 'PATCH');
+    expect(patches).toHaveLength(1);
+    expect(payload(patches[0])).toMatchObject({
+      summary_kind: 'alerts',
+      prompt_version: 1,
+      overview: { findings: [] },
+      summary_state: 'done',
+      archived_at: NOW_ISO,
+    });
+  });
+
+  it('leaves an Alerts post with findings where it is — on the list, or in the archive', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
+    mockSummarize(alertsDone([{ category: 'sale', detail: '40% off used outerwear.' }]));
+
+    await runReaderTick(env, NOW);
+
+    const patch = payload(restCalls(calls, 'reader_posts', 'PATCH')[0]);
+    expect(patch).toMatchObject({ summary_kind: 'alerts', summary_state: 'done' });
+    expect(patch).not.toHaveProperty('archived_at');
+  });
+
+  it('counts an Alerts call against the same daily ceiling as any other', async () => {
+    harness({
+      fresh: [worklistRow()],
+      messages: [ESSAY_MESSAGE],
+      roster: [{ id: 'pub-harborline', name: 'Harborline', summary_kind: 'alerts' }],
+      callsToday: READER_DEFAULT_DAILY_CAP,
+    });
+    const summarized = mockSummarize(alertsDone([]));
+
+    await runReaderTick(env, NOW);
+
+    expect(summarized).not.toHaveBeenCalled();
+  });
+});
+
+/** The last patch a tick wrote to a post: the terminal one, when it summarised a single post. */
+function terminalPatch(calls: Call[]): Record<string, unknown> {
+  return payload(restCalls(calls, 'reader_posts', 'PATCH').at(-1));
+}
+
+describe('runReaderTick — auto-pick', () => {
+  const AUTO = { id: 'pub-harborline', name: 'Harborline', summary_kind: WIRE_NULL };
+
+  it('picks once for a post from a publication on Auto-pick, and summarises it as the kind picked', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(1);
+    const [input] = summarizedInputs(summarized);
+    expect(input).toMatchObject({ kind: 'roundup', publication: 'Harborline' });
+    // The pick reads the same post the summary is written from, on its own model.
+    const { kind: _kind, ...post } = input ?? ({} as SummaryInput);
+    expect(picked).toHaveBeenCalledWith(post, { apiKey: 'sk-test', model: 'claude-haiku-5-5' });
+    expect(terminalPatch(calls)).toMatchObject({
+      summary_kind: 'roundup',
+      summary_kind_pick: 'picked',
+      prompt_version: 1,
+      summary_state: 'done',
+    });
+  });
+
+  it.each(['essay', 'roundup', 'alerts'])(
+    'makes no pick for a publication pinned to %s, and records none',
+    async (kind) => {
+      const calls = harness({
+        fresh: [worklistRow()],
+        messages: [ESSAY_MESSAGE],
+        roster: [{ ...AUTO, summary_kind: kind }],
+      });
+      const picked = mockPick(PICKED_ROUNDUP);
+      const summarized = mockSummarize();
+
+      await runReaderTick(env, NOW);
+
+      expect(picked).not.toHaveBeenCalled();
+      expect(summarizedInputs(summarized)[0]?.kind).toBe(kind);
+      expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', WIRE_NULL);
+    },
+  );
+
+  it('picks for a new Instapaper article, which no publication is linked to', async () => {
+    const calls = harness({
+      roster: [{ id: 'pub-wip', name: 'Works in Progress', summary_kind: 'alerts' }],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Cities Are Getting Quieter']);
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+    expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', 'picked');
+  });
+
+  it('picks for a retry with no linked publication, and for one whose roster row has gone', async () => {
+    harness({
+      retries: [articleRetry({ title: 'Unlinked' }), retryRow({ title: 'Orphaned' })],
+      roster: [],
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Unlinked', 'Orphaned']);
+    expect(summarizedInputs(summarized).map((input) => input.kind)).toEqual(['roundup', 'roundup']);
+  });
+
+  it('picks for a feed on Auto-pick, and not for a pinned one', async () => {
+    const web = { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) };
+    harness({ roster: [feedRow({ summary_kind: WIRE_NULL })], web });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+    await runReaderTick(env, NOW);
+
+    expect(pickedTitles(picked)).toEqual(['Entry 0']);
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+
+    picked.mockClear();
+    harness({ roster: [feedRow({ summary_kind: 'essay' })], web });
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('never picks for a research report, even one linked to a publication on Auto-pick', async () => {
+    const calls = harness({
+      roster: [AUTO],
+      retries: [researchRetry({ publication_id: 'pub-harborline' })],
+    });
+    const picked = mockPick(PICKED_ROUNDUP);
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
+    expect(terminalPatch(calls)).toHaveProperty('summary_kind_pick', WIRE_NULL);
+  });
+
+  it('summarises a post whose pick failed as an essay in the same tick, at no cost to its attempts', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    mockPick(PICK_FAILED);
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('essay');
+    const patch = terminalPatch(calls);
+    expect(patch).toMatchObject({
+      summary_kind: 'essay',
+      summary_kind_pick: 'failed',
+      prompt_version: 3,
+      summary_state: 'done',
+    });
+    expect(patch).not.toHaveProperty('summarize_attempts');
+    expect(summary).toMatchObject({
+      summarized: 1,
+      countedFailures: 0,
+      pickFailures: ['post post-new: transport: 529 overloaded'],
+    });
+    // Not a tick failure: summaries are landing, so the module still stamps success.
+    expect(summary.failures).toEqual([]);
+    expect(healthWrites(calls).at(-1)).toHaveProperty('last_success_at', NOW_ISO);
+  });
+
+  it('counts a picked post once against the day, not twice', async () => {
+    const calls = harness({
+      callsToday: 7,
+      fresh: [worklistRow()],
+      messages: [ESSAY_MESSAGE],
+      roster: [AUTO],
+    });
+    mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(healthWrites(calls).at(-1)).toHaveProperty('calls_today', 8);
+  });
+
+  it('never picks for a post the ceiling holds back', async () => {
+    harness({
+      callsToday: 29,
+      fresh: [
+        worklistRow(),
+        worklistRow({ comm_message_id: 'comm-2', gmail_message_id: PLAIN_TEXT_ONLY_MESSAGE.id }),
+      ],
+      messages: [ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE],
+      roster: [AUTO],
+    });
+    const picked = mockPick(PICKED_ESSAY);
+    mockSummarize(DONE);
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(1);
+    expect(summary.skippedForCap).toBe(1);
+  });
+
+  it('never picks for a retry with no text, or one another tick holds', async () => {
+    const picked = mockPick(PICKED_ESSAY);
+    mockSummarize(DONE);
+
+    harness({ retries: [retryRow({ text: WIRE_NULL })], roster: [AUTO] });
+    await runReaderTick(env, NOW);
+    harness({ retries: [retryRow()], roster: [AUTO], leased: 0 });
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+  });
+
+  it('clears the mark when a post is re-summarised after its publication was pinned', async () => {
+    const calls = harness({
+      retries: [retryRow({ summary_kind_pick: 'picked' })],
+      roster: [{ ...AUTO, summary_kind: 'roundup' }],
+    });
+    const picked = mockPick(PICKED_ESSAY);
+    const summarized = mockSummarize(ROUNDUP_DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(picked).not.toHaveBeenCalled();
+    expect(summarizedInputs(summarized)[0]?.kind).toBe('roundup');
+    expect(terminalPatch(calls)).toMatchObject({
+      summary_kind: 'roundup',
+      summary_kind_pick: WIRE_NULL,
+    });
+  });
+
+  it('keeps no pick when the summary then fails: one attempt spent, and the next try picks again', async () => {
+    const calls = harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    const picked = mockPick(PICKED_ROUNDUP);
+    mockSummarize({ kind: 'counted', error: 'schema' });
+
+    await runReaderTick(env, NOW);
+
+    const patch = terminalPatch(calls);
+    expect(patch).toMatchObject({ summarize_attempts: 1, last_error: 'schema' });
+    expect(patch).not.toHaveProperty('summary_state');
+    expect(patch).not.toHaveProperty('summary_kind_pick');
+
+    harness({ retries: [retryRow({ summarize_attempts: 1 })], roster: [AUTO] });
+    await runReaderTick(env, NOW);
+
+    expect(picked).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops the tick on a rejected key exactly as before, the failed pick only logged', async () => {
+    harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE], roster: [AUTO] });
+    mockPick({ kind: 'essay', pick: 'failed', error: 'credentials: 401 invalid x-api-key' });
+    mockSummarize({ kind: 'systemic', reason: 'credentials', error: '401 invalid x-api-key' });
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(summary.failures).toEqual(['credentials: 401 invalid x-api-key']);
+    expect(summary.pickFailures).toEqual(['post post-new: credentials: 401 invalid x-api-key']);
+  });
+});
+
 describe('runReaderTick — the To Reader leg’s subrequests', () => {
-  it('spends at most 48 of the 50 fetches on its worst tick: six new bookmarks', async () => {
+  it('spends at most 44 of the 50 fetches on its worst tick: four new bookmarks, each picked', async () => {
     const ids = [100, 101, 102, 103, 104, 105];
     const bookmarks = ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id }));
     const texts: Record<number, string> = Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML]));
@@ -1906,14 +2489,15 @@ describe('runReaderTick — the To Reader leg’s subrequests', () => {
       instapaper: { bookmarks, texts },
     });
     const summarized = mockSummarize();
+    const picked = mockPick(PICKED_ESSAY);
 
     const summary = await runReaderTick(instapaperEnv, NOW);
 
-    expect(summary.instapaper).toMatchObject({ taken: 6, archived: 6 });
-    // `summarizePost` is mocked, so each model call's two possible Anthropic requests (the SDK
-    // retries once) are added back by hand: 9 per tick + 3 for the leg + 6 × 6 per bookmark.
-    const fetches = calls.length + 2 * summarized.mock.calls.length;
-    expect(fetches).toBe(48);
+    expect(summary.instapaper).toMatchObject({ taken: 4, archived: 4 });
+    // The pick and `summarizePost` are mocked, so each one's two possible Anthropic requests (the
+    // SDK retries once) are added back by hand: 9 per tick + 3 for the leg + 4 × 8 per bookmark.
+    const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
+    expect(fetches).toBe(44);
     expect(fetches).toBeLessThanOrEqual(50);
   });
 });
@@ -2047,5 +2631,302 @@ describe('runReaderTick — the To Reader leg only succeeds when it finished', (
       instapaper_last_error: "Instapaper rejected alfred's credentials",
       instapaper_last_error_at: NOW_ISO,
     });
+  });
+});
+
+// ── The feed leg ─────────────────────────────────────────────────────────────
+
+const FEED_URL = 'https://numbered.example/feed.xml';
+
+/** A feed on the roster, in the roster read's wire shape. */
+function feedRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'pub-feed',
+    name: 'Numbered',
+    summary_kind: 'roundup',
+    enabled: true,
+    feed_url: FEED_URL,
+    feed_etag: WIRE_NULL,
+    feed_last_modified: WIRE_NULL,
+    feed_checked_at: WIRE_NULL,
+    ...overrides,
+  };
+}
+
+/** A feed document answering 200, with an ETag. */
+function feedResponse(xml: string): () => Response {
+  return () => new Response(xml, { headers: { ETag: '"v2"', 'Content-Type': 'application/xml' } });
+}
+
+/** Every recorded feed-post insert's body. */
+function feedInserts(calls: Call[]): Record<string, unknown>[] {
+  return restCalls(calls, 'reader_posts', 'POST')
+    .map((call) => payload(call))
+    .filter((body) => body['source'] === 'feed');
+}
+
+/** Every recorded stamp of the feed's roster row. */
+function feedStamps(calls: Call[]): Record<string, unknown>[] {
+  return restCalls(calls, 'reader_publications', 'PATCH').map((call) => payload(call));
+}
+
+describe('runReaderTick — the feed leg', () => {
+  it('polls a never-checked feed, stores each new entry as a feed post, summarises it with the feed’s kind, and stamps the feed', async () => {
+    const calls = harness({
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(2, new Date('2026-09-18T10:00:00Z'))) },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    const feedGet = calls.find((call) => call.url === FEED_URL);
+    expect(feedGet).toBeDefined();
+    const inserts = feedInserts(calls);
+    // Oldest first.
+    expect(inserts.map((body) => body['feed_entry_id'])).toEqual(['entry-1', 'entry-0']);
+    expect(inserts[0]).toMatchObject({
+      source: 'feed',
+      publication_id: 'pub-feed',
+      title: 'Entry 1',
+      canonical_url: 'https://numbered.example/1',
+      received_at: '2026-09-18T09:00:00.000Z',
+      summary_state: 'pending',
+      summarizing_since: NOW_ISO,
+    });
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      kind: 'roundup',
+      publication: 'Numbered',
+      title: 'Entry 1',
+      receivedAt: '2026-09-18T09:00:00.000Z',
+    });
+    expect(feedStamps(calls)).toEqual([
+      {
+        feed_checked_at: NOW_ISO,
+        feed_last_success_at: NOW_ISO,
+        feed_etag: '"v2"',
+        feed_last_modified: WIRE_NULL,
+      },
+    ]);
+    expect(summary.feed).toEqual({ feedId: 'pub-feed', status: 'polled', taken: 2, failures: [] });
+    // Feed posts count toward the ceiling like every other model call.
+    expect(summary.summarized).toBe(2);
+    expect(summary.failures).toEqual([]);
+  });
+
+  it('runs after the newsletters and before the To Reader leg, and before the token is minted', async () => {
+    const calls = harness({
+      fresh: [worklistRow()],
+      messages: [ESSAY_MESSAGE],
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) },
+      instapaper: { bookmarks: [] },
+    });
+    mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    const worklist = indexOfCall(calls, (call) => call.url.includes('v_reader_worklist'));
+    const feed = indexOfCall(calls, (call) => call.url === FEED_URL);
+    const folders = indexOfCall(calls, (call) => call.url.includes('folders/list'));
+    const token = indexOfCall(calls, (call) => call.url.startsWith(OAUTH_ENDPOINT));
+    expect(worklist).toBeLessThan(feed);
+    expect(feed).toBeLessThan(folders);
+    expect(feed).toBeLessThan(token);
+    // The essay is taken before the feed entry: newsletters go first.
+    const posts = restCalls(calls, 'reader_posts', 'POST').map((call) => payload(call));
+    expect(posts.map((body) => body['source'] ?? 'gmail')).toEqual(['gmail', 'feed']);
+  });
+
+  it('pays for its own fetches with one post: with one slot left it makes no fetch at all', async () => {
+    const calls = harness({
+      fresh: Array.from({ length: 3 }, (_, index) =>
+        worklistRow({
+          comm_message_id: `c${String(index)}`,
+          gmail_message_id: `m${String(index)}`,
+        }),
+      ),
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) },
+    });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(calls.find((call) => call.url === FEED_URL)).toBeUndefined();
+    expect(summary.feed).toEqual({ skipped: 'no free slot' });
+    expect(feedStamps(calls)).toEqual([]);
+  });
+
+  it('takes at most three posts in all when it runs, and leaves the feed due when it couldn’t take everything', async () => {
+    const calls = harness({
+      fresh: [worklistRow({ comm_message_id: 'c0', gmail_message_id: 'm0' })],
+      messages: [],
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(5, new Date('2026-09-18T10:00:00Z'))) },
+    });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    // Four slots, less one newsletter, less one for the leg's own fetches: two entries.
+    expect(feedInserts(calls).map((body) => body['feed_entry_id'])).toEqual(['entry-4', 'entry-3']);
+    expect(summary.feed).toMatchObject({ status: 'polled', taken: 2 });
+    // Not drained: no stamp, so the next tick re-polls and takes the rest.
+    expect(feedStamps(calls)).toEqual([]);
+  });
+
+  it('makes no fetch and stays due on a capped day', async () => {
+    const calls = harness({
+      callsToday: 30,
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) },
+    });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(calls.find((call) => call.url === FEED_URL)).toBeUndefined();
+    expect(summary.feed).toEqual({ skipped: 'capped' });
+    expect(feedStamps(calls)).toEqual([]);
+  });
+
+  it.each([
+    ['paused', { enabled: false }],
+    ['checked within the hour', { feed_checked_at: '2026-09-18T11:00:00.000Z' }],
+  ])('does not poll a feed that is %s', async (_label, overrides) => {
+    const calls = harness({
+      roster: [feedRow(overrides)],
+      web: { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) },
+    });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(calls.find((call) => call.url === FEED_URL)).toBeUndefined();
+    expect(summary.feed).toEqual({ skipped: 'none due' });
+  });
+
+  it('polls a feed again once its check is an hour old', async () => {
+    const calls = harness({
+      roster: [feedRow({ feed_checked_at: '2026-09-18T10:45:00.000Z', feed_etag: '"v1"' })],
+      web: { [FEED_URL]: () => new Response(undefined, { status: 304 }) },
+    });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    const feedGet = calls.find((call) => call.url === FEED_URL);
+    expect(feedGet?.headers?.['if-none-match']).toBe('"v1"');
+    expect(feedGet?.headers?.['user-agent']).toBe(
+      'alfred-reader (+https://github.com/ac3charland/alfred)',
+    );
+    expect(summary.feed).toEqual({
+      feedId: 'pub-feed',
+      status: 'not-modified',
+      taken: 0,
+      failures: [],
+    });
+    expect(feedStamps(calls)).toEqual([
+      { feed_checked_at: NOW_ISO, feed_last_success_at: NOW_ISO },
+    ]);
+  });
+
+  it('stamps a 404 on the feed and keeps it out of the tick’s own failures', async () => {
+    const calls = harness({ roster: [feedRow()] });
+    mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(feedStamps(calls)).toEqual([
+      {
+        feed_checked_at: NOW_ISO,
+        feed_last_error: 'it answered 404',
+        feed_last_error_at: NOW_ISO,
+      },
+    ]);
+    expect(summary.feed).toEqual({
+      feedId: 'pub-feed',
+      status: 'failed',
+      taken: 0,
+      failures: ['it answered 404'],
+    });
+    expect(summary.failures).toEqual([]);
+    // The tick's own success is still stamped.
+    expect(healthWrites(calls).at(-1)).toHaveProperty('last_success_at', NOW_ISO);
+  });
+
+  it('never re-imports an entry that is already a post', async () => {
+    const calls = harness({
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(2, new Date('2026-09-18T10:00:00Z'))) },
+      feedPosts: [{ feed_entry_id: 'entry-0' }, { feed_entry_id: 'entry-1' }],
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(env, NOW);
+
+    expect(feedInserts(calls)).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.feed).toMatchObject({ status: 'polled', taken: 0 });
+    // Drained with nothing to take: stamped checked at once.
+    expect(feedStamps(calls)).toHaveLength(1);
+  });
+
+  it('reads an excerpt’s page and stores its article', async () => {
+    const page = `<html><body><article><p>${'Noise maps show a decline. '.repeat(80)}</p></article></body></html>`;
+    const calls = harness({
+      roster: [feedRow({ feed_url: 'https://quiet.example/feed.xml' })],
+      web: {
+        'https://quiet.example/feed.xml': feedResponse(
+          RSS_DESCRIPTION_ONLY_FEED.replace('Sun, 08 Nov 2026', 'Fri, 18 Sep 2026'),
+        ),
+        'https://quiet.example/posts/cities': () => new Response(page),
+      },
+    });
+    mockSummarize();
+
+    await runReaderTick(env, NOW);
+
+    const [insert] = feedInserts(calls);
+    expect(String(insert?.['text'])).toContain('Noise maps show a decline. Noise maps');
+    expect(insert?.['word_count']).toBe(400);
+    expect(insert?.['html']).toContain('<p>Noise maps');
+  });
+});
+
+describe('runReaderTick — the feed leg’s subrequests', () => {
+  it('spends at most 39 of the 50 fetches on its worst tick: a feed poll with nothing new, then three bookmarks', async () => {
+    const ids = [100, 101, 102, 103, 104, 105];
+    const bookmarks = ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id }));
+    const texts: Record<number, string> = Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML]));
+    const calls = harness({
+      // A discovery upsert, so every one of the nine per-tick fetches is spent.
+      discovery: [
+        {
+          handle: 'harborline@substack.com',
+          name: 'Harborline',
+          first_seen_at: '2026-09-12T00:00:00.000Z',
+          message_count: 1,
+        },
+      ],
+      roster: [feedRow()],
+      web: { [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))) },
+      feedPosts: [{ feed_entry_id: 'entry-0' }],
+      instapaper: { bookmarks, texts },
+    });
+    const summarized = mockSummarize();
+    const picked = mockPick(PICKED_ESSAY);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(summary.feed).toMatchObject({ status: 'polled', taken: 0 });
+    // The feed's three fetches cost a post even though it took none: three bookmarks, not four.
+    expect(summary.instapaper).toMatchObject({ taken: 3 });
+    // The pick and `summarizePost` are mocked, so each one's two possible Anthropic requests are
+    // added back by hand: 9 per tick + 3 for the feed + 3 for To Reader + 3 × 8 per bookmark.
+    const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
+    expect(fetches).toBe(39);
+    expect(fetches).toBeLessThanOrEqual(50);
   });
 });

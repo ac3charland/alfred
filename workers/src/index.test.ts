@@ -4,12 +4,21 @@ import path from 'node:path';
 import * as commsScheduled from './comms/scheduled';
 import { spyOnFetch } from './fetch-stub';
 import { hmacSha256Hex } from './hmac';
-import worker, { type Env, POLL_CRON, READER_CRON, RETENTION_CRON, TICK_CRON } from './index';
+import worker, {
+  type Env,
+  NOTIFY_CRON,
+  POLL_CRON,
+  READER_CRON,
+  RETENTION_CRON,
+  TICK_CRON,
+} from './index';
+import * as notifyTick from './notify/tick';
 import * as pricingRefresh from './pricing/refresh';
 import * as readerScheduled from './reader/scheduled';
+import * as toInbox from './to-inbox/leg';
 import * as wikiSync from './wiki/sync';
 
-const env: Env = {
+const env = {
   GITHUB_WEBHOOK_SECRET: 'webhook-secret',
   GITHUB_TOKEN: 'pat-123',
   SUPABASE_URL: 'https://proj.supabase.co',
@@ -20,7 +29,7 @@ const env: Env = {
   WIKI_REPO: 'ac3charland/knowledge',
   READER_MODEL: 'claude-sonnet-5',
   READER_DAILY_CAP: '30',
-};
+} satisfies Env;
 
 type FetchArgs = Parameters<typeof worker.fetch>;
 
@@ -83,22 +92,33 @@ async function webhookRequest(
   });
 }
 
+/** GitHub's own `null`, which `unicorn/no-null` lets no literal spell. */
+const WIRE_NULL = JSON.parse('null') as null;
+
 function prPayload(overrides: {
   action?: string;
   body?: string;
   merged?: boolean;
+  draft?: boolean;
   mergeSha?: string;
   fullName?: string;
+  /** The repo the PR's branch lives in; `null` once a fork is deleted. Unset, the repo itself. */
+  headRepo?: string | null;
 }): unknown {
+  const fullName = overrides.fullName ?? 'ac3charland/alfred';
+  const headRepo = overrides.headRepo === undefined ? fullName : overrides.headRepo;
   return {
     action: overrides.action ?? 'opened',
     pull_request: {
       body: overrides.body ?? '',
       html_url: 'https://github.com/ac3charland/alfred/pull/5',
       merged: overrides.merged ?? false,
+      // Left off entirely unless a test sets it, like a payload that has no such field.
+      ...(overrides.draft === undefined ? {} : { draft: overrides.draft }),
       merge_commit_sha: overrides.mergeSha ?? undefined,
+      head: { repo: headRepo === null ? WIRE_NULL : { full_name: headRepo } },
     },
-    repository: { full_name: overrides.fullName ?? 'ac3charland/alfred' },
+    repository: { full_name: fullName },
   };
 }
 
@@ -155,6 +175,12 @@ function githubCalls(spy: jest.SpyInstance): string[] {
     .filter((url) => url.startsWith('https://api.github.com/'));
 }
 
+/** The `GET /` health line under `env` with `vars` laid over it. */
+async function healthLine(vars: Partial<Env>): Promise<string> {
+  const { response } = await invoke(new Request('https://worker.dev/'), { ...env, ...vars });
+  return response.text();
+}
+
 describe('worker.fetch', () => {
   it('GET / names the build it is running, so a stale deploy is visible', async () => {
     // The whole point of the stamp (ALF-149): comparing this against `git rev-parse origin/main`
@@ -166,7 +192,7 @@ describe('worker.fetch', () => {
     });
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; wiki ac3charland/knowledge)',
+      'alfred workers ok (build abc1234; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -176,7 +202,7 @@ describe('worker.fetch', () => {
     const { response } = await invoke(new Request('https://worker.dev/'));
     expect(response.status).toBe(200);
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-haiku-4-5 @ America/Chicago; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
     );
   });
 
@@ -191,7 +217,50 @@ describe('worker.fetch', () => {
       CLASSIFIER_TIMEZONE: 'Europe/London',
     });
     expect(await response.text()).toBe(
-      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; wiki ac3charland/knowledge)',
+      'alfred workers ok (build unstamped; classifier claude-sonnet-5 @ Europe/London; comms ingest unconfigured; reader claude-sonnet-5 cap 30; instapaper unconfigured; telegram unconfigured; digest off; today alert off; wiki ac3charland/knowledge)',
+    );
+  });
+
+  it('GET / says whether Telegram is configured, never what with, and never calls Telegram', async () => {
+    const spy = spyOnFetch();
+    const telegram = {
+      TELEGRAM_BOT_TOKEN: ['111222333', ':', 'CCH', 'z'.repeat(32)].join(''),
+      TELEGRAM_CHAT_ID: '424242',
+      ALFRED_APP_URL: 'https://alfred-six-gamma.vercel.app',
+    };
+
+    const configured = await invoke(new Request('https://worker.dev/'), { ...env, ...telegram });
+    const text = await configured.response.text();
+    expect(text).toContain('; telegram configured; ');
+    expect(text).not.toContain(telegram.TELEGRAM_BOT_TOKEN);
+    expect(text).not.toContain(telegram.TELEGRAM_CHAT_ID);
+
+    // Any one of the three missing turns the whole channel off.
+    for (const name of Object.keys(telegram) as (keyof typeof telegram)[]) {
+      const { [name]: _unset, ...partial } = telegram;
+      const missing = await invoke(new Request('https://worker.dev/'), { ...env, ...partial });
+      expect(await missing.response.text()).toContain('; telegram unconfigured; ');
+    }
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('GET / reports the digest’s time and model, or that it is off and why', async () => {
+    expect(await healthLine({ DIGEST_TIME: '07:00', DIGEST_MODEL: 'claude-sonnet-5' })).toContain(
+      '; digest 07:00 · claude-sonnet-5; ',
+    );
+    expect(await healthLine({ DIGEST_TIME: '', DIGEST_MODEL: 'claude-sonnet-5' })).toContain(
+      '; digest off; ',
+    );
+    expect(await healthLine({ DIGEST_TIME: '7am', DIGEST_MODEL: 'claude-sonnet-5' })).toContain(
+      '; digest off (DIGEST_TIME invalid); ',
+    );
+  });
+
+  it('GET / reports the evening round-up’s time, or that it is off and why', async () => {
+    expect(await healthLine({ TODAY_ALERT_TIME: '20:10' })).toContain('; today alert 20:10; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '' })).toContain('; today alert off; ');
+    expect(await healthLine({ TODAY_ALERT_TIME: '8pm' })).toContain(
+      '; today alert off (TODAY_ALERT_TIME invalid); ',
     );
   });
 
@@ -457,6 +526,67 @@ describe('worker.fetch', () => {
     expect(await response.json()).toEqual({ ignored: 'no alfred frontmatter block' });
   });
 
+  describe('a PR whose branch is not in this repo', () => {
+    // The repo is public, so anyone can open a PR from a fork, with any alfred block in it.
+    const events = [
+      ['an implementation PR opening', { action: 'opened' }, 'implementation'],
+      ['an implementation PR closing unmerged', { action: 'closed' }, 'implementation'],
+      ['a draft flip', { action: 'converted_to_draft', draft: true }, 'implementation'],
+      ['a spike PR opening', { action: 'opened' }, 'spike'],
+      ['a refinement PR closing unmerged', { action: 'closed' }, 'refinement'],
+      ['an epic refinement PR opening', { action: 'opened' }, 'epic-refinement'],
+      ['a merged refinement PR', { action: 'closed', merged: true, mergeSha: 'abc' }, 'refinement'],
+    ] as const;
+
+    it.each(events)('moves no ticket and fetches nothing: %s', async (_name, event, phase) => {
+      const spy = mockRoutedFetch();
+      const body = alfredBlock([
+        'alfred-ticket: ALF-42',
+        `phase: ${phase}`,
+        'spec-path: docs/specs/ALF-42.html',
+      ]);
+
+      const { response, background } = await invoke(
+        await webhookRequest(prPayload({ ...event, body, headRepo: 'stranger/alfred' })),
+      );
+      await background;
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('is ignored when the payload does not say where its branch lives', async () => {
+      const spy = mockRoutedFetch();
+      const { response } = await invoke(
+        await webhookRequest({
+          action: 'opened',
+          pull_request: {
+            body: alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']),
+            html_url: 'https://github.com/ac3charland/alfred/pull/5',
+            merged: false,
+          },
+          repository: { full_name: 'ac3charland/alfred' },
+        }),
+      );
+
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('is still ignored once its fork is deleted and the head repo is null', async () => {
+      const spy = mockRoutedFetch();
+      const body = alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']);
+
+      const { response } = await invoke(
+        await webhookRequest(prPayload({ action: 'closed', body, headRepo: WIRE_NULL })),
+      );
+
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
   it('advances a ticket when an implementation PR opens', async () => {
     const spy = spyOnFetch().mockResolvedValue(Response.json([{ ref: 'ALF-42' }], { status: 200 }));
 
@@ -478,6 +608,92 @@ describe('worker.fetch', () => {
     expect(url).toBe('https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42');
     expect(init.body).toContain('"factory_state":"ready_for_review"');
     expect(init.body).toContain('"implementation_pr_url"');
+  });
+
+  it("advances a ticket for a PR in another project repo, from that repo's own branch", async () => {
+    const spy = mockRoutedFetch();
+    const body = alfredBlock(['alfred-ticket: OTH-7', 'phase: implementation']);
+
+    const { response } = await invoke(
+      await webhookRequest(prPayload({ body, fullName: 'ac3charland/other-project' })),
+    );
+
+    expect(await response.json()).toEqual({
+      ok: true,
+      tickets: ['OTH-7'],
+      state: 'ready_for_review',
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  describe('an implementation PR in draft (the agent review gate)', () => {
+    const body = alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']);
+
+    /** Deliver one event and report the PATCH it made and the Worker's answer. */
+    async function deliver(
+      overrides: Parameters<typeof prPayload>[0],
+      matchedRefs?: string[],
+    ): Promise<{ urls: string[]; patch: unknown; answer: unknown }> {
+      const spy = mockRoutedFetch(matchedRefs === undefined ? {} : { matchedRefs });
+      const { response } = await invoke(await webhookRequest(prPayload({ body, ...overrides })));
+      const calls = spy.mock.calls as [string, RequestInit][];
+      expect(response.status).toBe(200);
+      return {
+        urls: calls.map(([url]) => url),
+        patch: JSON.parse(calls[0]?.[1].body as string),
+        answer: await response.json(),
+      };
+    }
+
+    it('opened as a draft holds the story in agent review and records the PR', async () => {
+      const { urls, patch, answer } = await deliver({ action: 'opened', draft: true });
+      expect(answer).toEqual({ ok: true, tickets: ['ALF-42'], state: 'in_agent_review' });
+      expect(patch).toEqual({
+        factory_state: 'in_agent_review',
+        implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/5',
+      });
+      // Opening is unconditional — no state guard on the URL.
+      expect(urls).toEqual(['https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42']);
+    });
+
+    it('opened with draft: false goes straight to ready for review', async () => {
+      const { answer } = await deliver({ action: 'opened', draft: false });
+      expect(answer).toMatchObject({ state: 'ready_for_review' });
+    });
+
+    it('marked ready → ready for review, guarded by the current state', async () => {
+      const { urls, patch, answer } = await deliver({ action: 'ready_for_review', draft: false });
+      expect(answer).toEqual({ ok: true, tickets: ['ALF-42'], state: 'ready_for_review' });
+      expect(patch).toEqual({ factory_state: 'ready_for_review' });
+      expect(urls).toEqual([
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42&factory_state=in.(in_development,in_agent_review)',
+      ]);
+    });
+
+    it('converted back to draft → agent review, guarded by the current state', async () => {
+      const { urls, patch } = await deliver({ action: 'converted_to_draft', draft: true });
+      expect(patch).toEqual({ factory_state: 'in_agent_review' });
+      expect(urls).toEqual([
+        'https://proj.supabase.co/rest/v1/code_items?ref=eq.ALF-42&factory_state=in.(in_development,ready_for_review)',
+      ]);
+    });
+
+    it('answers ok with no tickets when the guard matches no row (a late event)', async () => {
+      const { answer } = await deliver({ action: 'ready_for_review' }, []);
+      expect(answer).toMatchObject({ ok: true, tickets: [] });
+    });
+
+    it('guards every ref of a PR that names several', async () => {
+      const { urls, answer } = await deliver({
+        action: 'ready_for_review',
+        body: alfredBlock(['alfred-ticket: ALF-1, ALF-2', 'phase: implementation']),
+      });
+      expect(answer).toMatchObject({ tickets: ['ALF-1', 'ALF-2'] });
+      expect(urls).toHaveLength(2);
+      for (const url of urls) {
+        expect(url).toContain('&factory_state=in.(in_development,in_agent_review)');
+      }
+    });
   });
 
   it('snapshots the spec when a refinement PR merges', async () => {
@@ -761,14 +977,52 @@ const retentionUnits = () => ({
     .mockResolvedValue({ swept: 1, failures: [] }),
 });
 
+/** A notify invocation's scheduled time, at this minute of an hour. */
+const at = (minute: number) => Date.UTC(2031, 0, 15, 21, minute);
+
+/** A notify tick that sent one ping, having spent this many subrequests. */
+const ticked = (subrequests: number): notifyTick.NotifyTickSummary => ({
+  claimed: 1,
+  sent: 1,
+  failed: 0,
+  abandoned: 0,
+  aborted: false,
+  failures: [],
+  subrequests,
+});
+
+/** Stand in for both units; `lines` takes what they and the handler do, in order. */
+function stubNotifyMinute(subrequests: number, summary: toInbox.ToInboxSummary) {
+  const lines: string[] = [];
+  jest.spyOn(notifyTick, 'runNotifyTick').mockImplementation(async () => {
+    await Promise.resolve();
+    lines.push('(tick done)');
+    return ticked(subrequests);
+  });
+  const leg = jest.spyOn(toInbox, 'runToInboxLeg').mockImplementation(() => {
+    lines.push('(leg started)');
+    return Promise.resolve(summary);
+  });
+  for (const level of ['log', 'error'] as const) {
+    jest.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      lines.push(args.map(String).join(' '));
+    });
+  }
+  return { leg, lines };
+}
+
 describe('worker.scheduled', () => {
   /**
    * A cron invocation carries no request — only which schedule fired, plus `env` and the
    * execution context. The Worker runs two schedules from one handler, so the cron expression is
    * the only thing that says which units this invocation owes.
    */
-  const controllerFor = (cron: string): Parameters<typeof worker.scheduled>[0] =>
-    ({ cron }) as unknown as Parameters<typeof worker.scheduled>[0];
+  const controllerFor = (
+    cron: string,
+    // Minute 0: a notify invocation that owes only the notify tick.
+    scheduledTime = Date.UTC(2031, 0, 15, 21, 0),
+  ): Parameters<typeof worker.scheduled>[0] =>
+    ({ cron, scheduledTime }) as unknown as Parameters<typeof worker.scheduled>[0];
   const controller = controllerFor(TICK_CRON);
   const background: Promise<unknown>[] = [];
   const ctx = {
@@ -878,6 +1132,104 @@ describe('worker.scheduled', () => {
     expect(retention).not.toHaveBeenCalled();
   });
 
+  it('runs only the notify tick on the every-minute cron', async () => {
+    spyOnFetch().mockResolvedValue(Response.json([]));
+    const notify = jest.spyOn(notifyTick, 'runNotifyTick').mockResolvedValue({
+      claimed: 2,
+      sent: 1,
+      failed: 1,
+      abandoned: 0,
+      aborted: false,
+      failures: ['task_due n2: HTTP 502'],
+      subrequests: 5,
+    });
+    const judge = jest.spyOn(commsScheduled, 'runCommsJudge');
+    const poll = jest.spyOn(commsScheduled, 'runCommsPoll');
+    const retention = jest.spyOn(commsScheduled, 'runCommsRetention');
+    const reader = jest.spyOn(readerScheduled, 'runReaderTick');
+    const logged: string[] = [];
+    jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(NOTIFY_CRON), env, ctx);
+
+    expect(NOTIFY_CRON).toBe('* * * * *');
+    expect(notify).toHaveBeenCalledTimes(1);
+    for (const unit of [judge, poll, retention, reader, sync, prices]) {
+      expect(unit).not.toHaveBeenCalled();
+    }
+    expect(logged).toContain('notify: 2 claimed, 1 sent, 1 failed, 0 abandoned');
+    expect(errors).toContain('notify: task_due n2: HTTP 502');
+  });
+
+  describe('the To Inbox leg, on the notify cron', () => {
+    const NOTIFY_LINE = 'notify: 1 claimed, 1 sent, 0 failed, 0 abandoned';
+
+    const CLEAN = { listed: 3, captured: 2, moved: 1, failures: [] };
+
+    it('runs at scheduled minutes 2, 7, 12 … 57 and no other', async () => {
+      const { leg } = stubNotifyMinute(1, CLEAN);
+      const ran: number[] = [];
+      for (let minute = 0; minute < 60; minute += 1) {
+        leg.mockClear();
+        await worker.scheduled(controllerFor(NOTIFY_CRON, at(minute)), env, ctx);
+        if (leg.mock.calls.length > 0) ran.push(minute);
+      }
+      expect(ran).toEqual([2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57]);
+    });
+
+    it('never runs on another cron', async () => {
+      const { leg } = stubNotifyMinute(1, CLEAN);
+      jest.spyOn(commsScheduled, 'runCommsPoll').mockResolvedValue({
+        gmail: undefined,
+        sweep: undefined,
+        failures: [],
+      });
+      await worker.scheduled(controllerFor(POLL_CRON, at(12)), env, ctx);
+      expect(leg).not.toHaveBeenCalled();
+    });
+
+    it('starts only once the notify tick is done and logged, and logs its own line', async () => {
+      const { lines } = stubNotifyMinute(1, {
+        ...CLEAN,
+        captured: 1,
+        failures: ['bookmarks/move: down'],
+      });
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(lines).toEqual([
+        '(tick done)',
+        NOTIFY_LINE,
+        '(leg started)',
+        'to inbox: 3 listed, 1 TODO captured, 1 moved',
+        'to inbox: bookmarks/move: down',
+      ]);
+    });
+
+    it('says when it is unconfigured', async () => {
+      const { lines } = stubNotifyMinute(1, { skipped: 'unconfigured' });
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(lines).toContain('to inbox: skipped (unconfigured)');
+    });
+
+    it('needs its whole worst case left in the invocation’s 50 subrequests', async () => {
+      const { leg, lines } = stubNotifyMinute(36, CLEAN);
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(leg).toHaveBeenCalledTimes(1);
+      expect(lines).toContain('to inbox: 3 listed, 2 TODOs captured, 1 moved');
+
+      const short = stubNotifyMinute(37, CLEAN);
+      short.leg.mockClear();
+      await worker.scheduled(controllerFor(NOTIFY_CRON, at(2)), env, ctx);
+      expect(short.leg).not.toHaveBeenCalled();
+      expect(short.lines).toEqual(['(tick done)', NOTIFY_LINE, 'to inbox: skipped (budget)']);
+    });
+  });
+
   it('never schedules on an offset stepped range, which Cloudflare normalizes away', () => {
     // Learned in production. Cloudflare accepts `1-59/2 * * * *`, and its API echoes that string
     // back, but the scheduler runs the OFFSET-FREE form: the trigger fired on the even minute
@@ -885,13 +1237,13 @@ describe('worker.scheduled', () => {
     // string, so the Gmail poll became unreachable and every tick silently took the fall-through
     // branch. Any `<nonzero>-<end>/<step>` field can collapse onto another schedule the same way.
     const offsetStep = /(?:^|\s)([1-9]\d*)-\d+\/\d+(?=\s|$)/;
-    for (const cron of [TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON]) {
+    for (const cron of [TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON, NOTIFY_CRON]) {
       expect(cron).not.toMatch(offsetStep);
     }
   });
 
   it('dispatches on expressions that are all distinct, so no two schedules collide', () => {
-    const crons = [TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON];
+    const crons = [TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON, NOTIFY_CRON];
     expect(new Set(crons).size).toBe(crons.length);
   });
 
@@ -905,8 +1257,24 @@ describe('worker.scheduled', () => {
     // Compared as sets: which four schedules exist is the contract, their order in the file
     // is not.
     expect(new Set(registered)).toEqual(
-      new Set([TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON]),
+      new Set([TICK_CRON, POLL_CRON, RETENTION_CRON, READER_CRON, NOTIFY_CRON]),
     );
+  });
+
+  it('ships Haiku 5.5 as the classifier and Sonnet 5.5 as the reader and the digest', () => {
+    // Every model call switches thinking off with `thinkingOff`, which knows these ids; the
+    // defaults are pinned rather than left to drift.
+    const toml = readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+    const shipped = (name: string) => new RegExp(`^${name} = "([^"]+)"$`, 'm').exec(toml)?.[1];
+
+    expect(shipped('CLASSIFIER_MODEL')).toBe('claude-haiku-5-5');
+    expect(shipped('READER_MODEL')).toBe('claude-sonnet-5-5');
+    expect(shipped('DIGEST_MODEL')).toBe('claude-sonnet-5-5');
+  });
+
+  it('ships the evening round-up at 20:10', () => {
+    const toml = readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+    expect(/^TODAY_ALERT_TIME = "([^"]+)"$/m.exec(toml)?.[1]).toBe('20:10');
   });
 
   it('names an unrecognised cron in the log rather than taking the tick path in silence', async () => {
@@ -1156,6 +1524,7 @@ describe('worker.scheduled', () => {
         refused: 0,
         countedFailures: 0,
         uncountedFailures: 0,
+        pickFailures: [],
         skippedForCap: 0,
         skippedForBudget: 0,
         failures: [],
@@ -1209,6 +1578,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1265,7 +1635,7 @@ describe('worker.scheduled', () => {
   });
 
   it('runs only the reader tick on the reader cron, with the tick instant and nothing else', async () => {
-    // The reader tick spends up to 48 of an invocation's 50 subrequests, so it can share with
+    // The reader tick spends up to 44 of an invocation's 50 subrequests, so it can share with
     // nothing: not the classifier sweep, not the judge pass, not the poll.
     const fetchSpy = spyOnFetch().mockResolvedValue(Response.json([]));
     const reader = jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
@@ -1275,6 +1645,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1302,6 +1673,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 1,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: ['gmail: 503 upstream'],
@@ -1324,6 +1696,33 @@ describe('worker.scheduled', () => {
     expect(errors).toEqual(['reader: gmail: 503 upstream']);
   });
 
+  it('logs each failed pick with its reason, apart from the tick’s own failures', async () => {
+    jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
+      discovered: 0,
+      intake: 1,
+      summarized: 1,
+      refused: 0,
+      countedFailures: 0,
+      uncountedFailures: 0,
+      pickFailures: ['post p1: transport: 529 overloaded', 'post p2: truncated'],
+      skippedForCap: 0,
+      skippedForBudget: 0,
+      failures: [],
+    });
+    jest.spyOn(console, 'log').mockReturnValue();
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+
+    expect(errors).toEqual([
+      'reader: auto-pick: post p1: transport: 529 overloaded',
+      'reader: auto-pick: post p2: truncated',
+    ]);
+  });
+
   it('logs the To Reader leg as a second line of counts, and each Instapaper failure', async () => {
     jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
       discovered: 0,
@@ -1332,6 +1731,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1366,6 +1766,7 @@ describe('worker.scheduled', () => {
       refused: 0,
       countedFailures: 0,
       uncountedFailures: 0,
+      pickFailures: [],
       skippedForCap: 0,
       skippedForBudget: 0,
       failures: [],
@@ -1379,6 +1780,61 @@ describe('worker.scheduled', () => {
     await worker.scheduled(controllerFor(READER_CRON), env, ctx);
 
     expect(logged[1]).toBe('reader instapaper: skipped (no free slot)');
+  });
+
+  it('logs the feed leg’s line, with its failure on stderr, ahead of the To Reader leg’s', async () => {
+    jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
+      discovered: 0,
+      intake: 0,
+      summarized: 0,
+      refused: 0,
+      countedFailures: 0,
+      uncountedFailures: 0,
+      pickFailures: [],
+      skippedForCap: 0,
+      skippedForBudget: 0,
+      failures: [],
+      feed: { feedId: 'pub-feed', status: 'failed', taken: 0, failures: ['it answered 404'] },
+      instapaper: { skipped: 'unconfigured' },
+    });
+    const logged: string[] = [];
+    jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+
+    expect(logged[1]).toBe('reader feed: pub-feed failed, 0 taken in');
+    expect(logged[2]).toBe('reader instapaper: skipped (unconfigured)');
+    expect(errors).toEqual(['reader: feed pub-feed: it answered 404']);
+  });
+
+  it('logs why the feed leg polled nothing', async () => {
+    jest.spyOn(readerScheduled, 'runReaderTick').mockResolvedValue({
+      discovered: 0,
+      intake: 0,
+      summarized: 0,
+      refused: 0,
+      countedFailures: 0,
+      uncountedFailures: 0,
+      pickFailures: [],
+      skippedForCap: 0,
+      skippedForBudget: 0,
+      failures: [],
+      feed: { skipped: 'none due' },
+    });
+    const logged: string[] = [];
+    jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(READER_CRON), env, ctx);
+
+    expect(logged[1]).toBe('reader feed: skipped (none due)');
   });
 
   it('logs what each retention sweep did, comms then reader', async () => {

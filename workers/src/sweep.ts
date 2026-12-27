@@ -13,6 +13,7 @@
  * show a wrong chip on a row you are already looking at.
  */
 import { type ClassifierEnv, classify } from './classifier';
+import { type ClassifierVars, readClassifierVars } from './classifier-config';
 import { PROMPT_VERSION, buildRequest, selectExamples } from './prompt';
 import {
   type SupabaseEnv,
@@ -62,17 +63,17 @@ export const CREDENTIAL_FAILURE = 'classifier: aborting the sweep — credential
 export const REQUEST_FAILURE = 'classifier: aborting the sweep — the API rejected the request';
 
 /**
- * And for a var that never arrived. `Env` types both as `string`, but a var is only as declared as
- * the deploy makes it: if a CLI `--var` shadows the file's `[vars]` rather than merging with them,
- * these are `undefined` at runtime with nothing in the type system to say so. Unchecked, the sweep
+ * And for a var that never arrived: a CLI `--var` that shadows the file's `[vars]` rather than
+ * merging with them leaves it `undefined` at runtime. Unchecked, the sweep
  * would call the API with `model: undefined`, take a 400 on every item, and — before `bad_request`
  * existed — have counted it against all of them.
  */
 export const CONFIG_FAILURE = 'classifier: aborting the sweep — a required var is not set';
 
 /** Everything one sweep reads from the environment. */
-export interface SweepEnv extends SupabaseEnv, ClassifierEnv {
-  CLASSIFIER_TIMEZONE: string;
+export interface SweepEnv extends SupabaseEnv, Pick<ClassifierEnv, 'ANTHROPIC_API_KEY'> {
+  CLASSIFIER_MODEL?: string;
+  CLASSIFIER_TIMEZONE?: string;
 }
 
 /** What one tick did, for the log line and for the tests. */
@@ -82,24 +83,6 @@ export interface SweepSummary {
   failed: number;
   /** True when a configuration fault stopped the tick early, leaving every item untouched. */
   aborted: boolean;
-}
-
-/**
- * Which of the required `[vars]` did not actually arrive on this deploy.
- *
- * The cast is the point rather than a workaround: `Env` declares these `string`, but a binding is
- * only as real as the deploy makes it — a CLI `--var` that shadows the file's `[vars]` rather than
- * merging with them leaves the field `undefined` with nothing in the type system to say so. Read
- * at the declared type, the check below is dead code the compiler can prove unreachable; read at
- * the type the runtime can actually produce, it is the difference between one log line and a
- * permanently opted-out Inbox. The widening is what lets the check mean what it says.
- */
-function unsetVars(env: SweepEnv): string[] {
-  const required = ['CLASSIFIER_MODEL', 'CLASSIFIER_TIMEZONE'] as const;
-  return required.filter((name) => {
-    const value = env[name] as string | undefined;
-    return value === undefined || value === '';
-  });
 }
 
 /**
@@ -121,11 +104,12 @@ export async function runSweep(env: SweepEnv, now: Date): Promise<SweepSummary> 
   // The same carve-out for the two `[vars]`. Both are read on every item, so a missing one is
   // systemic by definition — the tick that aborts on it costs one log line, where the tick that
   // proceeds costs the Inbox.
-  const missing = unsetVars(env);
-  if (missing.length > 0) {
-    console.error(`${CONFIG_FAILURE}: ${missing.join(', ')}`);
+  const config = readClassifierVars(env);
+  if (!config.ok) {
+    console.error(`${CONFIG_FAILURE}: ${config.missing.join(', ')}`);
     return { eligible: 0, classified: 0, failed: 0, aborted: true };
   }
+  const ready = { ...env, ...config.vars };
 
   const items = await fetchEligibleItems(env, {
     limit: SWEEP_LIMIT,
@@ -153,12 +137,12 @@ export async function runSweep(env: SweepEnv, now: Date): Promise<SweepSummary> 
   // request per item is what keeps a refusal or a truncation from taking out the whole batch.
   for (const item of items) {
     const outcome = await classify(
-      env,
+      ready,
       buildRequest({
         item,
         world,
         examples,
-        timeZone: env.CLASSIFIER_TIMEZONE,
+        timeZone: ready.CLASSIFIER_TIMEZONE,
         now,
       }),
     );
@@ -184,7 +168,7 @@ export async function runSweep(env: SweepEnv, now: Date): Promise<SweepSummary> 
       continue;
     }
 
-    if (await writeVerdict(env, item, outcome.ok, world, now)) classified += 1;
+    if (await writeVerdict(ready, item, outcome.ok, world, now)) classified += 1;
     else failed += 1;
   }
 
@@ -202,7 +186,7 @@ export async function runSweep(env: SweepEnv, now: Date): Promise<SweepSummary> 
  * on exactly the items already known to be unjudgeable.
  */
 async function writeVerdict(
-  env: SweepEnv,
+  env: SweepEnv & ClassifierVars,
   item: SweepItem,
   raw: Verdict,
   world: ClosedWorld,

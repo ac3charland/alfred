@@ -8,10 +8,12 @@ import {
   collectSubtree,
   countCompletedDescendants,
   countOverdueDescendants,
+  getAncestorIds,
   getAncestorTitles,
   getDescendantIds,
   getItemDepth,
   hasActiveDescendant,
+  hasActiveTimedDescendant,
   isTempId,
   makeOptimisticEpic,
   makeOptimisticFolder,
@@ -42,6 +44,7 @@ const BASE: Item = {
   created_at: '2025-01-01T10:00:00Z',
   raw_capture: null,
   due_date: null,
+  due_time: null,
   status: 'active',
   completed_at: null,
   folder_id: null,
@@ -139,7 +142,7 @@ describe('buildTree', () => {
   });
 
   it('keeps stable order when two subtasks share the same sort_order', () => {
-    // Equal ranks never displace an earlier sibling (stableSorted), so insertion order holds —
+    // Equal ranks never displace an earlier sibling (the sort is stable), so insertion order holds —
     // a subtraction comparator returning 0 for equal ranks must not reorder them.
     const forest = buildTree([
       item({ id: 'parent', created_at: '2025-01-10T00:00:00Z' }),
@@ -204,6 +207,17 @@ function dueOffsetDays(offsetDays: number): string {
 }
 
 describe('countOverdueDescendants', () => {
+  it('counts a timed descendant due today from its minute, not before', () => {
+    const root = defined(
+      buildTree([
+        item({ id: 'item-1', created_at: '2025-01-05T00:00:00Z' }),
+        item({ id: 'c-1', parent_id: 'item-1', due_date: '2026-10-03', due_time: '15:00:00' }),
+      ])[0],
+    );
+    expect(countOverdueDescendants(root, new Date(2026, 9, 3, 14, 59))).toBe(0);
+    expect(countOverdueDescendants(root, new Date(2026, 9, 3, 15, 0))).toBe(1);
+  });
+
   it('counts active overdue descendants at every depth, ignoring the node itself', () => {
     // item-1 is itself overdue (not counted); c-1 and g-1 are overdue descendants.
     const root = defined(
@@ -327,6 +341,13 @@ describe('getAncestorTitles', () => {
     ];
     // Walks x → y, then y → x is already seen, so it halts.
     expect(getAncestorTitles(cyclic, 'x')).toStrictEqual(['Y', 'X']);
+  });
+});
+
+describe('getAncestorIds', () => {
+  it('lists ancestor ids oldest → youngest, sharing the titles walk', () => {
+    expect(getAncestorIds(ancestorChain(), 'b')).toStrictEqual(['a', 'b']);
+    expect(getAncestorIds(ancestorChain(), null)).toStrictEqual([]);
   });
 });
 
@@ -553,5 +574,35 @@ describe('makeOptimisticStory', () => {
     // Every entry point but the New Story dialog's unchecked box lands a story needing a spec;
     // `createStory` is the one caller that overrides this.
     expect(story.requires_refinement).toBe(true);
+  });
+});
+
+describe('hasActiveTimedDescendant', () => {
+  it('finds an active timed task at any depth, below the node itself', () => {
+    const root = defined(
+      buildTree([
+        item({ id: 'item-1', due_date: '2026-10-03', due_time: '09:00:00' }),
+        item({ id: 'c-1', parent_id: 'item-1' }),
+        item({ id: 'g-1', parent_id: 'c-1', due_date: '2026-10-03', due_time: '15:00:00' }),
+      ])[0],
+    );
+    expect(hasActiveTimedDescendant(root)).toBe(true);
+  });
+
+  it('ignores the node itself, untimed descendants and completed timed ones', () => {
+    const root = defined(
+      buildTree([
+        item({ id: 'item-1', due_date: '2026-10-03', due_time: '09:00:00' }),
+        item({ id: 'c-1', parent_id: 'item-1', due_date: '2026-10-03' }),
+        item({
+          id: 'c-2',
+          parent_id: 'item-1',
+          due_date: '2026-10-03',
+          due_time: '15:00:00',
+          status: 'completed',
+        }),
+      ])[0],
+    );
+    expect(hasActiveTimedDescendant(root)).toBe(false);
   });
 });

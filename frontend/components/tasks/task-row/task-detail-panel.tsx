@@ -36,6 +36,8 @@ interface TaskDetailPanelProperties {
   /** Apply / clear the due date (auto-save). */
   onSelectDueDate: (iso: string) => void;
   onClearDueDate: () => void;
+  /** Save a committed due time, or null to clear just the time (auto-save). */
+  onSetDueTime: (time: string | null) => void;
 
   /** Persist a priority level, or null to clear (auto-save). */
   onChangePriority: (next: TaskPriority | null) => void;
@@ -73,6 +75,7 @@ export function TaskDetailPanel({
   onChangeRecurrence,
   onSelectDueDate,
   onClearDueDate,
+  onSetDueTime,
   onChangePriority,
   onSetFolder,
   onSetProject,
@@ -91,7 +94,7 @@ export function TaskDetailPanel({
 
   // Drives both the no-op guard and the Save button's disabled state, so the button greys out
   // whenever there's nothing to persist — including right after a commit re-seeds the draft.
-  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '');
+  const isNotesDirty = draftNotes.trim() !== (node.notes ?? '').trim();
 
   const commitNotes = () => {
     if (!isNotesDirty) return;
@@ -128,9 +131,11 @@ export function TaskDetailPanel({
           {isTask && (
             <DueDateChip
               dueDate={node.due_date}
+              dueTime={node.due_time}
               size="comfortable"
               onSelect={onSelectDueDate}
               onClear={onClearDueDate}
+              onSetTime={onSetDueTime}
             />
           )}
           {showRepeat && (
@@ -182,6 +187,8 @@ export function TaskDetailPanel({
           id={`notes-${node.id}`}
           aria-label="Notes"
           unstyled
+          // Stays open on its saved text, so it says itself when a reload would lose something.
+          data-unsaved={isNotesDirty}
           value={draftNotes}
           onChange={(event) => {
             setDraftNotes(event.target.value);

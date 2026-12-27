@@ -20,6 +20,7 @@ function task(title: string, overrides: Partial<Item> = {}): Item {
     item_type: overrides.item_type ?? 'task',
     created_at: overrides.created_at ?? `2026-01-0${String(nextCreated)}T00:00:00Z`,
     due_date: overrides.due_date ?? null,
+    due_time: overrides.due_time ?? null,
     status: overrides.status ?? 'active',
     completed_at: null,
     folder_id: null,
@@ -44,7 +45,7 @@ function task(title: string, overrides: Partial<Item> = {}): Item {
 
 /** Rank a flat item list the way the Today view does, and read back the titles in order. */
 function ranked(items: Item[], showCompleted = false): string[] {
-  return rankDueToday(buildTree(items), showCompleted).map((node) => node.title);
+  return rankDueToday(buildTree(items), showCompleted, '2026-09-06').map((node) => node.title);
 }
 
 describe('rankDueToday', () => {
@@ -58,6 +59,18 @@ describe('rankDueToday', () => {
           task('No due date', { due_date: null }),
         ]),
       ).toEqual(['Overdue', 'Due today']);
+    });
+
+    it('judges a timestamped due date by its local calendar day, not as an instant', () => {
+      // Built from local fields, so the instant falls later on the pinned day in any zone.
+      const laterToday = new Date(2026, 8, 6, 15, 0).toISOString();
+      const earlyTomorrow = new Date(2026, 8, 7, 0, 30).toISOString();
+      expect(
+        ranked([
+          task('Later today', { due_date: laterToday }),
+          task('Early tomorrow', { due_date: earlyTomorrow }),
+        ]),
+      ).toEqual(['Later today']);
     });
 
     it('lists only top-level tasks — a due subtask never becomes its own row', () => {
@@ -140,6 +153,41 @@ describe('rankDueToday', () => {
           task('First', { due_date: '2026-09-06', created_at: '2026-02-01T00:00:00Z' }),
         ]),
       ).toEqual(['First', 'Second']);
+    });
+  });
+
+  describe('same-day times', () => {
+    it('runs a day by time, the untimed task last whatever its priority', () => {
+      // The Today list on a Saturday: yesterday's overdue task, then today's by the clock.
+      expect(
+        ranked([
+          task('Water the plants', { due_date: '2026-09-06', priority: 'high' }),
+          task('Pick up dry cleaning', {
+            due_date: '2026-09-06',
+            due_time: '17:30:00',
+            priority: 'low',
+          }),
+          task('Call the dentist', { due_date: '2026-09-06', due_time: '15:00:00' }),
+          task('Send standup notes', {
+            due_date: '2026-09-06',
+            due_time: '09:00:00',
+            priority: 'high',
+          }),
+          task('Renew passport', { due_date: '2026-09-05', priority: 'medium' }),
+        ]),
+      ).toEqual([
+        'Renew passport',
+        'Send standup notes',
+        'Call the dentist',
+        'Pick up dry cleaning',
+        'Water the plants',
+      ]);
+    });
+
+    it('keeps a timed task due later today in the list before its time', () => {
+      expect(ranked([task('Tonight', { due_date: '2026-09-06', due_time: '23:00' })])).toEqual([
+        'Tonight',
+      ]);
     });
   });
 });

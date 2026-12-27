@@ -75,7 +75,7 @@ test.describe('the publications roster', () => {
     await seed({ commAccounts: [ACCOUNT], readerPublications: [ENABLED] });
     await page.goto('/reader/publications');
 
-    await page.getByRole('button', { name: 'Second Thoughts' }).click();
+    await page.getByRole('button', { name: 'Second Thoughts', exact: true }).click();
     const input = page.getByRole('textbox', { name: 'Edit name for Second Thoughts' });
     await input.fill('Second Thoughts Weekly');
     await input.press('Enter');
@@ -97,7 +97,8 @@ test.describe('the publications roster', () => {
     await expect(page.getByText("Ben's Bites")).toBeVisible();
     await expect(page.getByText('No publications yet.')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: "Add Ben's Bites as…" }).click();
+    await page.getByRole('menuitem', { name: /^Essay/ }).click();
 
     await expect(page.getByText('No candidates.')).toBeVisible();
     const card = page.getByRole('listitem').filter({ hasText: 'hello@bensbites.beehiiv.com' });
@@ -118,6 +119,100 @@ test.describe('the publications roster', () => {
           row.name === "Ben's Bites",
       ),
     ).toBe(true);
+  });
+
+  test('changes a publication’s summary type in one pick, and it persists across a reload', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed({ commAccounts: [ACCOUNT], readerPublications: [ENABLED] });
+    await page.goto('/reader/publications');
+
+    await page.getByRole('button', { name: 'Summary type for Second Thoughts: Auto-pick' }).click();
+    await page.getByRole('button', { name: /^Roundup/ }).click();
+
+    await expect(
+      page.getByRole('button', { name: 'Summary type for Second Thoughts: Roundup' }),
+    ).toBeVisible();
+    await expect
+      .poll(async () => {
+        const response = await request.get(`${MOCK_URL}/__mock__/state`);
+        const state = (await response.json()) as {
+          readerPublications: { id: string; summary_kind: string }[];
+        };
+        return state.readerPublications.find((row) => row.id === ENABLED.id)?.summary_kind;
+      })
+      .toBe('roundup');
+
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Summary type for Second Thoughts: Roundup' }),
+    ).toBeVisible();
+  });
+
+  test('sets a pinned publication back to Auto-pick, and it is still so after a reload', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed({
+      commAccounts: [ACCOUNT],
+      readerPublications: [{ ...ENABLED, summary_kind: 'roundup' }],
+    });
+    await page.goto('/reader/publications');
+
+    await page.getByRole('button', { name: 'Summary type for Second Thoughts: Roundup' }).click();
+    // All four options show at once: the picker has nothing to scroll.
+    const picker = page.getByRole('dialog');
+    await expect(picker.getByRole('button')).toHaveCount(4);
+    expect(await picker.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+    await picker.getByRole('button', { name: /^Auto-pick/ }).click();
+
+    const chip = page.getByRole('button', {
+      name: 'Summary type for Second Thoughts: Auto-pick',
+    });
+    await expect(chip).toBeVisible();
+    await expect
+      .poll(async () => {
+        const response = await request.get(`${MOCK_URL}/__mock__/state`);
+        const state = (await response.json()) as {
+          readerPublications: { id: string; summary_kind: string | null }[];
+        };
+        return state.readerPublications.find((row) => row.id === ENABLED.id)?.summary_kind;
+      })
+      .toBeNull();
+
+    await page.reload();
+    await expect(chip).toBeVisible();
+  });
+
+  test('adds a candidate as Alerts, and its card says so', async ({ page, seed, request }) => {
+    await seed({
+      commAccounts: [ACCOUNT],
+      commMessages: [
+        candidateMessage({ sender_handle: 'store-news@amazon.com', sender_name: 'Amazon.com' }),
+      ],
+    });
+    await page.goto('/reader/publications');
+
+    await page.getByRole('button', { name: 'Add Amazon.com as…' }).click();
+    await page.getByRole('menuitem', { name: /^Alerts/ }).click();
+
+    await expect(page.getByText('No candidates.')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Summary type for Amazon.com: Alerts' }),
+    ).toBeVisible();
+
+    const response = await request.get(`${MOCK_URL}/__mock__/state`);
+    const state = (await response.json()) as {
+      readerPublications: { handle: string; summary_kind: string }[];
+    };
+    expect(
+      state.readerPublications.find((row) => row.handle === 'store-news@amazon.com')?.summary_kind,
+    ).toBe('alerts');
   });
 
   test('ranks candidates by message volume, the loudest sender first', async ({ page, seed }) => {
@@ -194,5 +289,80 @@ test.describe('the publications roster', () => {
     await expect(page.getByText('Gmail filter query copied')).toBeVisible();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toBe('*@substack.com AND -no-reply@substack.com');
+  });
+});
+
+/**
+ * Adding a feed by its URL. The route fetches the URL from the Next server, where page.route()
+ * can't reach, so the mock backend serves the feed (and a homepage that isn't one).
+ */
+test.describe('adding a feed', () => {
+  const FEED_URL = `${MOCK_URL}/__mock__/feeds/blog.xml`;
+
+  test('adds a feed: the card appears named from the feed’s title, and it is on the server', async ({
+    page,
+    seed,
+    request,
+  }) => {
+    await seed({ commAccounts: [ACCOUNT], readerPublications: [ENABLED] });
+    await page.goto('/reader/publications');
+
+    const field = page.getByRole('textbox', { name: 'Feed URL' });
+    await field.fill(FEED_URL);
+    await field.press('Enter');
+
+    const card = page.getByRole('listitem').filter({ hasText: 'Mock Blog' });
+    await expect(card.getByText('feed', { exact: true })).toBeVisible();
+    await expect(card.getByText(`${FEED_URL} · no posts yet · not checked yet`)).toBeVisible();
+    await expect(
+      card.getByRole('button', { name: /summary type for mock blog: auto-pick/i }),
+    ).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Enabled' })).toBeVisible();
+    await expect(field).toHaveValue('');
+    await expect(page.getByText('2 enabled · 0 paused')).toBeVisible();
+
+    const response = await request.get(`${MOCK_URL}/__mock__/state`);
+    const state = (await response.json()) as {
+      readerPublications: { feed_url: string | null; handle: string | null; source: string }[];
+    };
+    expect(state.readerPublications.find((row) => row.feed_url === FEED_URL)).toMatchObject({
+      handle: null,
+      source: 'owner',
+    });
+  });
+
+  test('refuses a page that is not a feed, keeping the text and adding nothing', async ({
+    page,
+    seed,
+  }) => {
+    await seed({ commAccounts: [ACCOUNT], readerPublications: [ENABLED] });
+    await page.goto('/reader/publications');
+
+    const field = page.getByRole('textbox', { name: 'Feed URL' });
+    await field.fill(`${MOCK_URL}/__mock__/feeds/homepage`);
+    await page.getByRole('button', { name: 'Add feed' }).click();
+
+    await expect(page.getByRole('form', { name: 'Add a feed' }).getByRole('alert')).toHaveText(
+      "That page isn't an RSS or Atom feed. Paste the feed's own URL, often ending in /feed.xml, /rss or /atom.xml.",
+    );
+    await expect(field).toHaveValue(`${MOCK_URL}/__mock__/feeds/homepage`);
+    await expect(page.getByText('1 enabled · 0 paused')).toBeVisible();
+  });
+
+  test('says a feed already on the roster is already there', async ({ page, seed }) => {
+    await seed({
+      commAccounts: [ACCOUNT],
+      readerPublications: [
+        makeReaderPublication('Mock Blog', { feed_url: FEED_URL, handle: null, source: 'owner' }),
+      ],
+    });
+    await page.goto('/reader/publications');
+
+    await page.getByRole('textbox', { name: 'Feed URL' }).fill(FEED_URL);
+    await page.getByRole('button', { name: 'Add feed' }).click();
+
+    await expect(page.getByRole('form', { name: 'Add a feed' }).getByRole('alert')).toHaveText(
+      'That feed is already on the roster.',
+    );
   });
 });

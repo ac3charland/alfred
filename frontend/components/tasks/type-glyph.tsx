@@ -1,4 +1,11 @@
-import { Binoculars, Code, Lightbulb, type LucideIcon, SquareCheckBig } from 'lucide-react';
+import {
+  Binoculars,
+  BookOpen,
+  Code,
+  Lightbulb,
+  type LucideIcon,
+  SquareCheckBig,
+} from 'lucide-react';
 import * as React from 'react';
 
 import type { ItemType } from '@/lib/types';
@@ -9,6 +16,7 @@ const TYPE_GLYPH: Partial<Record<ItemType, LucideIcon>> = {
   code: Code,
   knowledge: Lightbulb,
   research: Binoculars,
+  article: BookOpen,
 };
 
 const TYPE_LABEL: Partial<Record<ItemType, string>> = {
@@ -16,6 +24,7 @@ const TYPE_LABEL: Partial<Record<ItemType, string>> = {
   code: 'Code',
   knowledge: 'Knowledge',
   research: 'Research',
+  article: 'Article',
 };
 
 interface TypeGlyphProperties {
@@ -25,10 +34,10 @@ interface TypeGlyphProperties {
 
 /**
  * A small icon naming an item's type — `code` for a code row, `square-check-big` for a task,
- * `lightbulb` for a knowledge row, `binoculars` for a research row — replacing the row's old
- * "Task"/"Code" text pill (ALF-224). One component, two mount sites in TaskRow: the ordinary
- * row's checkbox column (a code, knowledge or research row has no completion checkbox to show
- * there) and, in select mode, beside the
+ * `lightbulb` for a knowledge row, `binoculars` for a research row, `book-open` for an article —
+ * replacing the row's old "Task"/"Code" text pill (ALF-224). One component, two mount sites in
+ * TaskRow: the ordinary row's checkbox column (every type but a task has no completion checkbox to
+ * show there) and, in select mode, beside the
  * selection tick box every row already carries (so the type still needs its own mark once the
  * tick box stops implying it). `unclassified` renders nothing — an untriaged row stays the quiet
  * "nothing to say yet" it always was.

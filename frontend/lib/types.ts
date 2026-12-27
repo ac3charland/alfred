@@ -1,4 +1,5 @@
 // alfred — convenience aliases over the generated Supabase schema types.
+import type { LaunchLane } from '@/lib/code/launch-lane';
 import type { Database } from '@/lib/database.types';
 import type { WeekWindow } from '@/lib/github/week';
 
@@ -45,6 +46,19 @@ export type CodeItemUpdate = Database['public']['Tables']['code_items']['Update'
 
 /** The flattened board read shape: a code story joined to its item, project, epic. */
 export type CodeStory = Database['public']['Views']['v_code_stories']['Row'];
+
+/**
+ * A recorded Claude Code session as the story detail links it: the slim `code_sessions` columns
+ * the store keeps. A session belongs to a story by `ref` AND `repo` (`owner/name`), since `ref`
+ * has no foreign key and another repo's prompt could open with the same ref.
+ */
+export interface CodeSessionLink {
+  session_id: string;
+  ref: string;
+  repo: string;
+  launch_lane: LaunchLane | null;
+  session_created_at: string | null;
+}
 
 /** A row returned by the `get_subtree` RPC: an item plus its depth in the tree. */
 export type SubtreeRow = Database['public']['Functions']['get_subtree']['Returns'][number];
@@ -292,15 +306,51 @@ export type FurtherReadingDestination = 'reader' | 'instapaper';
  * Instapaper confirmed and those that did not go, and — when some did not — what stopped them, in
  * words that finish the owner's toast ("Sent 1 of 2 to Reader — Instapaper didn't answer for the
  * other"). A ticked link a re-summarise has since dropped is in neither list.
+ *
+ * `articles` are the reading-list posts of the links sent to the Reader, there before their text
+ * is. One whose post could not be written is simply missing: the link is saved, so the Worker's
+ * tick brings it in. Empty for a send to Instapaper.
  */
 export interface FurtherReadingSendResult {
   post: ReaderPostListItem;
   sent: string[];
   unsent: string[];
+  articles: ReaderPostListItem[];
   failure?: string;
 }
 
-/** The shape `reader_posts.overview` holds for a `done` post — the model's structured take. */
+/**
+ * Which question the summariser asks of a publication's posts — `reader_publications.summary_kind`,
+ * null when none is pinned and each post's is picked — and the kind a post's summary was written under (`reader_posts.summary_kind`, null on one
+ * written before kinds existed, read as `essay`). Both columns are CHECKed text, so the union is
+ * declared by hand. Mirrors `workers/src/reader/types.ts`.
+ */
+export type ReaderSummaryKind = 'essay' | 'roundup' | 'alerts';
+
+/** What `reader_posts.overview` holds for a `done` roundup — its highlights and its Links. */
+export interface ReaderRoundupOverview {
+  highlights: string[];
+  /** The Links, under the essay's own key, so the Further reading checklist serves both. */
+  further_reading: ReaderFurtherReading[];
+}
+
+/** What an Alerts finding is about. */
+export type ReaderAlertCategory = 'sale' | 'security' | 'action' | 'change';
+
+/** One thing in an Alerts post that requires or rewards the owner's attention. */
+export interface ReaderAlertFinding {
+  category: ReaderAlertCategory;
+  detail: string;
+  /** The date to act by, as the mail stated it; null when it stated none. */
+  deadline: string | null;
+}
+
+/** What `reader_posts.overview` holds for a `done` Alerts post. Empty is "nothing notable". */
+export interface ReaderAlertsOverview {
+  findings: ReaderAlertFinding[];
+}
+
+/** The shape `reader_posts.overview` holds for a `done` essay — the model's structured take. */
 export interface ReaderOverview {
   novel_ideas: string[];
   evidence: string[];
@@ -353,3 +403,12 @@ export interface WikiPageBody {
   blob_oid: string;
   body: string;
 }
+
+/**
+ * The morning digest's pause, as the route returns it: present = a pause was stored (it may have
+ * expired — see `isDigestPaused`), `resume_on` null = no end date.
+ */
+export type DigestPause = Pick<
+  Database['public']['Tables']['digest_pause']['Row'],
+  'paused_at' | 'resume_on'
+>;

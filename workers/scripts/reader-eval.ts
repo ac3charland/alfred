@@ -13,6 +13,20 @@
  *   npm run eval:reader -w workers -- --query … --model claude-opus-5
  *   npm run eval:reader -w workers -- --instapaper --limit 1   # the To Reader folder, oldest first
  *   npm run eval:reader -w workers -- --instapaper --dry-run   # its text only: no key, no bill
+ *   npm run eval:reader -w workers -- --kind alerts --query "from:shop@example.com newer_than:30d"
+ *   npm run eval:reader -w workers -- --pick-only --query "from:substack.com newer_than:30d" --limit 40
+ *
+ * `--kind essay|roundup|alerts` (default essay) picks which summary kind's prompt and schema the
+ * run uses — the choice the publications card makes per publication — and prints that kind's
+ * overview. Live output is not deterministic, so this is how a kind's prompt is judged by eye.
+ * `--kind auto` does what the tick does for a publication on Auto-pick: a small model picks essay
+ * or roundup, the pick is printed, and the post is summarised as that. The pick runs on
+ * `CLASSIFIER_MODEL` from `.dev.vars` or the environment, else the model `wrangler.toml` ships.
+ *
+ * `--pick-only` stops there: one line per post, the pick and the title, with no summary call and no
+ * results file — about $0.001 a post, so a month of mail can be checked for pennies. There `--model`
+ * names the picking model, the only one the run calls. Either flag with `--dry-run` prints the pick
+ * request and calls nothing.
  *
  * `--instapaper` reads the Instapaper folder the Reader's To Reader leg takes articles from, with
  * the four `INSTAPAPER_*` values from `.dev.vars` or the environment, and prints what the tick
@@ -39,7 +53,13 @@ import { fetchAccessToken } from '../src/comms/gmail-oauth.ts';
 import { instapaperClient, instapaperCredentials } from '../src/instapaper/client.ts';
 import { type ExtractedPost, extractPost } from '../src/reader/extract.ts';
 import { READER_FIXTURES } from '../src/reader/fixtures/index.ts';
-import { numberLinks } from '../src/reader/links.ts';
+import {
+  type KindPick,
+  READER_PICK_SCHEMA,
+  buildPickRequest,
+  pickSummaryKind,
+} from '../src/reader/pick.ts';
+import { buildReaderRequest } from '../src/reader/prompt.ts';
 import { summarizePost } from '../src/reader/summarize.ts';
 import {
   NO_FOLDER_ERROR,
@@ -51,14 +71,24 @@ import {
   listToReader,
   siteOf,
 } from '../src/reader/to-reader.ts';
-import type { SummaryInput, SummaryOutcome } from '../src/reader/types.ts';
+import {
+  READER_SUMMARY_KINDS,
+  type ReaderPostInput,
+  type ReaderSummaryKind,
+  type StoredReaderSummary,
+  type SummaryInput,
+  type SummaryOutcome,
+} from '../src/reader/types.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEV_VARS = path.join(HERE, '..', '.dev.vars');
 const RESULTS_DIR = path.join(HERE, '..', 'eval-results');
 
 /** The model `wrangler.toml` ships as `READER_MODEL`. Override with `--model` to compare another. */
-const DEFAULT_MODEL = 'claude-sonnet-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+
+/** The model `wrangler.toml` ships as `CLASSIFIER_MODEL`, which picks a kind under `--kind auto`. */
+const DEFAULT_PICK_MODEL = 'claude-haiku-5-5';
 
 /** How many mailbox messages a run reads when `--limit` is not given. */
 const DEFAULT_LIMIT = 5;
@@ -73,6 +103,8 @@ const DEFAULT_LIMIT = 5;
 const PRICES: { prefix: string; input: number; output: number }[] = [
   { prefix: 'claude-opus-5', input: 5, output: 25 },
   { prefix: 'claude-sonnet-5', input: 2, output: 10 },
+  // Haiku 5.5's rate for a prompt of 100K tokens or fewer; above that it is $0.50 / $2.50.
+  { prefix: 'claude-haiku-5-5', input: 0.1, output: 0.5 },
   { prefix: 'claude-haiku-4-5', input: 1, output: 5 },
 ];
 
@@ -112,6 +144,8 @@ const FLAGS = new Set([
   '--instapaper',
   '--dry-run',
   '--model',
+  '--kind',
+  '--pick-only',
 ]);
 
 /**
@@ -148,12 +182,25 @@ function chosenModel(): string {
   return configured === '' ? DEFAULT_MODEL : configured;
 }
 
+/** `CLASSIFIER_MODEL` from `.dev.vars` or the environment, else the shipped default. */
+function chosenPickModel(pickOnly: boolean): string {
+  const flag = pickOnly ? (flagValue('--model') ?? '') : '';
+  if (flag !== '') return flag;
+  const configured = credential('CLASSIFIER_MODEL');
+  return configured === '' ? DEFAULT_PICK_MODEL : configured;
+}
+
 /** What one run was asked to do. */
 interface Options {
   fixtures: boolean;
   instapaper: boolean;
   dryRun: boolean;
   model: string;
+  /** `auto` lets the small model pick essay or roundup for each post, as the tick does. */
+  kind: ReaderSummaryKind | 'auto';
+  /** Stop after the pick: no summary call. */
+  pickOnly: boolean;
+  pickModel: string;
   query?: string;
   ids: string[];
   limit: number;
@@ -179,8 +226,25 @@ function readOptions(): Options | undefined {
   }
   // A trailing or flag-shaped value here would otherwise read as the flag being simply absent —
   // silently running the wrong query, ids or model instead of refusing the run.
-  if (missingValue('--query') || missingValue('--ids') || missingValue('--model')) {
-    console.error('--query, --ids and --model each take a value.');
+  if (
+    missingValue('--query') ||
+    missingValue('--ids') ||
+    missingValue('--model') ||
+    missingValue('--kind')
+  ) {
+    console.error('--query, --ids, --model and --kind each take a value.');
+    return undefined;
+  }
+  const rawKind = flagValue('--kind') ?? 'essay';
+  const kinds = [...READER_SUMMARY_KINDS, 'auto'] as const;
+  const kind = kinds.find((known) => known === rawKind);
+  if (kind === undefined) {
+    console.error(`--kind takes one of ${kinds.join(', ')}.`);
+    return undefined;
+  }
+  const pickOnly = hasFlag('--pick-only');
+  if (pickOnly && hasFlag('--kind') && kind !== 'auto') {
+    console.error('--pick-only picks the kind itself; drop --kind, or pass --kind auto.');
     return undefined;
   }
   const ids = (flagValue('--ids') ?? '')
@@ -194,6 +258,9 @@ function readOptions(): Options | undefined {
     instapaper: hasFlag('--instapaper'),
     dryRun: hasFlag('--dry-run'),
     model: chosenModel(),
+    kind: pickOnly ? 'auto' : kind,
+    pickOnly,
+    pickModel: chosenPickModel(pickOnly),
     ...(query === undefined ? {} : { query }),
     ids,
     limit,
@@ -220,7 +287,7 @@ function publicationName(message: GmailMessage): string {
 }
 
 /** `ExtractedPost` as the summariser's seam wants it. */
-function toSummaryInput(post: ExtractedPost, publication: string): SummaryInput {
+function toSummaryInput(post: ExtractedPost, publication: string): ReaderPostInput {
   return {
     publication,
     ...(post.author === undefined ? {} : { author: post.author }),
@@ -237,7 +304,7 @@ function pad(label: string): string {
   return label.padEnd(15);
 }
 
-/** The extraction block — the whole of a `--dry-run`, and the header of a billed post. */
+/** The extraction block — all a `--dry-run` prints but its request, and the header of a billed post. */
 function printExtraction(label: string, publication: string, post: ExtractedPost): void {
   console.log(label);
   console.log(`  ${pad('publication')}${publication}`);
@@ -246,17 +313,92 @@ function printExtraction(label: string, publication: string, post: ExtractedPost
   console.log(`  ${pad('canonical URL')}${post.canonical_url ?? 'none → mailbox'}`);
   console.log(`  ${pad('word count')}${String(post.word_count)}`);
   console.log(`  ${pad('html_extracted')}${String(post.html_extracted)}`);
-  printLinks(post.html, post.canonical_url);
 }
 
 /**
- * The numbered links the summariser would be shown — the only URLs a Further reading item can
- * ever carry. `none` for a post with no stored HTML, as the model is told.
+ * What the summariser would send for this post, read off the request `buildReaderRequest`
+ * actually builds — the same call `summarizePost` makes — so a dry run shows the real prompt
+ * choice rather than a second copy of it: the kind's system prompt (its first line), the
+ * overview its schema asks for, and the numbered links — the only URLs a Further reading or Links
+ * item can ever carry. `none` for a post with no stored HTML, and for every Alerts post.
  */
-function printLinks(html: string | undefined, canonicalUrl: string | undefined): void {
-  const links = html === undefined ? [] : numberLinks(html, canonicalUrl).links;
+function printRequest(input: SummaryInput): void {
+  const request = buildReaderRequest(input);
+  const overviewKeys = Object.keys(request.schema.properties.overview.properties);
+  console.log(`  ${pad('prompt')}${request.system.split('. ', 1)[0] ?? ''}`);
+  console.log(`  ${pad('overview')}${overviewKeys.join(', ')}`);
+  const { links } = request;
   console.log(`  ${pad('links')}${links.length === 0 ? 'none' : String(links.length)}`);
   for (const link of links) console.log(`    [${String(link.n)}] ${link.url}`);
+}
+
+/**
+ * What the pick would send for this post, read off the request `pickSummaryKind` builds: its system
+ * prompt (the first line), the answers its schema allows, and the post it would read.
+ */
+function printPickRequest(post: ReaderPostInput): void {
+  const { system, user } = buildPickRequest(post);
+  console.log(`  ${pad('pick prompt')}${system.split('. ', 1)[0] ?? ''}`);
+  console.log(`  ${pad('pick answers')}${READER_PICK_SCHEMA.properties.kind.enum.join(', ')}`);
+  console.log(`  ${pad('pick input')}${String(user.length)} characters`);
+}
+
+/** A pick in one phrase: the kind, or what it fell back to and why. */
+function pickPhrase(pick: KindPick): string {
+  return pick.pick === 'picked' ? pick.kind : `failed → essay (${pick.error})`;
+}
+
+/**
+ * One post under `--pick-only`: a single line, the pick and the title. A dry run prints the
+ * request instead of making it.
+ */
+async function runPickOnly(post: ReaderPostInput, options: Options, apiKey: string): Promise<void> {
+  if (options.dryRun) {
+    console.log(post.title);
+    printPickRequest(post);
+    return;
+  }
+  const phrase =
+    post.text === ''
+      ? 'skipped (no readable body)'
+      : pickPhrase(await pickSummaryKind(post, { apiKey, model: options.pickModel }));
+  console.log(`${phrase.padEnd(9)}${post.title}`);
+}
+
+/**
+ * Print what one post would send, then — unless the run is dry or the post has no body — pick its
+ * kind when the run asks for that, summarise it, and print the summary. `noBody` is what to print
+ * for a post with no text; undefined prints nothing.
+ */
+async function runPost(
+  post: ReaderPostInput,
+  options: Options,
+  apiKey: string,
+  noBody: string | undefined,
+): Promise<{ pick?: KindPick; outcome?: SummaryOutcome }> {
+  if (options.kind === 'auto') printPickRequest(post);
+  else printRequest({ ...post, kind: options.kind });
+
+  if (post.text === '') {
+    if (noBody !== undefined) console.log(`  ${pad('OUTCOME')}${noBody}`);
+    return {};
+  }
+  if (options.dryRun) return {};
+
+  const config = { apiKey, model: options.model };
+  if (options.kind !== 'auto') {
+    const outcome = await summarizePost({ ...post, kind: options.kind }, config);
+    printSummary(options.model, outcome);
+    return { outcome };
+  }
+
+  const pick = await pickSummaryKind(post, { apiKey, model: options.pickModel });
+  console.log(`  ${pad('auto-pick')}${pickPhrase(pick)}`);
+  const input: SummaryInput = { ...post, kind: pick.kind };
+  printRequest(input);
+  const outcome = await summarizePost(input, config);
+  printSummary(options.model, outcome);
+  return { pick, outcome };
 }
 
 /** The dollars one call cost at list price, or undefined for a model this file has no price for. */
@@ -270,13 +412,42 @@ function estimateCost(
   return (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
 }
 
-/** Everything a billed run prints below the extraction block. */
-function printSummary(model: string, outcome: SummaryOutcome): void {
-  switch (outcome.kind) {
-    case 'done': {
-      const { headline, gist, overview } = outcome.summary;
-      console.log(`  ${pad('headline')}${headline}`);
-      console.log(`  ${pad('gist')}${gist}`);
+/** A list of Further reading items (an essay's) or Links (a roundup's). */
+function printFurtherReading(
+  heading: string,
+  items: readonly { url: string; title: string; note: string }[],
+): void {
+  console.log(`  ${heading}`);
+  for (const item of items) {
+    console.log(`    - ${item.title} — ${item.note}`);
+    console.log(`      ${item.url}`);
+  }
+  if (items.length === 0) console.log('    (none)');
+}
+
+/** A done summary's overview, in its kind's own sections. */
+function printOverview(summary: StoredReaderSummary): void {
+  switch (summary.kind) {
+    case 'roundup': {
+      console.log('  highlights');
+      for (const bullet of summary.overview.highlights) console.log(`    - ${bullet}`);
+      if (summary.overview.highlights.length === 0) console.log('    (none)');
+      printFurtherReading('links', summary.overview.further_reading);
+      break;
+    }
+    case 'alerts': {
+      console.log('  findings');
+      for (const finding of summary.overview.findings) {
+        const by = finding.deadline === undefined ? '' : ` (by ${finding.deadline})`;
+        console.log(`    - [${finding.category}] ${finding.detail}${by}`);
+      }
+      if (summary.overview.findings.length === 0) {
+        console.log('    (none — nothing notable; the tick would archive this post)');
+      }
+      break;
+    }
+    default: {
+      const { overview } = summary;
       console.log('  novel ideas');
       for (const bullet of overview.novel_ideas) console.log(`    - ${bullet}`);
       if (overview.novel_ideas.length === 0) console.log('    (none — a restatement)');
@@ -285,12 +456,19 @@ function printSummary(model: string, outcome: SummaryOutcome): void {
       if (overview.evidence.length === 0) console.log('    (none)');
       console.log(`  ${pad('argument')}${overview.argument}`);
       console.log(`  ${pad('who should read')}${overview.who_should_read}`);
-      console.log('  further reading');
-      for (const item of overview.further_reading) {
-        console.log(`    - ${item.title} — ${item.note}`);
-        console.log(`      ${item.url}`);
-      }
-      if (overview.further_reading.length === 0) console.log('    (none)');
+      printFurtherReading('further reading', overview.further_reading);
+    }
+  }
+}
+
+/** Everything a billed run prints below the extraction block. */
+function printSummary(model: string, outcome: SummaryOutcome): void {
+  switch (outcome.kind) {
+    case 'done': {
+      console.log(`  ${pad('kind')}${outcome.summary.kind}`);
+      console.log(`  ${pad('headline')}${outcome.summary.headline}`);
+      console.log(`  ${pad('gist')}${outcome.summary.gist}`);
+      printOverview(outcome.summary);
 
       break;
     }
@@ -428,34 +606,31 @@ async function runInstapaper(options: Options, apiKey: string): Promise<boolean>
     const { text, word_count: wordCount } =
       html === undefined ? { text: '', word_count: 0 } : articleText(html);
     const publication = articlePublication(undefined, site, new Map());
+    const input: ReaderPostInput = {
+      publication,
+      title,
+      receivedAt,
+      wordCount,
+      text,
+      html: articleHtml(html, text),
+      canonicalUrl: articleUrl(bookmark.url),
+    };
+    if (options.pickOnly) {
+      await runPickOnly(input, options, apiKey);
+      continue;
+    }
     console.log(`bookmark ${String(bookmark.bookmarkId)}`);
     console.log(`  ${pad('publication')}${publication}`);
     console.log(`  ${pad('title')}${title}`);
     console.log(`  ${pad('site')}${site ?? '(none)'}`);
     console.log(`  ${pad('URL')}${articleUrl(bookmark.url) ?? '(none)'}`);
     console.log(`  ${pad('word count')}${String(wordCount)}`);
-    const storedHtml = articleHtml(html, text);
-    printLinks(storedHtml, articleUrl(bookmark.url));
-
-    if (text === '') {
-      console.log(
-        `  ${pad('OUTCOME')}no readable body${html === undefined ? ' (error 1550)' : ''}`,
-      );
-    } else if (!options.dryRun) {
-      const outcome = await summarizePost(
-        {
-          publication,
-          title,
-          receivedAt,
-          wordCount,
-          text,
-          html: storedHtml,
-          canonicalUrl: articleUrl(bookmark.url),
-        },
-        { apiKey, model: options.model },
-      );
-      printSummary(options.model, outcome);
-    }
+    await runPost(
+      input,
+      options,
+      apiKey,
+      `no readable body${html === undefined ? ' (error 1550)' : ''}`,
+    );
     console.log('');
   }
   return true;
@@ -472,7 +647,9 @@ interface ResultRow {
     word_count: number;
     html_extracted: boolean;
   };
+  pick?: KindPick;
   outcome?: SummaryOutcome;
+  /** The summary call's cost; a pick's is not reported. */
   costUsd?: number | undefined;
 }
 
@@ -507,9 +684,10 @@ async function main(): Promise<void> {
     return;
   }
 
+  const model = options.pickOnly ? `${options.pickModel}, picks only` : options.model;
   if (options.instapaper) {
     console.log(
-      `reader eval — Instapaper To Reader${options.dryRun ? ', text only' : `, model ${options.model}`}`,
+      `reader eval — Instapaper To Reader${options.dryRun ? ', text only' : `, model ${model}`}`,
     );
     if (!(await runInstapaper(options, apiKey))) process.exitCode = 1;
     return;
@@ -520,7 +698,7 @@ async function main(): Promise<void> {
     // Deliberately the ONLY header line in fixtures mode, and free of anything that varies:
     // this stdout is diffed by the demo's `verify`.
     console.log(
-      `reader eval — ${String(READER_FIXTURES.length)} fixtures${options.dryRun ? ', extraction only' : `, model ${options.model}`}\n`,
+      `reader eval — ${String(READER_FIXTURES.length)} fixtures${options.dryRun ? ', extraction only' : `, model ${model}`}\n`,
     );
     candidates = READER_FIXTURES.map((fixture) => ({
       label: fixture.name,
@@ -528,7 +706,7 @@ async function main(): Promise<void> {
     }));
   } else {
     console.log(
-      `reader eval — mailbox${options.dryRun ? ', extraction only' : `, model ${options.model}`}`,
+      `reader eval — mailbox${options.dryRun ? ', extraction only' : `, model ${model}`}`,
     );
     candidates = await mailboxCandidates(options);
   }
@@ -541,6 +719,11 @@ async function main(): Promise<void> {
   for (const candidate of candidates) {
     const publication = publicationName(candidate.message);
     const post = extractPost(candidate.message, { name: publication });
+    const input = toSummaryInput(post, publication);
+    if (options.pickOnly) {
+      await runPickOnly(input, options, apiKey);
+      continue;
+    }
     printExtraction(candidate.label, publication, post);
 
     const row: ResultRow = {
@@ -555,22 +738,20 @@ async function main(): Promise<void> {
       },
     };
 
-    if (!options.dryRun) {
-      if (post.text === '') {
-        console.log(`  ${pad('OUTCOME')}skipped — no readable body`);
-      } else {
-        const outcome = await summarizePost(toSummaryInput(post, publication), {
-          apiKey,
-          model: options.model,
-        });
-        printSummary(options.model, outcome);
-        row.outcome = outcome;
-        const usage = 'usage' in outcome ? outcome.usage : undefined;
-        row.costUsd =
-          usage === undefined
-            ? undefined
-            : estimateCost(options.model, usage.inputTokens, usage.outputTokens);
-      }
+    const ran = await runPost(
+      input,
+      options,
+      apiKey,
+      options.dryRun ? undefined : 'skipped — no readable body',
+    );
+    if (ran.pick !== undefined) row.pick = ran.pick;
+    if (ran.outcome !== undefined) {
+      row.outcome = ran.outcome;
+      const usage = 'usage' in ran.outcome ? ran.outcome.usage : undefined;
+      row.costUsd =
+        usage === undefined
+          ? undefined
+          : estimateCost(options.model, usage.inputTokens, usage.outputTokens);
     }
 
     rows.push(row);
@@ -579,7 +760,8 @@ async function main(): Promise<void> {
 
   // `--dry-run` writes nothing and prints no path: the file's name is a timestamp, which would be
   // the one non-deterministic line in the output the demo diffs.
-  if (options.dryRun) return;
+  // A `--pick-only` run has already said everything it knows in its lines.
+  if (options.dryRun || options.pickOnly) return;
 
   const at = new Date().toISOString();
   const file = path.join(RESULTS_DIR, `${at.replaceAll(':', '-')}.json`);

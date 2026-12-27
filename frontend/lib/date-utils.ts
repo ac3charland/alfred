@@ -38,12 +38,24 @@ export function parseDueDate(iso: string): Date {
 
 /**
  * Format a `Date`'s local calendar date as `Mon D` (abbreviated month + day), e.g. `Aug 1`.
- * Used by the recurrence-rule summary for an absolute end date (`until Aug 1`); unlike
- * {@link formatDueDate} it is never relative ("Today"/"Tomorrow").
+ * Used by the weekly-plan picker; never relative ("Today"/"Tomorrow") and never adds a year.
  */
 export function formatMonthDay(iso: string): string {
   const date = parseDueDate(iso);
   return `${MONTHS[date.getMonth()] ?? ''} ${String(date.getDate())}`;
+}
+
+/**
+ * An absolute calendar date: `Mon D` inside the current year, `Mon D, YYYY` outside it
+ * (ALF-303), since a bare "Jan 5" reads as this year's. Never relative. The fallback for
+ * {@link formatDueDate} and the recurrence summary's end date (`until Jan 5, 2027`).
+ */
+export function formatCalendarDate(iso: string): string {
+  const date = parseDueDate(iso);
+  const year = date.getFullYear();
+  return year === new Date().getFullYear()
+    ? formatMonthDay(iso)
+    : `${formatMonthDay(iso)}, ${String(year)}`;
 }
 
 /** Build a `YYYY-MM-DD` string from local year / 0-based month / day numbers. */
@@ -133,7 +145,7 @@ export function todayISODate(): string {
  * Returns a human-readable label for an ISO due-date string.
  *  - "Today" if the date matches today's local date
  *  - "Tomorrow" / "Yesterday" for ±1 day
- *  - "Mon DD" (abbreviated month + day number) otherwise
+ *  - {@link formatCalendarDate} otherwise: "Mon D", plus ", YYYY" outside the current year
  */
 export function formatDueDate(iso: string): string {
   const date = parseDueDate(iso);
@@ -143,8 +155,7 @@ export function formatDueDate(iso: string): string {
   if (date.toDateString() === todayString) return 'Today';
   if (diffDays === 1) return 'Tomorrow';
   if (diffDays === -1) return 'Yesterday';
-  // Stryker disable next-line StringLiteral: AT_CEILING — `date.getMonth()` always returns 0-11, so MONTHS[month] is always defined; the `?? ''` fallback is dead code for the defensive impossible case.
-  return `${MONTHS[date.getMonth()] ?? ''} ${String(date.getDate())}`;
+  return formatCalendarDate(iso);
 }
 
 /**
@@ -173,4 +184,97 @@ export function isDueTodayOrOverdue(iso: string): boolean {
  */
 export function isDueToday(iso: string): boolean {
   return isDueTodayOrOverdue(iso) && !isDueDateOverdue(iso);
+}
+
+// ---------------------------------------------------------------------------
+// Due times — a wall-clock "floating" time beside a due date
+// ---------------------------------------------------------------------------
+//
+// `items.due_time` is a zone-less wall-clock time, meaningful only beside `due_date`: 3 PM means
+// 3 PM on whatever device reads it. The API speaks 24-hour `HH:MM`; PostgREST hands a `time`
+// back as `HH:MM:SS`, so every reader goes through {@link normalizeDueTime} before comparing.
+
+/**
+ * A stored due time as `HH:MM`, or null when the task has none. `undefined` reads as none too: a
+ * read path that predates the column (a `select i.*` view not yet recreated) yields `undefined`
+ * where the row type promises `string | null`.
+ */
+export function normalizeDueTime(time: string | null | undefined): string | null {
+  return time === null || time === undefined ? null : time.slice(0, 5);
+}
+
+/** Split an `HH:MM` (or `HH:MM:SS`) time into its hour and minute numbers. */
+function timeParts(time: string): { hour: number; minute: number } {
+  const [hour = '0', minute = '0'] = time.split(':');
+  return { hour: Number(hour), minute: Number(minute) };
+}
+
+/**
+ * A due time in the device's clock format, with the minutes dropped on the hour: en-US reads
+ * `15:00` as "3 PM" and `09:30` as "9:30 AM"; a 24-hour locale reads them "15" and "09:30".
+ * `locale` defaults to the runtime's own (tests pin it).
+ */
+export function formatDueTime(time: string, locale?: string): string {
+  const { hour, minute } = timeParts(time);
+  const format = new Intl.DateTimeFormat(locale, {
+    hour: 'numeric',
+    ...(minute !== 0 && { minute: '2-digit' }),
+  });
+  return format.format(new Date(2000, 0, 1, hour, minute));
+}
+
+/**
+ * An instant as a short local date and time — "Nov 21, 9:14 AM" in en-US — in the device's own
+ * zone and clock format. `locale` defaults to the runtime's own (tests pin it).
+ */
+export function formatShortDateTime(iso: string, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+/** A due chip's text: the date label ("Tomorrow"), plus the time when there is one. */
+export function formatDueLabel(date: string, time: string | null, locale?: string): string {
+  const day = formatDueDate(date);
+  return time === null ? day : `${day} ${formatDueTime(time, locale)}`;
+}
+
+/**
+ * The local instant a task falls due — the ordering key every task sort reads. A timed task falls
+ * due at its minute; an untimed one at the last millisecond of its day, so it sorts after that
+ * day's timed tasks ("by end of day") and still before anything due the next day.
+ */
+export function dueMoment(date: string, time: string | null): Date {
+  const day = parseDueDate(date);
+  if (time === null) {
+    return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999);
+  }
+  const { hour, minute } = timeParts(time);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute);
+}
+
+/**
+ * Whether a task is late at `now`. A timed task is late from its minute onward; an untimed one
+ * keeps the day rule — late only once its whole day has passed (see {@link isDueDateOverdue}).
+ */
+export function isPastDue(date: string, time: string | null, now: Date): boolean {
+  if (time === null) {
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return parseDueDate(date) < startOfToday;
+  }
+  return dueMoment(date, time) <= now;
+}
+
+/**
+ * The instant to judge lateness by while a timed surface may still be hydrating. A server renders
+ * with its own clock in its own zone, and React keeps server-rendered attributes through
+ * hydration, so a minute-precise band computed there would stick on screen until the next tick.
+ * Until hydration ends, judge by the start of `now`'s day instead — the day rule, which server and
+ * browser agree on — and switch to the real minute straight after.
+ */
+export function lateness(now: Date, hydrated: boolean): Date {
+  return hydrated ? now : new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
