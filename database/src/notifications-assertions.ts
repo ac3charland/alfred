@@ -785,6 +785,27 @@ async function runDigestClaimChecks(client: Client): Promise<AssertionResult[]> 
       },
     ),
     await attempt(
+      'a claim the Worker abandons while leased stays abandoned, and keeps its date',
+      async () => {
+        await reset(client);
+        const date = ymd(nextDay());
+        const start = chicago(date, '07:00');
+        const [claimed] = await claimDigest(client, start.toISOString());
+        if (claimed === undefined) throw new Error('nothing claimed');
+        // A send Telegram never answered: the Worker's write, which leaves the lease in place.
+        await client.query(
+          `update notifications set attempts = 1, abandoned_at = $2 where id = $1`,
+          [claimed.id, at(start, 1)],
+        );
+        for (const now of minutes(at(start, 1), at(start, 70))) {
+          expectCount(await claimDigest(client, now), 0, now);
+        }
+        const row = await expectOneDigest(client, date, 'after an unanswered send');
+        if (row.attempts !== 1 || row.sent_at !== null) throw new Error(JSON.stringify(row));
+        return 'never re-handed, and no second digest for the date';
+      },
+    ),
+    await attempt(
       'spring forward and fall back each deliver one digest, at 07:00 local',
       async () => {
         const days = [
