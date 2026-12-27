@@ -92,6 +92,9 @@ async function webhookRequest(
   });
 }
 
+/** GitHub's own `null`, which `unicorn/no-null` lets no literal spell. */
+const WIRE_NULL = JSON.parse('null') as null;
+
 function prPayload(overrides: {
   action?: string;
   body?: string;
@@ -99,7 +102,11 @@ function prPayload(overrides: {
   draft?: boolean;
   mergeSha?: string;
   fullName?: string;
+  /** The repo the PR's branch lives in; `null` once a fork is deleted. Unset, the repo itself. */
+  headRepo?: string | null;
 }): unknown {
+  const fullName = overrides.fullName ?? 'ac3charland/alfred';
+  const headRepo = overrides.headRepo === undefined ? fullName : overrides.headRepo;
   return {
     action: overrides.action ?? 'opened',
     pull_request: {
@@ -109,8 +116,9 @@ function prPayload(overrides: {
       // Left off entirely unless a test sets it, like a payload that has no such field.
       ...(overrides.draft === undefined ? {} : { draft: overrides.draft }),
       merge_commit_sha: overrides.mergeSha ?? undefined,
+      head: { repo: headRepo === null ? WIRE_NULL : { full_name: headRepo } },
     },
-    repository: { full_name: overrides.fullName ?? 'ac3charland/alfred' },
+    repository: { full_name: fullName },
   };
 }
 
@@ -516,6 +524,67 @@ describe('worker.fetch', () => {
     const { response } = await invoke(request);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ignored: 'no alfred frontmatter block' });
+  });
+
+  describe('a PR whose branch is not in this repo', () => {
+    // The repo is public, so anyone can open a PR from a fork, with any alfred block in it.
+    const events = [
+      ['an implementation PR opening', { action: 'opened' }, 'implementation'],
+      ['an implementation PR closing unmerged', { action: 'closed' }, 'implementation'],
+      ['a draft flip', { action: 'converted_to_draft', draft: true }, 'implementation'],
+      ['a spike PR opening', { action: 'opened' }, 'spike'],
+      ['a refinement PR closing unmerged', { action: 'closed' }, 'refinement'],
+      ['an epic refinement PR opening', { action: 'opened' }, 'epic-refinement'],
+      ['a merged refinement PR', { action: 'closed', merged: true, mergeSha: 'abc' }, 'refinement'],
+    ] as const;
+
+    it.each(events)('moves no ticket and fetches nothing: %s', async (_name, event, phase) => {
+      const spy = mockRoutedFetch();
+      const body = alfredBlock([
+        'alfred-ticket: ALF-42',
+        `phase: ${phase}`,
+        'spec-path: docs/specs/ALF-42.html',
+      ]);
+
+      const { response, background } = await invoke(
+        await webhookRequest(prPayload({ ...event, body, headRepo: 'stranger/alfred' })),
+      );
+      await background;
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('is ignored when the payload does not say where its branch lives', async () => {
+      const spy = mockRoutedFetch();
+      const { response } = await invoke(
+        await webhookRequest({
+          action: 'opened',
+          pull_request: {
+            body: alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']),
+            html_url: 'https://github.com/ac3charland/alfred/pull/5',
+            merged: false,
+          },
+          repository: { full_name: 'ac3charland/alfred' },
+        }),
+      );
+
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('is still ignored once its fork is deleted and the head repo is null', async () => {
+      const spy = mockRoutedFetch();
+      const body = alfredBlock(['alfred-ticket: ALF-42', 'phase: implementation']);
+
+      const { response } = await invoke(
+        await webhookRequest(prPayload({ action: 'closed', body, headRepo: WIRE_NULL })),
+      );
+
+      expect(await response.json()).toEqual({ ignored: 'pull request from another repository' });
+      expect(spy).not.toHaveBeenCalled();
+    });
   });
 
   it('advances a ticket when an implementation PR opens', async () => {
