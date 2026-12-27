@@ -52,6 +52,15 @@ const codeItems = [
   }),
 ];
 
+/** A promise the test resolves by hand, to hold a request on the wire. */
+function makeGate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
+}
+
 test('renders the Backlog at /code/backlog, ranked by priority', async ({ page, seed }) => {
   await seed({ projects: [project], epics: [epic], items, codeItems });
   await page.goto('/code/backlog');
@@ -400,4 +409,55 @@ test('opens a story modal on its project board from a Backlog row', async ({ pag
   // Closing the modal clears the ?story= param and stays on the board.
   await dialog.getByRole('button', { name: /close/i }).click();
   await expect(page).toHaveURL('/code/p1');
+});
+
+test('a slow reply to one click never drags the row back past the next (ALF-250)', async ({
+  page,
+  seed,
+}) => {
+  await seed({ projects: [project], epics: [epic], items, codeItems });
+  // Hold the first swap on the wire until the second click has landed on screen.
+  const firstSwapGate = makeGate();
+  let swaps = 0;
+  await page.route('**/api/code/reorder', async (route) => {
+    swaps += 1;
+    if (swaps === 1) await firstSwapGate.opened;
+    await route.continue();
+  });
+  await page.goto('/code/backlog');
+  const rows = page.getByRole('listitem');
+  await expect(rows.nth(0)).toContainText('ALF-3');
+
+  const firstSwap = page.waitForRequest('**/api/code/reorder');
+  await page.getByRole('button', { name: 'Move ALF-3 down' }).click();
+  await firstSwap;
+  await page.getByRole('button', { name: 'Move ALF-3 down' }).click();
+  await expect(rows.nth(2)).toContainText('ALF-3');
+
+  // From here on the screen already shows what was asked for, so ALF-3 must never leave the
+  // bottom again — not even for the frame between the two replies.
+  await page.evaluate(() => {
+    const list = document.querySelector('li')?.parentElement;
+    if (!list) throw new Error('no Backlog list');
+    new MutationObserver(() => {
+      if (!list.lastElementChild?.textContent.includes('ALF-3')) {
+        document.body.dataset['draggedBack'] = 'true';
+      }
+    }).observe(list, { childList: true });
+  });
+  const secondReply = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/code/reorder') &&
+      (response.request().postData() ?? '').includes('ALF-5'),
+  );
+  firstSwapGate.open();
+  const reply = await secondReply;
+  await reply.finished();
+  await expect(rows.nth(2)).toContainText('ALF-3');
+  await expect(page.locator('body')).not.toHaveAttribute('data-dragged-back');
+
+  await page.reload();
+  await expect(rows.nth(0)).toContainText('ALF-4');
+  await expect(rows.nth(1)).toContainText('ALF-5');
+  await expect(rows.nth(2)).toContainText('ALF-3');
 });

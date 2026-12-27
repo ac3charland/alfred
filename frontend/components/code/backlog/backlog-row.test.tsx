@@ -78,7 +78,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
   const applyMove = makeApplyMoveStub(moveReturns);
   const commitMove = jest.fn().mockResolvedValue(undefined);
 
-  render(
+  const { unmount } = render(
     <ul>
       <BacklogRow
         story={makeStory()}
@@ -107,6 +107,7 @@ function renderRow(props: Partial<React.ComponentProps<typeof BacklogRow>> = {})
     applyMove,
     commitMove,
     moveReturns,
+    unmount,
   };
 }
 
@@ -330,6 +331,20 @@ describe('BacklogRow', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('sends clicks still inside their debounce when the row leaves the screen (ALF-250)', async () => {
+    const user = userEvent.setup();
+    const { commitReorder, reorderReturns, commitMove, commitMoveInProject, unmount } = renderRow();
+
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 up' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
+    await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
+    unmount();
+
+    expect(commitReorder).toHaveBeenCalledWith(reorderReturns);
+    expect(commitMoveInProject).toHaveBeenCalledWith('ALF-1', true, 1);
+    expect(commitMove).toHaveBeenCalledWith('ALF-1', true, 1);
   });
 
   // ── Mobile card layout (ALF-86): full-width wrapping title + badge footer + big tap targets ──

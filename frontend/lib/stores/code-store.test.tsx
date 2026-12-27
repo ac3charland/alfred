@@ -327,6 +327,30 @@ function unwrap<T>(value: T | null): T {
   return value;
 }
 
+/** The sidecar row a priority write returns (or Realtime echoes) for story `i<n>` / `ALF-<n>`. */
+function rankRow(itemId: string, priority: number): CodeItem {
+  return makeSavedSidecar({ item_id: itemId, ref: itemId.replace('i', 'ALF-'), priority });
+}
+
+/** A reply the test releases when it chooses, so clicks can land while it is in flight. */
+function deferredReply() {
+  let resolve!: (rows: CodeItem[]) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<CodeItem[]>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Let an in-flight reply, and whatever it triggers, run to completion. */
+async function settle(release: () => void) {
+  await act(async () => {
+    release();
+    await new Promise((done) => setTimeout(done, 0));
+  });
+}
+
 describe('code-store', () => {
   describe('HAPPY_PATH_STATES', () => {
     it('lists the six happy-path states in board order and excludes the escape states', () => {
@@ -2230,6 +2254,175 @@ describe('code-store', () => {
         // The first swap already committed server-side (i1↔i2 stays applied); the second (failed)
         // swap rolls back, so ALF-3 is restored to its original priority.
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
+      });
+    });
+
+    describe('the screen is ahead of the server while ranks are still syncing (ALF-250)', () => {
+      const epic = makeEpic('e1', 'p1');
+      const first = makeStory('i1', 'e1', 'p1', { ref: 'ALF-1', priority: 1 });
+      const second = makeStory('i2', 'e1', 'p1', { ref: 'ALF-2', priority: 2 });
+      const third = makeStory('i3', 'e1', 'p1', { ref: 'ALF-3', priority: 3 });
+      const stories = [first, second, third];
+
+      function renderRanking() {
+        const view = renderHook(
+          () => ({
+            actions: useCodeActions(),
+            backlog: useBacklog({ statuses: ALL_FACTORY_STATES }),
+          }),
+          { wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories }) },
+        );
+        const click = (ref: string, neighbourRef: string) => {
+          let step!: NonNullable<ReturnType<CodeActions['applyReorderOptimistic']>>;
+          act(() => {
+            step = unwrap(view.result.current.actions.applyReorderOptimistic(ref, neighbourRef));
+          });
+          return step;
+        };
+        const commit = async (...steps: ReturnType<typeof click>[]) => {
+          await act(async () => {
+            void view.result.current.actions.commitReorderBatch(steps);
+            await Promise.resolve();
+          });
+        };
+        const order = () => view.result.current.backlog.map((story) => story.ref);
+        return { ...view, click, commit, order };
+      }
+
+      beforeEach(() => {
+        mockListCode.mockReset();
+      });
+
+      it("an earlier click's reply does not undo a later click that has not been sent yet", async () => {
+        const reply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise);
+        const { click, commit, order } = renderRanking();
+
+        const stepOne = click('ALF-1', 'ALF-2');
+        await commit(stepOne);
+        click('ALF-1', 'ALF-3'); // still inside its debounce window
+        await settle(() => {
+          reply.resolve([rankRow('i1', 2), rankRow('i2', 1)]);
+        });
+
+        expect(order()).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it("a burst's first reply does not undo the rest of the burst", async () => {
+        const reply = deferredReply();
+        const nextReply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise).mockReturnValueOnce(nextReply.promise);
+        const { click, commit, order } = renderRanking();
+
+        const stepOne = click('ALF-1', 'ALF-2');
+        const stepTwo = click('ALF-1', 'ALF-3');
+        await commit(stepOne, stepTwo);
+        await settle(() => {
+          reply.resolve([rankRow('i1', 2), rankRow('i2', 1)]);
+        });
+
+        expect(order()).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it('sends one burst at a time, so the server applies the swaps in the order they were clicked', async () => {
+        const reply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise).mockResolvedValue([]);
+        const { click, commit } = renderRanking();
+
+        await commit(click('ALF-1', 'ALF-2'));
+        await commit(click('ALF-1', 'ALF-3'));
+        expect(mockReorderCode).toHaveBeenCalledTimes(1);
+
+        await settle(() => {
+          reply.resolve([rankRow('i1', 2), rankRow('i2', 1)]);
+        });
+        expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
+      });
+
+      it('a Realtime echo does not overwrite a rank that is still syncing, but delivers the rest', async () => {
+        mockReorderCode.mockReturnValue(deferredReply().promise);
+        const { click, commit, order, result } = renderRanking();
+
+        await commit(click('ALF-1', 'ALF-2'));
+        act(() => {
+          mockRealtimeHandler?.({
+            new: makeSavedSidecar({
+              item_id: 'i1',
+              ref: 'ALF-1',
+              priority: -5,
+              factory_state: 'ready_for_dev',
+            }),
+          });
+        });
+
+        expect(order()).toEqual(['ALF-2', 'ALF-1', 'ALF-3']);
+        expect(result.current.backlog[1]?.factory_state).toBe('ready_for_dev');
+      });
+
+      it("re-reads the ranks once everything has synced, if it set any of the server's aside", async () => {
+        const reply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise);
+        mockListCode.mockResolvedValue([
+          { ...first, priority: 30 },
+          { ...second, priority: 10 },
+          { ...third, priority: 5 },
+        ]);
+        const { click, commit, order } = renderRanking();
+
+        await commit(click('ALF-1', 'ALF-2'));
+        // A respace elsewhere renumbers the ranks mid-flight.
+        act(() => {
+          mockRealtimeHandler?.({ new: rankRow('i3', 20) });
+        });
+        expect(mockListCode).not.toHaveBeenCalled();
+        await settle(() => {
+          reply.resolve([rankRow('i1', 30), rankRow('i2', 10)]);
+        });
+
+        expect(mockListCode).toHaveBeenCalledTimes(1);
+        expect(order()).toEqual(['ALF-3', 'ALF-2', 'ALF-1']);
+      });
+
+      it('re-reads the ranks after a failed write rather than trusting its rollback', async () => {
+        const reply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise);
+        mockListCode.mockResolvedValue([
+          { ...first, priority: 2 },
+          { ...second, priority: 1 },
+          { ...third, priority: 3 },
+        ]);
+        const { click, commit, order } = renderRanking();
+
+        await commit(click('ALF-1', 'ALF-2'));
+        // The swap committed, but its reply never arrived.
+        await settle(() => {
+          reply.reject(new Error('connection lost'));
+        });
+
+        expect(order()).toEqual(['ALF-2', 'ALF-1', 'ALF-3']);
+      });
+
+      it('a jump waits its turn behind a swap, and its pending click survives the swap’s reply', async () => {
+        const reply = deferredReply();
+        mockReorderCode.mockReturnValueOnce(reply.promise);
+        mockMoveCode.mockResolvedValue([rankRow('i3', 0)]);
+        const { click, commit, order, result } = renderRanking();
+
+        await commit(click('ALF-1', 'ALF-2'));
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
+        });
+        await act(async () => {
+          void result.current.actions.commitMove('ALF-3', true, 3);
+          await Promise.resolve();
+        });
+        expect(mockMoveCode).not.toHaveBeenCalled();
+        await settle(() => {
+          reply.resolve([rankRow('i1', 2), rankRow('i2', 1)]);
+        });
+
+        expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
+        expect(order()).toEqual(['ALF-3', 'ALF-2', 'ALF-1']);
       });
     });
 

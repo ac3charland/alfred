@@ -102,6 +102,29 @@ describe('useDebouncedCallback', () => {
     }
   });
 
+  it('runs a pending call on unmount, once and with its args, when told to flush', () => {
+    jest.useFakeTimers();
+    try {
+      const callback = jest.fn();
+      const { result, unmount } = renderHook(() =>
+        useDebouncedCallback(callback, 200, { flushOnUnmount: true }),
+      );
+
+      act(() => {
+        result.current('a');
+      });
+      unmount();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith('a');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('always invokes the latest callback identity, not a stale closure', () => {
     jest.useFakeTimers();
     try {
