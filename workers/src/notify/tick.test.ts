@@ -106,6 +106,14 @@ const status =
   (): Response =>
     Response.json(body, { status: code });
 
+/** What a Worker's `AbortSignal.timeout` rejects a fetch with when Telegram is too slow to answer. */
+const timeoutError = (): DOMException =>
+  new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+const TIMEOUT_ERROR = 'TimeoutError: The operation was aborted due to timeout';
+const timeout = (): Response => {
+  throw timeoutError();
+};
+
 const sends = (calls: Call[]): Call[] => calls.filter((call) => call.url.includes('telegram'));
 const patches = (calls: Call[]): Call[] => calls.filter((call) => call.method === 'PATCH');
 
@@ -271,6 +279,57 @@ describe('runNotifyTick — failures', () => {
     ]);
     expect(result.aborted).toBe(true);
     expect(error).toHaveBeenCalledWith(`${SYSTEMIC_FAILURE}: HTTP ${String(code)}: nope`);
+  });
+
+  it('never resends a ping whose send timed out — Telegram may have delivered it', async () => {
+    // ALF-345: the 7:00 digest's send timed out after Telegram had delivered it; counted as a
+    // transient failure and released, it was rebuilt and sent again at 7:01.
+    const { calls } = mockWorld([asap('n1'), asap('n2')], [timeout]);
+
+    const result = await runNotifyTick(env, NOW);
+
+    expect(sends(calls)).toHaveLength(1);
+    // n1 is abandoned on the spot, with the reason; n2 is handed back untouched for the next tick.
+    expect(patches(calls).map((call) => [decodeURIComponent(call.url), call.body])).toEqual([
+      [
+        expect.stringContaining('id=eq.n1') as unknown,
+        {
+          attempts: 1,
+          last_error: `unconfirmed: ${TIMEOUT_ERROR}`,
+          abandoned_at: expect.any(String) as unknown,
+          leased_at: WIRE_NULL,
+        },
+      ],
+      [expect.stringContaining('id=in.(n2)') as unknown, { leased_at: WIRE_NULL }],
+    ]);
+    expect(result).toMatchObject({ sent: 0, failed: 1, abandoned: 1 });
+    expect(result.failures).toEqual([
+      `comms_asap n1: unconfirmed: ${TIMEOUT_ERROR}`,
+      'unconfirmed send — the rest wait for the next tick',
+    ]);
+  });
+
+  it('never releases a timed-out ping whose abandonment failed to record', async () => {
+    const calls: Call[] = [];
+    spyOnFetch().mockImplementation((input: FetchInput, init?: FetchInit) => {
+      const url = input as string;
+      calls.push({
+        url: decodeURIComponent(url),
+        method: init?.method ?? 'GET',
+        body: JSON.parse((init?.body ?? '{}') as string) as Record<string, unknown>,
+      });
+      if (url.includes('/rpc/')) return Promise.resolve(Response.json([asap('n1'), asap('n2')]));
+      if (url.includes('telegram')) return Promise.reject(timeoutError());
+      if (url.includes('id=eq.n1')) return Promise.resolve(new Response('down', { status: 503 }));
+      return Promise.resolve(Response.json([{}]));
+    });
+
+    const result = await runNotifyTick(env, NOW);
+
+    expect(result.failures[0]).toContain('record failed');
+    // Left leased, n1 is abandoned when its lease runs out — never retried.
+    const released = patches(calls).filter((call) => !('abandoned_at' in call.body));
+    expect(released.map((call) => call.url)).toEqual([expect.stringContaining('id=in.(n2)')]);
   });
 
   it('counts a claim that came back without its fields rather than sending a blank ping', async () => {

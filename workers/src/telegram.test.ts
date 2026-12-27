@@ -123,7 +123,7 @@ describe('sendTelegram', () => {
     });
   });
 
-  it('counts a network failure as transient, with the token scrubbed from its message', async () => {
+  it('calls a network failure unconfirmed, with the token scrubbed from its message', async () => {
     // Some runtimes build a fetch error's message from the URL — which carries the token.
     spyOnFetch().mockRejectedValue(
       new TypeError(`fetch failed: https://api.telegram.org/bot${TOKEN}/sendMessage`),
@@ -132,10 +132,37 @@ describe('sendTelegram', () => {
     const { outcome } = await sendTelegram(env, 'h', 'p');
 
     expect(outcome).toEqual({
-      kind: 'transient',
+      kind: 'unconfirmed',
       error: 'TypeError: fetch failed: https://api.telegram.org/bot<redacted>/sendMessage',
     });
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+  });
+
+  it('calls a timed-out send unconfirmed — Telegram may have delivered it', async () => {
+    spyOnFetch().mockRejectedValue(
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+    );
+
+    await expect(sendTelegram(env, 'h', 'p')).resolves.toEqual({
+      outcome: {
+        kind: 'unconfirmed',
+        error: 'TimeoutError: The operation was aborted due to timeout',
+      },
+      requests: 1,
+    });
+  });
+
+  it('calls a plain-text resend that never answers unconfirmed too', async () => {
+    spyOnFetch()
+      .mockResolvedValueOnce(
+        reply(400, { ok: false, description: "Bad Request: can't parse entities" }),
+      )
+      .mockRejectedValueOnce(new TypeError('Network connection lost.'));
+
+    await expect(sendTelegram(env, '<b>hi</b>', 'hi')).resolves.toEqual({
+      outcome: { kind: 'unconfirmed', error: 'TypeError: Network connection lost.' },
+      requests: 2,
+    });
   });
 
   it('times a hung request out rather than holding the tick', async () => {

@@ -100,6 +100,33 @@ export async function recordFailedAttempt(
 }
 
 /**
+ * Abandon a claim whose send got no answer: Telegram may have delivered it, so it is counted,
+ * stamped abandoned and never retried — at most once. `attempts` is the count it came back with.
+ */
+export async function abandonUnconfirmed(
+  env: SupabaseEnv,
+  id: string,
+  attempts: number,
+  error: string,
+  at: Date,
+): Promise<void> {
+  await fetchJson<unknown[]>(
+    env,
+    restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        attempts: attempts + 1,
+        last_error: error,
+        abandoned_at: at.toISOString(),
+        leased_at: JSON_NULL,
+      }),
+    },
+    `PATCH notifications (${id})`,
+  );
+}
+
+/**
  * Hand claims back unsent and uncounted — the ones a tick was given but never got to, or stopped
  * on (a rate limit, a systemic failure) — so the next tick retries them. A claim left leased is
  * abandoned once its lease runs out: the RPC reads an unreleased lease as "may have been sent".
