@@ -157,7 +157,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 #p2:has([value=c]:checked) [data-opt]:not([data-opt=c]),#p2:has([value=d]:checked) [data-opt]:not([data-opt=d]),
 #p2:has([value=e]:checked) [data-opt]:not([data-opt=e]),#p2:has([value=f]:checked) [data-opt]:not([data-opt=f]),
 #p3:has([value=a]:checked) [data-opt]:not([data-opt=a]),#p3:has([value=b]:checked) [data-opt]:not([data-opt=b]),
-#p3:has([value=c]:checked) [data-opt]:not([data-opt=c]),
+#p3:has([value=c]:checked) [data-opt]:not([data-opt=c]),#p3:has([value=d]:checked) [data-opt]:not([data-opt=d]),
 #p4:has([value=a]:checked) [data-opt]:not([data-opt=a]),#p4:has([value=b]:checked) [data-opt]:not([data-opt=b]){display:none}
 /* Plate I is the whole view, so it takes the page's full width; its caption drops below. */
 #p1 .mount{grid-column:1/-1}
@@ -210,6 +210,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 .app .bt{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid transparent;border-radius:4px;font-size:12px;font-weight:500;white-space:nowrap;color:var(--fg)}
 .app .bt.o{border-color:var(--bd)}
 .app .bt.t{background:var(--t);color:var(--bg)}
+.app .bt.b{border-color:rgba(96,165,250,.4);background:rgba(96,165,250,.1);color:var(--b)}
 .app .bt.q{color:var(--mfg);font-weight:400}
 .app .bt.off{opacity:.5}
 .app .kc{border:1px solid var(--bd);border-radius:4px;background:var(--bg);color:var(--mfg);padding:2px 4px;font:400 10px/12px var(--mono)}
@@ -294,6 +295,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 <symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
 <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 </svg>
 
 <section id="brief" data-fold="above">
@@ -305,15 +307,15 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <span class="stamp"></span>
   </div>
   <h1><span class="ref"><small>ALF<span class="hy">-</span></small>379</span><span class="sep"> — </span><span class="ttl">Unread specs and spikes, listed in the Reader</span></h1>
-  <p class="change" id="change">The Reader gains a Specs &amp; spikes list: every unread spec and findings document from your code projects, readable in alfred, with Implement, action items for the Inbox, and Mark read.</p>
-  <p class="revised" id="revised">Revised 2026-12-27: D1 to D4 settled as proposed (your review); Plate I keeps only the two-group layout; the menu label is confirmed.</p>
+  <p class="change" id="change">The Reader gains a Specs &amp; spikes list: specs once their PR opens, spikes once theirs merges, readable in alfred, with Implement, action items for the Inbox, and Mark read.</p>
+  <p class="revised" id="revised">Revised 2026-12-27: D5 now lists specs from the moment their PR opens, and new commits update them (your review); Plates I to IV gain specs in review; the two groups are headed Specs and Spikes.</p>
 </header>
 
 <section class="sec" id="decisions">
   <h2 class="side">Decisions</h2>
   <ol class="list">
     <li data-state="settled"><h3><a class="tag" href="#d1">D1</a>How is the list arranged?</h3>
-      <p class="pick">Two groups, Specs to build then Spikes to read; newest first in each.</p></li>
+      <p class="pick">Two groups, Specs then Spikes; newest first in each.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d2">D2</a>How do spike PRs merge themselves?</h3>
       <p class="pick">The session turns on auto-merge; a workflow keeps waiting branches current with main.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d3">D3</a>What clears a spec from Unread?</h3>
@@ -321,7 +323,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <li data-state="settled"><h3><a class="tag" href="#d4">D4</a>Where do a spike’s action items go?</h3>
       <p class="pick">The ones you tick go to the Inbox, with the project already set.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d5">D5</a>When does a document appear?</h3>
-      <p class="pick">When its PR merges. Spike PRs merge themselves once CI is green.</p></li>
+      <p class="pick">Specs when their PR opens, so you can review them; spikes when theirs merges.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d6">D6</a>Where do you read and mark it?</h3>
       <p class="pick">Full screen in alfred. Marking read commits nothing to the project’s repo.</p></li>
   </ol>
@@ -331,13 +333,19 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 <section id="plates" aria-label="What you’ll see">
   <figure class="plate" id="p1">
     <div class="mount">
-      <div class="app" role="img" aria-label="The Specs and spikes view beside the Reader's navigation: two specs with Implement buttons, then three spikes with action-item counts">
+      <div class="app" role="img" aria-label="The Specs and spikes view beside the Reader's navigation: a spec in review with a Review PR button, two merged specs with Implement buttons, then three spikes with action-item counts">
 <div class="shell">
-<div class="nv"><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-book-open"/></svg><span>Reading list</span><span class="cnt">6</span></div><div class="nl on"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg><span>Specs &amp; spikes</span><span class="cnt">5</span></div><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive</span></div><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-newspaper"/></svg><span>Publications</span></div></div>
+<div class="nv"><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-book-open"/></svg><span>Reading list</span><span class="cnt">4</span></div><div class="nl on"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg><span>Specs &amp; spikes</span><span class="cnt">6</span></div><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive</span></div><div class="nl"><svg class="ic" aria-hidden="true"><use href="#i-newspaper"/></svg><span>Publications</span></div></div>
 <div class="mn">
-<div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">5 to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
+<div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">6 to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
 <div class="flow">
-<div class="grp"><p class="gh">Specs to build · 2</p>
+<div class="grp"><p class="gh">Specs · 3</p>
+<div class="rw">
+  <div class="eb"><span class="rf">ALF-374</span><span>Dec 24</span><span class="bg w">In review</span></div>
+  <p class="hd">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</p>
+  <p class="gi">On a phone, picking an epic, or any other value from a row’s ⋯ menu or chips, opens a list that fits the screen, scrolls and has thumb-sized rows.</p>
+  <div class="vb"><span class="bt o">Read</span><span class="bt b"><svg class="ic" aria-hidden="true"><use href="#i-external-link"/></svg>Review PR</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
+</div>
 <div class="rw">
   <div class="eb"><span class="rf">ALF-211</span><span>Dec 22</span></div>
   <p class="hd">Inbox LLM triages code items for refinement</p>
@@ -351,7 +359,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <div class="vb"><span class="bt o">Read</span><span class="bt t">Implement</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
 </div>
-<div class="grp"><p class="gh">Spikes to read · 3</p>
+<div class="grp"><p class="gh">Spikes · 3</p>
 <div class="rw">
   <div class="eb"><span class="rf">ALF-351</span><span>Dec 24</span></div>
   <p class="hd">Consolidate Cloudflare cron triggers to one every-minute trigger</p>
@@ -376,7 +384,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 </div>
       </div>
     </div>
-    <figcaption><b>Plate I.</b>The new view, at desktop width; HBR is an invented second project, and the dates and counts are examples. A ref opens the ticket on its board, a title opens the document, and the last link opens the Claude Code session that wrote it. The bottom row is a spike from before tickets, so it has neither ref nor session.</figcaption>
+    <figcaption><b>Plate I.</b>The new view, at desktop width; HBR is an invented second project, and the dates and counts are examples. A spec marked In review has an open PR: you read it here, answer on the PR or in the session, and new commits update it here. When it merges, Review PR becomes Implement. A ref opens the ticket on its board, a title opens the document, and the last link opens the Claude Code session that wrote it. The bottom row is a spike from before tickets, so it has neither ref nor session.</figcaption>
   </figure>
 
   <figure class="plate" id="p2">
@@ -389,7 +397,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
       <label><input type="radio" name="p2" value="f">Empty</label>
     </fieldset>
     <div class="mount">
-      <div class="app" role="img" aria-label="Row states: action items being ticked, one sent, summaries pending, failed and refused, an updated spike with the Add to Inbox field open, the Read tab, and the empty view">
+      <div class="app" role="img" aria-label="Row states: action items being ticked, one sent, summaries pending, failed and refused, an updated spec and spike with the Add to Inbox field open, the Read tab, and the empty view">
 <div data-opt="a" class="pad"><div class="rw open sel">
   <div class="eb"><span class="rf">ALF-351</span><span>Dec 24</span></div>
   <p class="hd">Consolidate Cloudflare cron triggers to one every-minute trigger</p>
@@ -425,7 +433,13 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <div class="vb"><span class="bt o">Read</span><span class="bt o"><svg class="ic" aria-hidden="true"><use href="#i-refresh-cw"/></svg>Retry summary</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Spike session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
 </div>
-<div data-opt="d" class="pad"><div class="rw">
+<div data-opt="d" class="pad flow"><div class="rw">
+  <div class="eb"><span class="rf">ALF-374</span><span>Dec 24</span><span class="bg w">In review</span><span class="bg c">Updated</span></div>
+  <p class="hd">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</p>
+  <p class="gi">On a phone, picking an epic, or any other value from a row’s ⋯ menu or chips, opens a list that fits the screen, scrolls and has thumb-sized rows.</p>
+  <div class="vb"><span class="bt o">Read</span><span class="bt b"><svg class="ic" aria-hidden="true"><use href="#i-external-link"/></svg>Review PR</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
+</div>
+<div class="rw">
   <div class="eb"><span class="rf">ALF-312</span><span>Dec 26</span><span class="bg c">Updated</span></div>
   <p class="hd">Would medium have done the stories I ran at Extra?</p>
   <p class="gi">Yes. Both stories replayed at medium came out correct, for 42% and 63% of Extra’s cost. Launch at medium, and pick Extra only for a reason you can name.</p>
@@ -454,23 +468,25 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 </div>
 </div></div>
 <div data-opt="f" class="pad"><div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">Nothing to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
-<div class="mt2"><p>Nothing to read</p><p>Specs and spikes land here when their PRs merge.</p></div><div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">Nothing read yet</p></div></div><div class="tgs"><span class="tg">Unread</span><span class="tg on">Read</span></div></div>
+<div class="mt2"><p>Nothing to read</p><p>Specs land here when their PR opens, spikes when theirs merges.</p></div><div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">Nothing read yet</p></div></div><div class="tgs"><span class="tg">Unread</span><span class="tg on">Read</span></div></div>
 <div class="mt2" style="padding:40px 16px"><p>Nothing read yet</p></div></div>
       </div>
     </div>
-    <figcaption><b>Plate II.</b>A row’s states. Small keycaps show on the row the keyboard is on. <i>Updated</i> means the findings changed after you’d read them, so the row came back. In the Read tab, a spec you haven’t built keeps Implement, and one that’s been built shows its status.</figcaption>
+    <figcaption><b>Plate II.</b>A row’s states. Small keycaps show on the row the keyboard is on. <i>Updated</i> means the document changed since you last looked: a spec revised after your feedback, or findings corrected later. In the Read tab, a spec you haven’t built keeps Implement, and one that’s been built shows its status.</figcaption>
   </figure>
 
   <figure class="plate" id="p3">
     <fieldset class="switch"><legend>States</legend>
       <label><input type="radio" name="p3" value="a" checked>A spike</label>
-      <label><input type="radio" name="p3" value="b">A spec</label>
+      <label><input type="radio" name="p3" value="d">A spec in review</label>
+      <label><input type="radio" name="p3" value="b">A merged spec</label>
       <label><input type="radio" name="p3" value="c">Won’t load</label>
     </fieldset>
     <div class="mount">
-      <div class="app" role="img" aria-label="The full-screen document viewer with Mark read in its header, Implement too for a spec, and the failed-to-load state">
+      <div class="app" role="img" aria-label="The full-screen document viewer with Mark read in its header, Review PR or Implement too for a spec, and the failed-to-load state">
 <div data-opt="a"><div class="vw"><div class="vb1"><span class="tt1">Consolidate Cloudflare cron triggers to one every-minute trigger</span><span class="bt o">Mark read</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc"><p class="d0">alfred · Spike findings · ALF-351</p><p class="d1">Consolidate Cloudflare cron triggers to one every-minute trigger</p><p class="d2">Yes, one trigger can replace all five, but only if each due unit still gets its own invocation, because merging them into one run would exhaust the 50-subrequest budget.</p><p class="d3"><b>Where we landed.</b> Don’t run the units in one handler. Make the minute trigger a thin dispatcher: derive the due units from the scheduled time and hand each to the Worker itself as a separate invocation. Probe that first…</p></div></div></div>
 <div data-opt="b"><div class="vw"><div class="vb1"><span class="tt1">Inbox LLM triages code items for refinement</span><span class="bt t">Implement</span><span class="bt o">Mark read</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc"><p class="d0">alfred · Refinement spec · ALF-211</p><p class="d1">Inbox LLM triages code items for refinement</p><p class="d2">The Inbox classifier also guesses whether a code capture needs a spec; the guess shows as an editable badge on the row, and Dispatch lands the story in the lane it names.</p><p class="d3"><b>D1 · Which answers wear a badge?</b> Both “Needs refinement” and “Skip refinement”…<br><b>D2 · Does Dispatch act on it?</b> Yes: “Skip refinement” enters at Ready for Dev…</p></div></div></div>
+<div data-opt="d"><div class="vw"><div class="vb1"><span class="tt1">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</span><span class="bt b"><svg class="ic" aria-hidden="true"><use href="#i-external-link"/></svg>Review PR</span><span class="bt o">Mark read</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc"><p class="d0">alfred · Refinement spec · ALF-374</p><p class="d1">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</p><p class="d2">On a phone, picking an epic, or any other value from a row’s ⋯ menu or chips, opens a list that fits the screen, scrolls and has thumb-sized rows.</p><p class="d3"><b>Decisions.</b> Each one with its options, waiting for your answer…</p></div></div></div>
 <div data-opt="c"><div class="vw"><div class="vb1"><span class="tt1">Consolidate Cloudflare cron triggers to one every-minute trigger</span><span class="bt o">Mark read</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc" style="font-family:inherit"><div class="mt2" style="padding:56px 0"><p style="color:#8a96a8">Couldn’t load this document</p><p>It may still be on its way from GitHub. Try again, or read it there.</p><div class="vb" style="justify-content:center;margin-top:16px"><span class="bt o"><svg class="ic" aria-hidden="true"><use href="#i-refresh-cw"/></svg>Try again</span><span class="bt q">Open on GitHub<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div></div></div></div></div>
       </div>
     </div>
@@ -484,14 +500,14 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     </fieldset>
     <div class="mount">
       <div class="app" role="img" aria-label="The list and the document viewer at phone width, the viewer's buttons in a bar at the bottom">
-<div data-opt="a"><div class="ph1 pad"><div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">5 to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
-<div class="grp" style="margin-bottom:0"><p class="gh" style="padding-left:12px">Specs to build · 2</p><div class="rw">
-  <div class="eb"><span class="rf">ALF-211</span><span>Dec 22</span></div>
-  <p class="hd">Inbox LLM triages code items for refinement</p>
-  <p class="gi">The Inbox classifier also guesses whether a code capture needs a spec; the guess shows as an editable badge on the row, and Dispatch lands the story in the lane it names.</p>
-  <div class="vb"><span class="bt o">Read</span><span class="bt t">Implement</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
+<div data-opt="a"><div class="ph1 pad"><div class="top"><div class="vh"><span class="orb"><svg class="ic" aria-hidden="true"><use href="#i-scroll-text"/></svg></span><div><p class="vt">Specs &amp; spikes</p><p class="vd">6 to read</p></div></div><div class="tgs"><span class="tg on">Unread</span><span class="tg">Read</span></div></div>
+<div class="grp" style="margin-bottom:0"><p class="gh" style="padding-left:12px">Specs · 3</p><div class="rw">
+  <div class="eb"><span class="rf">ALF-374</span><span>Dec 24</span><span class="bg w">In review</span></div>
+  <p class="hd">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</p>
+  <p class="gi">On a phone, picking an epic, or any other value from a row’s ⋯ menu or chips, opens a list that fits the screen, scrolls and has thumb-sized rows.</p>
+  <div class="vb"><span class="bt o">Read</span><span class="bt b"><svg class="ic" aria-hidden="true"><use href="#i-external-link"/></svg>Review PR</span><span class="bt o">Mark read</span><span class="bt g"><svg class="ic" aria-hidden="true"><use href="#i-inbox"/></svg>Add to Inbox</span><span class="bt q">Refinement session<svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></span></div>
 </div>
-</div><div class="grp" style="margin:14px 0 0"><p class="gh">Spikes to read · 3</p><div class="rw open">
+</div><div class="grp" style="margin:14px 0 0"><p class="gh">Spikes · 3</p><div class="rw open">
   <div class="eb"><span class="rf">ALF-351</span><span>Dec 24</span></div>
   <p class="hd">Consolidate Cloudflare cron triggers to one every-minute trigger</p>
   <p class="gi">One every-minute trigger can replace all five, but only as a thin dispatcher that starts each due job as its own run: merged into one run they would exceed the 50-request budget. Test first that a Worker can call itself.</p>
@@ -499,7 +515,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <div class="pn"><div class="pr"><span>Action items</span><span class="bt g">Select all</span></div><div class="ck"><span class="bx on"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="ct">Spike: can a Worker call itself and get a fresh request budget?<small>Probe a self service binding on a throwaway Worker. The docs don’t say whether the called run starts a new 50-request budget.</small></span></div><div class="ck"><span class="bx"></span><span class="ct">Move the five cron jobs behind one every-minute dispatcher<small>Only if the probe passes. Each due job is worked out from the scheduled time and handed to its own run.</small></span></div><div class="br"><b>1 selected</b><span class="bt o">Add 1 to Inbox</span><span class="bt g">Clear</span></div></div>
 </div>
 </div></div></div>
-<div data-opt="b"><div class="ph1"><div class="vw"><div class="vb1"><span class="tt1">Inbox LLM triages code items for refinement</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc"><p class="d0">alfred · Refinement spec · ALF-211</p><p class="d1">Inbox LLM triages code items for refinement</p><p class="d2">The Inbox classifier also guesses whether a code capture needs a spec; the guess shows as an editable badge on the row, and Dispatch lands the story in the lane it names.</p><p class="d3"><b>D1 · Which answers wear a badge?</b> Both “Needs refinement” and “Skip refinement”…<br><b>D2 · Does Dispatch act on it?</b> Yes: “Skip refinement” enters at Ready for Dev…</p></div><div class="vf"><span class="bt o">Mark read</span><span class="bt t">Implement</span></div></div></div></div>
+<div data-opt="b"><div class="ph1"><div class="vw"><div class="vb1"><span class="tt1">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</span><span class="cl"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div><div class="doc"><p class="d0">alfred · Refinement spec · ALF-374</p><p class="d1">Make inbox epic selection (and generally secondary dropdowns off the item details) more mobile-friendly</p><p class="d2">On a phone, picking an epic, or any other value from a row’s ⋯ menu or chips, opens a list that fits the screen, scrolls and has thumb-sized rows.</p><p class="d3"><b>Decisions.</b> Each one with its options, waiting for your answer…</p></div><div class="vf"><span class="bt o">Mark read</span><span class="bt b"><svg class="ic" aria-hidden="true"><use href="#i-external-link"/></svg>Review PR</span></div></div></div></div>
       </div>
     </div>
     <figcaption><b>Plate IV.</b>On a phone. The viewer’s buttons move to a bar at the bottom.</figcaption>
@@ -517,21 +533,21 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
 <section id="diagram" aria-label="How it fits">
   <figure class="fig">
-    <svg class="dg" viewBox="0 0 560 262" role="img" aria-label="A spike PR merges to main when CI is green; each merge to main also triggers a job that updates waiting branches; the merge webhook records the document; the Reader tick summarises it; the list shows it">
+    <svg class="dg" viewBox="0 0 560 262" role="img" aria-label="A spec PR reaches the webhook as soon as it opens; a spike PR merges to main when CI is green and reaches it then; each merge to main also triggers a job that updates waiting branches; the webhook lists the document; the Reader tick summarises spikes">
       <defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8" style="fill:none;stroke:var(--teal);stroke-width:1.5"/></marker></defs>
       <g><rect x="6" y="12" width="150" height="50" rx="3"/><text x="18" y="34">Spike PR</text><text class="s" x="18" y="50">auto-merge on</text></g>
       <g><rect x="205" y="12" width="150" height="50" rx="3"/><text x="217" y="34">main</text><text class="s" x="217" y="50">docs/spikes, docs/specs</text></g>
       <g><rect x="404" y="12" width="150" height="50" rx="3"/><text x="416" y="34">Webhook Worker</text><text class="s" x="416" y="50">reads the PR’s alfred block</text></g>
       <g class="new"><rect x="6" y="106" width="150" height="50" rx="3"/><text x="18" y="128">Branch update</text><text class="s" x="18" y="144">in the merge-conflicts job</text></g>
-      <g class="new"><rect x="404" y="106" width="150" height="50" rx="3"/><text x="416" y="128">project_docs</text><text class="s" x="416" y="144">read, summary, sent marks</text></g>
-      <g class="new"><rect x="205" y="106" width="150" height="50" rx="3"/><text x="217" y="128">Specs &amp; spikes</text><text class="s" x="217" y="144">the Reader view</text></g>
+      <g><rect x="205" y="106" width="150" height="50" rx="3"/><text x="217" y="128">Spec PR</text><text class="s" x="217" y="144">open, waiting for you</text></g>
+      <g class="new"><rect x="404" y="106" width="150" height="50" rx="3"/><text x="416" y="128">Specs &amp; spikes</text><text class="s" x="416" y="144">the list and its new table</text></g>
       <g><rect x="404" y="200" width="150" height="50" rx="3"/><text x="416" y="222">Reader tick</text><text class="s" x="416" y="238">gist + action items</text></g>
       <path class="hot" d="M156 37H203" marker-end="url(#ah)"/><text class="lb" x="160" y="30">CI green</text>
-      <path class="hot" d="M355 37H402" marker-end="url(#ah)"/><text class="lb" x="359" y="30">merged</text>
+      <path class="hot" d="M355 30H402" marker-end="url(#ah)"/><text class="lb" x="359" y="23">merged</text>
       <path class="hot" d="M479 62V104" marker-end="url(#ah)"/>
-      <path class="hot" d="M404 131H357" marker-end="url(#ah)"/>
+      <path class="hot" d="M355 122H380V50H402" marker-end="url(#ah)"/><text class="lb" x="272" y="99">opened, pushed</text>
       <path class="hot" d="M479 200V158" marker-end="url(#ah)"/>
-      <path class="hot" d="M250 62V84H120V104" marker-end="url(#ah)"/><text class="lb" x="140" y="79">main moved</text>
+      <path class="hot" d="M250 62V80H120V104" marker-end="url(#ah)"/><text class="lb" x="140" y="75">main moved</text>
       <path class="hot" d="M60 106V64" marker-end="url(#ah)"/><text class="lb" x="6" y="90">updates</text>
     </svg>
     <figcaption><b>Fig. 1.</b>Teal boxes are new. The loop on the left is what stops an auto-merging PR going stale.</figcaption>
@@ -563,11 +579,11 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
 <section id="context">
   <h2>Context</h2>
-  <p><b>The problem.</b> The ticket: “Number of spikes and specs is growing unmanageable. Need some way to centralize them for ease of reading and track what’s been read and what’s not.” It also asks for links to the Claude Code sessions (“a must”), launching a spec’s implementation from its row, action items pulled out of spikes for the Inbox, and grandfathering “all spikes and unimplemented specs”. Two answers from the refinement session shape the rest: marking read lives in alfred and commits nothing (<a href="#d6">D6</a>), and a document appears once merged, with spike PRs merging themselves on green CI so that “the status of the spike’s request is totally independent from its read status” (<a href="#d5">D5</a>).</p>
+  <p><b>The problem.</b> The ticket: “Number of spikes and specs is growing unmanageable. Need some way to centralize them for ease of reading and track what’s been read and what’s not.” It also asks for links to the Claude Code sessions (“a must”), launching a spec’s implementation from its row, action items pulled out of spikes for the Inbox, and grandfathering “all spikes and unimplemented specs”. Two answers shape the rest: marking read lives in alfred and commits nothing (<a href="#d6">D6</a>), and a spec appears when its PR opens, “so they can be reviewed”, while a spike appears once merged, its PR merging itself on green CI so that “the status of the spike’s request is totally independent from its read status” (<a href="#d5">D5</a>).</p>
   <p><b>Size of the backlog</b> (alfred’s own project, 2026-12-26): 11 finished spikes with a findings document, 6 findings documents in <code>docs/spikes/</code> that predate tickets, 3 unimplemented specs (ALF-162, ALF-184, ALF-211), and 7 open spike PRs.</p>
   <p><b>What exists.</b></p>
   <ul>
-    <li>The webhook Worker already moves a story when a <code>phase: refinement</code> or <code>phase: spike</code> PR merges, records <code>spec_path</code>, and snapshots the file into <code>code_items.spec_markdown</code> / <code>spec_sha</code> (<code>workers/src/transitions.ts</code>, <code>snapshotSpec</code> in <code>workers/src/index.ts</code>). The snapshot is best-effort: a failed GitHub fetch leaves the columns empty and nothing retries it.</li>
+    <li>The webhook Worker already moves a story when a <code>phase: refinement</code> or <code>phase: spike</code> PR merges, records <code>spec_path</code>, and snapshots the file into <code>code_items.spec_markdown</code> / <code>spec_sha</code> (<code>workers/src/transitions.ts</code>, <code>snapshotSpec</code> in <code>workers/src/index.ts</code>). The snapshot is best-effort: a failed GitHub fetch leaves the columns empty and nothing retries it. On opening, a refinement PR only records its URL, and pushes and description edits are ignored.</li>
     <li><code>SpecDocument</code> (<code>frontend/components/code/spec-view.tsx</code>) renders HTML in a script-less sandboxed iframe, or markdown as prose. <code>spec-row.tsx</code> already opens it in <code>FullScreenDialog</code>.</li>
     <li>The Reader has a five-minute tick that summarises posts (<code>workers/src/reader/scheduled.ts</code>), rows with an Add to Inbox field (<code>inbox-capture.tsx</code>), and two tick lists with a selection bar (<code>wiki-picks.tsx</code>, <code>further-reading.tsx</code>).</li>
     <li><code>code_sessions</code> holds each story’s Claude Code sessions, but only this repo records into it. <code>LaunchButton</code> plus the code store’s <code>openClaudeSession</code> launch a story.</li>
@@ -582,7 +598,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
   <section class="rec" id="d1">
     <h3><span class="tag">D1</span>How is the list arranged? · settled</h3>
-    <p>A spec’s next step is a launch; a spike’s is picking follow-ups. Grouping puts the short, urgent pile (three specs today) above the long one (17 spikes). An empty group draws no heading. The Read tab uses the same two groups. The menu label is <b>Specs &amp; spikes</b>, second under Reading list, also confirmed.</p>
+    <p>A spec waits for your decision, to approve or to launch; a spike’s next step is picking follow-ups. Grouping puts the short, urgent pile (four specs today, one in review) above the long one (17 spikes). An empty group draws no heading. The Read tab uses the same two groups. The menu label is <b>Specs &amp; spikes</b>, second under Reading list, also confirmed.</p>
     <p><b>Considered:</b> one mixed list, newest first, with a Spec or Spike badge per row; two separate nav entries, which doubles the navigation for one habit; putting documents in the Reading list itself, which the ticket rules out (“in separate list”).</p>
   </section>
 
@@ -596,7 +612,8 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
   <section class="rec" id="d3">
     <h3><span class="tag">D3</span>What clears a spec from Unread? · settled</h3>
-    <p>This is the ticket’s own idea (“easy to mark as read by the implementation story being created”). A spec is unread while its story is waiting to be built and you haven’t marked it read, so it is worked out from the story’s state rather than stored (<a href="#d8">D8</a>). If the implementation PR closes unmerged, the story returns to Ready for Dev and an unmarked spec returns to Unread. An abandoned story’s spec leaves.</p>
+    <p>This is the ticket’s own idea (“easy to mark as read by the implementation story being created”). A spec is unread while it is in review or its story is waiting to be built, and you haven’t marked it read, so it is worked out from the story’s state rather than stored (<a href="#d8">D8</a>). If the implementation PR closes unmerged, the story returns to Ready for Dev and an unmarked spec returns to Unread. An abandoned story’s spec leaves.</p>
+    <p>Merging the spec PR doesn’t clear it: the row stays, with Implement where Review PR was. A spec you marked read during review stays read when it merges.</p>
     <p><b>Considered:</b> clearing when the implementation merges, which keeps specs in the list for days after you’ve acted on them; only by hand, which is the bookkeeping the ticket is trying to avoid.</p>
   </section>
 
@@ -608,7 +625,8 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
   <section class="rec" id="d5">
     <h3><span class="tag">D5</span>When does a document appear? · settled</h3>
-    <p>Your answer: after merge, “to keep things simpler”, paired with auto-merge for spikes. Listing open PRs was considered; it needs a second source for the body and a second meaning for “read”.</p>
+    <p>Your answer, revised in review: a spec appears when its PR opens, because reading it is how you approve it. A spike asks for no approval, so it appears once merged, and its PR merges itself (<a href="#d2">D2</a>). A spec in review follows its PR: each push that changes the file replaces the copy you read within seconds, merging turns Review PR into Implement, and closing it unmerged takes it off the list.</p>
+    <p><b>Considered:</b> both after merge (the first answer; it hides a spec until reviewing it is pointless); both on opening, which lists spikes a few minutes sooner and gives them an open-PR state for nothing.</p>
   </section>
 
   <section class="rec" id="d6">
@@ -620,7 +638,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
   <section class="rec" id="d7">
     <h4>D7 · A new <code>project_docs</code> table, not columns on <code>code_items</code></h4>
-    <p>Six existing findings documents have no story to hang columns on. A separate table also keeps the summary’s writes off <code>code_items</code>, whose every change is pushed to each open tab. A ticketed document’s body stays in <code>code_items.spec_markdown</code>, so there is one copy; only a ticketless document stores its own.</p>
+    <p>Six existing findings documents have no story to hang columns on. A separate table also keeps the summary’s writes off <code>code_items</code>, whose every change is pushed to each open tab. A merged, ticketed document’s body stays in <code>code_items.spec_markdown</code>, so there is one copy. Only a ticketless document, and a spec in review, store their own: <code>code_items</code> holds the approved spec, which the ticket shows, and an unmerged draft mustn’t replace it.</p>
   </section>
   <section class="rec" id="d8">
     <h4>D8 · Unread is worked out in the browser</h4>
@@ -628,7 +646,8 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d9">
     <h4>D9 · Landing goes through one database function, called by the webhook</h4>
-    <p>The kind comes from the PR’s phase, never from the title or path. It is called whether or not the file fetch worked, so a GitHub hiccup at merge time delays the body rather than losing the document. A batch refinement PR names several tickets for one file; each ticket gets its own row.</p>
+    <p>It is called when a refinement PR is opened, reopened, pushed to, edited or closed, and when a spike PR merges. <code>planTransition</code> returns nothing for a push or an edit and the handler stops there, so this is its own decision made before that return, not a flag on the plan. The kind comes from the PR’s phase, never from the title or path. It is called whether or not the file fetch worked, so a GitHub hiccup delays the body rather than losing the document. A batch refinement PR names several tickets for one file; each ticket gets its own row.</p>
+    <p><b>Only PRs from the repo’s own branches count.</b> This repo is public, so anyone can open a PR from a fork whose description carries an <code>alfred</code> block; without the check, a stranger’s document would land in your list.</p>
   </section>
   <section class="rec" id="d10">
     <h4>D10 · Spikes are summarised in the Reader tick, one per tick</h4>
@@ -640,7 +659,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d12">
     <h4>D12 · A changed document comes back unread; the same one doesn’t</h4>
-    <p>Landing compares the file’s blob sha. A redelivered webhook changes nothing. A new sha clears <code>read_at</code>, queues a fresh summary, and marks the row Updated if you had read it. Sent marks are kept.</p>
+    <p>Landing compares the file’s blob sha. A redelivered webhook, a push that leaves the file alone, or a merge of the text you reviewed changes nothing you’d notice. A new sha clears <code>read_at</code>, queues a fresh summary for a spike, and marks the row Updated if you’d opened it or marked it read since it last changed. Counting opens matters for a spec: you read it, give feedback, and wait for the revision without ever marking it read, so the badge is what says the revision is in. Sent marks are kept. GitHub doesn’t promise delivery order, so an event older than the last one applied is ignored, using the PR’s own <code>updated_at</code>.</p>
   </section>
   <section class="rec" id="d13">
     <h4>D13 · Sending action items is one transaction</h4>
@@ -648,7 +667,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d14">
     <h4>D14 · The backlog is seeded by the migration</h4>
-    <p>Every project’s finished spikes and unbuilt specs come from <code>code_items</code>. The six ticketless documents are inserted by path for the project whose repo is <code>ac3charland/alfred</code>, which matches nothing on any other instance. Merge dates aren’t stored anywhere, so seeded rows start without one and the tick fills it from the file’s last commit.</p>
+    <p>Every project’s finished spikes and unbuilt specs come from <code>code_items</code>. The six ticketless documents are inserted by path for the project whose repo is <code>ac3charland/alfred</code>, which matches nothing on any other instance. Merge dates aren’t stored anywhere, so seeded rows start without one and the tick fills it from the file’s last commit. Spec PRs already open aren’t seeded, because the database can’t tell an open PR from a closed one; each appears on its next push, description edit or merge.</p>
   </section>
   <section class="rec" id="d15">
     <h4>D15 · The session link prefers <code>code_sessions</code>, then the PR body</h4>
@@ -662,18 +681,21 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <div class="scroll"><table>
     <tr><th>Document</th><th>Unread while</th><th>In the Read tab when</th></tr>
     <tr><td>Spike</td><td>not marked read</td><td>marked read</td></tr>
-    <tr><td>Spec</td><td>not marked read, and its story is Ready for Dev (or Blocked from Ready for Dev)</td><td>marked read, or its story has moved past Ready for Dev; not when abandoned</td></tr>
+    <tr><td>Spec in review</td><td>not marked read</td><td>marked read</td></tr>
+    <tr><td>Merged spec</td><td>not marked read, and its story is Ready for Dev (or Blocked from Ready for Dev)</td><td>marked read, or its story has moved past Ready for Dev</td></tr>
   </table></div>
+  <p>Neither tab lists a spec whose PR closed unmerged, whose story went back to refinement with no open PR, or whose story is abandoned. A row’s date is when its PR opened or was last changed while in review, then when it merged.</p>
   <p>The nav count is the unread total, hidden at zero. Both groups sort by date, newest first, undated last. A spike’s title drops its <code>Spike:</code> prefix.</p>
 
   <h3>Verbs</h3>
   <div class="scroll"><table>
     <tr><th>Verb</th><th>Shown on</th><th>Does</th><th>Key</th></tr>
     <tr><td>Read (and the title)</td><td>every row</td><td>opens the viewer; never marks read</td><td><code>o</code></td></tr>
-    <tr><td>Implement</td><td>a spec whose story offers the implementation launch</td><td>the board’s own launch: opens the session, moves the story to In Development</td><td>none</td></tr>
+    <tr><td>Review PR</td><td>a spec in review</td><td>opens the PR on GitHub in a new tab, with the board chip’s wording and blue; never marks read</td><td>none</td></tr>
+    <tr><td>Implement</td><td>a merged spec whose story offers the implementation launch</td><td>the board’s own launch: opens the session, moves the story to In Development</td><td>none</td></tr>
     <tr><td>Action items · N</td><td>a spike with at least one</td><td>opens the tick list in the row; N counts them all, sent ones included</td><td><code>v</code></td></tr>
     <tr><td>Mark read / Mark unread</td><td>Unread / Read tab; no Mark unread on a spec already being built</td><td>moves the row to the other tab</td><td><code>e</code></td></tr>
-    <tr><td>Add to Inbox</td><td>every row</td><td>the Reader’s capture field, noting the document’s title, ref and GitHub link</td><td><code>a</code></td></tr>
+    <tr><td>Add to Inbox</td><td>every row</td><td>the Reader’s capture field, noting the document’s title, ref and GitHub link (the PR’s, while in review)</td><td><code>a</code></td></tr>
     <tr><td>Retry summary</td><td>a spike whose summary failed or was refused</td><td>queues it again</td><td>none</td></tr>
     <tr><td>Session link</td><td>when one is known (<a href="#d15">D15</a>)</td><td>opens claude.ai in a new tab</td><td>none</td></tr>
   </table></div>
@@ -682,7 +704,8 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <h3>The viewer</h3>
   <ul>
     <li>The body is fetched when the viewer opens, not seeded: documents run 8 to 62 KB each. A spinner shows until it arrives; a failure shows Plate III’s third state, and Mark read still works there.</li>
-    <li>Mark read and Implement both close the viewer. Mark read is absent when the row is already read.</li>
+    <li>Mark read and Implement both close the viewer; Review PR leaves it open. Mark read is absent when the row is already read.</li>
+    <li>Opening a document clears its Updated badge but never marks it read. The text doesn’t change while you’re looking at it. When you come back to alfred’s tab with the viewer still open and the document has changed, the viewer loads the new text, from the top.</li>
     <li>From <code>md</code> up the buttons sit in the header; below it, in a bottom bar that clears the phone’s home indicator.</li>
   </ul>
 
@@ -716,12 +739,18 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   kind text not null check (kind in ('spec','spike')),
   path text not null,
   title text,              -- ticketless only
-  body text,               -- ticketless only (D7)
-  sha text,                -- blob sha; null until the body is stored
+  state text not null default 'merged' check (state in
+    ('in_review','merged','closed')),              -- a spike: merged
+  pr_url text,             -- null on a seeded row
+  pr_updated_at timestamptz,                       -- last event (D12)
+  body text,               -- ticketless, or in review (D7)
+  sha text,                -- blob sha of the text last stored
+  needs_fetch boolean not null default false,  -- the tick reads it
   session_id text,         -- from the PR body (D15)
-  landed_at timestamptz,   -- null on a seeded row until dated
+  landed_at timestamptz,   -- the row's date; null: seeded, undated
   read_at timestamptz,
-  updated_since_read boolean not null default false,
+  seen_at timestamptz,     -- last opened or marked read
+  updated_since_seen boolean not null default false,
   gist text,
   action_items jsonb not null default '[]',        -- [{title, notes}]
   sent_action_items text[] not null default '{}',  -- their titles
@@ -743,20 +772,32 @@ create unique index project_docs_ticketless_path
 -- RLS, policy and grants exactly as reader_posts (0035).
 
 -- The webhook's landing. An unknown ref returns null, changes nothing.
-land_project_doc(p_ref text, p_kind text, p_path text, p_sha text,
-  p_gist text, p_session_id text, p_landed_at timestamptz)
+land_project_doc(p_ref text, p_kind text, p_state text, p_path text,
+  p_pr_url text, p_pr_updated_at timestamptz, p_landed_at timestamptz,
+  p_sha text, p_body text, p_gist text, p_session_id text)
   returns project_docs
--- no row yet:  insert; a spike is 'pending', a spec 'none'
--- same sha, or p_sha null on an existing row:  unchanged
--- new sha:  set path, sha, landed_at, a spec's gist, and session_id
---   unless null; updated_since_read is true if read_at was set;
---   then read_at = null, attempts = 0, and a spike is 'pending'
+-- ignored:  older than pr_updated_at, or 'in_review' from the PR that
+--   the row already merged
+-- no row yet:  insert, or nothing if 'closed'; a spike's summary is
+--   'pending', a spec's 'none'
+-- every other call:  set state, pr_url, pr_updated_at, path, and
+--   session_id unless null
+-- in_review:  store p_body here; code_items is never touched
+-- merged:  landed_at = the merge; body = null once p_sha is given
+-- closed:  body = null; back to 'merged' with needs_fetch if the
+--   story has an earlier merged spec
+-- null sha, not closed (the fetch failed):  needs_fetch = true,
+--   attempts = 0, and the text already stored stays readable
+-- new sha:  set sha, landed_at and a spec's gist; updated_since_seen
+--   is true if seen_at was set; then read_at = null, attempts = 0,
+--   needs_fetch = false, and a spike is 'pending'
+-- same sha:  needs_fetch = false; read_at, gist and summary stay
 
 -- D13. Locks the row, skips titles already sent or not on it, inserts
 -- the rest as POST /api/items would, and records them as sent.
 send_doc_action_items(p_doc_id uuid, p_titles text[])
   returns jsonb  -- {doc, items}</pre>
-  <p>Marking read sets <code>read_at</code> and clears <code>updated_since_read</code>. The seed: every <code>done</code> spike with a <code>spec_path</code> (kind <code>spike</code>, <code>pending</code>), every non-spike story with one that is <code>ready_for_dev</code> or blocked from it (kind <code>spec</code>, <code>none</code>), sha copied from <code>spec_sha</code>; then the six ticketless files, titled by hand. Tell a spike by its title as <code>storyKindOf</code> does: <code>lower(ltrim(title)) like 'spike:%'</code>. Finished specs are not seeded.</p>
+  <p>Marking read sets <code>read_at</code>; it and opening both set <code>seen_at</code> and clear <code>updated_since_seen</code>. The seed: every <code>done</code> spike with a <code>spec_path</code> (kind <code>spike</code>, <code>pending</code>), every non-spike story with one that is <code>ready_for_dev</code> or blocked from it (kind <code>spec</code>, <code>none</code>), sha copied from <code>spec_sha</code>, and <code>needs_fetch</code> where that’s empty; then the six ticketless files, titled by hand, all needing a fetch. Tell a spike by its title as <code>storyKindOf</code> does: <code>lower(ltrim(title)) like 'spike:%'</code>. Finished specs are not seeded.</p>
 
   <h3>An Inbox item from an action item</h3>
   <pre>title: Spike: can a Worker call itself and get a fresh request budget?
@@ -772,8 +813,8 @@ notes:
   <div class="scroll"><table>
     <tr><th>Route</th><th>Body</th><th>Returns</th></tr>
     <tr><td><code>GET /api/reader/docs</code></td><td></td><td>every row, without <code>body</code></td></tr>
-    <tr><td><code>GET /api/reader/docs/[id]/body</code></td><td></td><td><code>{ markdown, path }</code>; 404 when no body is stored yet</td></tr>
-    <tr><td><code>PATCH /api/reader/docs/[id]</code></td><td><code>{ read: boolean }</code> or <code>{ resummarize: true }</code></td><td>the row; 409 for a re-summary already queued, or on a spec</td></tr>
+    <tr><td><code>GET /api/reader/docs/[id]/body</code></td><td></td><td><code>{ markdown, path }</code>, the row’s own <code>body</code> if it has one, else the story’s; 404 when neither is stored yet</td></tr>
+    <tr><td><code>PATCH /api/reader/docs/[id]</code></td><td><code>{ read: boolean }</code>, <code>{ seen: true }</code> or <code>{ resummarize: true }</code></td><td>the row; 409 for a re-summary already queued, or on a spec</td></tr>
     <tr><td><code>POST /api/reader/docs/[id]/action-items</code></td><td><code>{ titles: string[] }</code>, 1 to 8</td><td><code>{ doc, items }</code></td></tr>
   </table></div>
 
@@ -828,11 +869,12 @@ your push is refused.</pre>
   <h3>2 · Documents land (<a href="#d7">D7</a>, <a href="#d9">D9</a>, <a href="#d14">D14</a>)</h3>
   <ul>
     <li>The migration, then <code>npm run gen-types -w database</code>. Teach <code>frontend/scripts/mock-supabase.mjs</code> the table and both functions.</li>
-    <li><code>workers/src/docs/land.ts</code>: pulls the session id from the PR body (last <code>claude.ai/code/session_…</code> match), the gist from <code>#change</code>, and calls <code>land_project_doc</code> per ref. <code>snapshotSpec</code> calls it for the story target only, after its patch, or with a null sha when the fetch failed.</li>
+    <li><code>workers/src/docs/land.ts</code>: a pure <code>planDoc</code> beside <code>planTransition</code>, from phase, action, merged and whether the PR’s branch is in the same repo, to a state or nothing. The rest pulls the session id from the PR body (last <code>claude.ai/code/session_…</code> match) and the gist from <code>#change</code>, then calls <code>land_project_doc</code> per ref, after the response.</li>
+    <li>In review, fetch the file at <code>pull_request.head.sha</code>. On merge, share <code>snapshotSpec</code>’s fetch rather than making a second one: it lands the story target after its own patch, or with a null sha when the fetch failed. <code>PullRequestPayload</code> gains <code>head.sha</code>, <code>head.repo</code>, <code>updated_at</code> and <code>merged_at</code>. <code>planTransition</code> doesn’t change.</li>
   </ul>
   <h3>3 · Summaries (<a href="#d10">D10</a>)</h3>
   <ul>
-    <li><code>workers/src/reader/doc-leg.ts</code>, between the feed leg and To Reader. A document is due when <code>attempts &lt; 3</code> and it has no <code>landed_at</code>, no <code>sha</code>, or a <code>pending</code> summary; newest first. One pass does everything a due document needs: fetch the body from the default branch if missing, date it from <code>/commits?path=…&amp;per_page=1</code> if undated, take a spec’s <code>#change</code> sentence, summarise a spike.</li>
+    <li><code>workers/src/reader/doc-leg.ts</code>, between the feed leg and To Reader. A document is due when it isn’t <code>closed</code>, <code>attempts &lt; 3</code>, and it has no <code>landed_at</code>, <code>needs_fetch</code>, or a <code>pending</code> summary; newest first. One pass does everything a due document needs: fetch the body if <code>needs_fetch</code> (a changed sha follows the function’s new-sha rule), from the default branch or, in review, from <code>refs/pull/&lt;n&gt;/head</code> (checked against PR 506), date it from <code>/commits?path=…&amp;per_page=1</code> if undated, take a spec’s <code>#change</code> sentence, summarise a spike.</li>
     <li>New prompt and schema beside the post ones, sharing <code>summarize.ts</code>’s call and outcomes. HTML goes through <code>htmlToText</code>; markdown goes as it is. The document is data, never instructions.</li>
     <li><code>READER_DOC_DAILY_CAP = "20"</code> in <code>wrangler.toml</code>, parsed like <code>READER_DAILY_CAP</code> and counted over <code>project_docs.model_called_at</code>.</li>
     <li>Results go to their own <code>summary.docs</code>, never to <code>failures</code>, which holds back <code>last_success_at</code>.</li>
@@ -847,8 +889,8 @@ your push is refused.</pre>
   </table></div>
   <h3>4 · The view</h3>
   <ul>
-    <li><code>frontend/lib/reader/docs.ts</code>: pure <code>isUnread</code>, <code>inReadTab</code>, grouping, title, session and notes helpers. <code>frontend/lib/data/reader-docs.ts</code>, the routes, and <code>frontend/lib/stores/reader-docs-store.tsx</code>, seeded in the shell layout inside the code store’s provider and re-read when the tab returns to the foreground, as the Reader’s is.</li>
-    <li><code>docs-view.tsx</code>, <code>doc-row.tsx</code>, <code>doc-action-items.tsx</code>, <code>doc-viewer.tsx</code> in <code>components/reader/</code>; the route <code>reader/docs/page.tsx</code>; <code>reader-view.tsx</code>, <code>reader-nav.tsx</code>, <code>command-destinations.ts</code>.</li>
+    <li><code>frontend/lib/reader/docs.ts</code>: pure <code>isUnread</code>, <code>inReadTab</code> (both read <code>state</code> first, then the story), grouping, title, session and notes helpers. <code>frontend/lib/data/reader-docs.ts</code>, the routes, and <code>frontend/lib/stores/reader-docs-store.tsx</code>, seeded in the shell layout inside the code store’s provider and re-read when the tab returns to the foreground, as the Reader’s is.</li>
+    <li><code>docs-view.tsx</code>, <code>doc-row.tsx</code>, <code>doc-action-items.tsx</code>, <code>doc-viewer.tsx</code> in <code>components/reader/</code>; the route <code>reader/docs/page.tsx</code>; the verb row’s blue <code>Review PR</code>, in <code>card-chip.tsx</code>’s <code>link</code> tone; <code>reader-view.tsx</code>, <code>reader-nav.tsx</code>, <code>command-destinations.ts</code>.</li>
     <li>Reuse, don’t copy: <code>ReaderInboxCapture</code> takes notes and a placeholder instead of a post; the row shell, verb and gist classes come from <code>post-row.styles.ts</code>; the tick list from <code>reader-checklist.styles.ts</code>; the hotkey hook takes the verbs it’s given. If the third tick list would repeat <code>wiki-picks.tsx</code>’s selection logic, lift that into a shared hook.</li>
     <li><code>FullScreenDialog</code> gains optional <code>actions</code>, drawn in the header from <code>md</code> and in a bottom bar below it. The plan and spec viewers pass none and don’t change.</li>
     <li>Update the Reader section of <code>docs/specs/product/SPEC.md</code>.</li>
@@ -867,39 +909,45 @@ your push is refused.</pre>
   </ul>
   <h3>Landing</h3>
   <ul class="checks">
-    <li data-trace="D5 P1"><span class="tag">AC6</span>Merging a spike PR lists its findings under Spikes to read; merging a refinement PR lists its spec under Specs to build. Neither is listed while its PR is open.</li>
-    <li data-trace="impl"><span class="tag">AC7</span>The same webhook delivered twice leaves one row, and a row already marked read stays read.</li>
-    <li data-trace="P2"><span class="tag">AC8</span>Merging a change to findings you’ve read brings the row back to Unread with an Updated badge and, once the tick has run, a new summary. Marking it read clears the badge.</li>
-    <li data-trace="impl"><span class="tag">AC9</span>If GitHub doesn’t return the file at merge time, the row still appears, and a later tick stores the body.</li>
-    <li data-trace="P1"><span class="tag">AC10</span>On release, every project’s finished spikes and unbuilt specs are listed as unread, with alfred’s six ticketless findings documents; specs already built aren’t.</li>
+    <li data-trace="D5 P1"><span class="tag">AC6</span>Opening a refinement PR lists its spec under Specs, marked In review and readable straight away. A spike’s findings are listed under Spikes when its PR merges, not before.</li>
+    <li data-trace="D5 P1"><span class="tag">AC7</span>Merging the spec PR drops In review and swaps Review PR for Implement on the same row. If you’d marked it read, it stays read.</li>
+    <li data-trace="D5 P2"><span class="tag">AC8</span>New commits that change a spec in review update it here: the next open shows the new text, and so does a viewer left open when you come back to the tab. The row reads Updated if you’d opened it before, and returns to Unread if you’d marked it read. Commits that leave the spec alone change nothing.</li>
+    <li data-trace="D5"><span class="tag">AC9</span>Closing a spec PR unmerged takes the spec off both tabs; reopening the PR brings it back.</li>
+    <li data-trace="impl"><span class="tag">AC10</span>The same webhook delivered twice leaves one row, and a row already marked read stays read.</li>
+    <li data-trace="P2"><span class="tag">AC11</span>Merging a change to findings you’ve read brings the row back to Unread with an Updated badge and, once the tick has run, a new summary. Opening it or marking it read clears the badge.</li>
+    <li data-trace="impl"><span class="tag">AC12</span>If GitHub doesn’t return the file when a PR opens or merges, the row still appears, and a later tick stores the body.</li>
+    <li data-trace="P1"><span class="tag">AC13</span>On release, every project’s finished spikes and unbuilt specs are listed as unread, with alfred’s six ticketless findings documents; specs already built aren’t.</li>
   </ul>
   <h3>Summaries</h3>
   <ul class="checks">
-    <li data-trace="P1 D4"><span class="tag">AC11</span>A spike gets a gist and up to eight action items from the Reader tick. A spec shows its own <code>#change</code> sentence and never reaches the model.</li>
-    <li data-trace="P2"><span class="tag">AC12</span>Pending, failed and refused summaries read as drawn, and Retry summary puts the row back to pending.</li>
-    <li data-trace="impl"><span class="tag">AC13</span>A tick takes at most one document, only when newsletters and retries leave a slot, at most 20 model calls a day, and stays within 45 requests.</li>
+    <li data-trace="P1 D4"><span class="tag">AC14</span>A spike gets a gist and up to eight action items from the Reader tick. A spec shows its own <code>#change</code> sentence and never reaches the model.</li>
+    <li data-trace="P2"><span class="tag">AC15</span>Pending, failed and refused summaries read as drawn, and Retry summary puts the row back to pending.</li>
+    <li data-trace="impl"><span class="tag">AC16</span>A tick takes at most one document, only when newsletters and retries leave a slot, at most 20 model calls a day, and stays within 45 requests.</li>
   </ul>
   <h3>The view</h3>
   <ul class="checks">
-    <li data-trace="D1 P1"><span class="tag">AC14</span><code>/reader/docs</code> shows the two groups, newest first in each, with no heading for an empty group. The nav count matches the unread rows and hides at zero.</li>
-    <li data-trace="D6 P3"><span class="tag">AC15</span>Read, or the title, opens the document full screen in alfred. Opening and closing it leaves the row unread.</li>
-    <li data-trace="D6 P2 P3"><span class="tag">AC16</span>Mark read, on the row or in the viewer, moves the row to the Read tab, and it is still there after a reload. Mark unread moves it back.</li>
-    <li data-trace="D3 P1 P3"><span class="tag">AC17</span>Implement, on the row or in the viewer, opens the implementation session and moves the story to In Development, and the spec leaves Unread. Launching it from the board does the same.</li>
-    <li data-trace="D3 P2"><span class="tag">AC18</span>A spec whose implementation PR closes unmerged returns to Unread unless you’d marked it read. An abandoned story’s spec is in neither tab.</li>
-    <li data-trace="D4 P2 P5"><span class="tag">AC19</span>Adding ticked action items creates one Inbox item each, as code with the project set, its notes, and a link to the document; the items then read Sent and can’t be ticked.</li>
-    <li data-trace="P1 P2"><span class="tag">AC20</span>Add to Inbox on a row creates an item noting the document’s title, ref and GitHub link.</li>
-    <li data-trace="P1"><span class="tag">AC21</span>A row links to the session that wrote it, named by its lane, and its ref opens the ticket on its board.</li>
-    <li data-trace="P2"><span class="tag">AC22</span>The keys in <a href="#behavior">Behaviour</a> work on the selected row, whose keycaps show from <code>md</code> up.</li>
-    <li data-trace="P4"><span class="tag">AC23</span>At phone width nothing scrolls sideways, and the viewer’s buttons sit in a bottom bar.</li>
-    <li data-trace="P5"><span class="tag">AC24</span>⌘K finds Specs &amp; spikes under Reader.</li>
+    <li data-trace="D1 P1"><span class="tag">AC17</span><code>/reader/docs</code> shows the two groups, newest first in each, with no heading for an empty group. The nav count matches the unread rows and hides at zero.</li>
+    <li data-trace="D6 P3"><span class="tag">AC18</span>Read, or the title, opens the document full screen in alfred. Opening and closing it leaves the row unread.</li>
+    <li data-trace="D6 P2 P3"><span class="tag">AC19</span>Mark read, on the row or in the viewer, moves the row to the Read tab, and it is still there after a reload. Mark unread moves it back.</li>
+    <li data-trace="D5 P1 P3"><span class="tag">AC20</span>Review PR, on the row or in the viewer, opens the PR in a new tab and leaves the row unread. A spec shows Review PR or Implement, never both.</li>
+    <li data-trace="D3 P1 P3"><span class="tag">AC21</span>Implement, on the row or in the viewer, opens the implementation session and moves the story to In Development, and the spec leaves Unread. Launching it from the board does the same.</li>
+    <li data-trace="D3 P2"><span class="tag">AC22</span>A spec whose implementation PR closes unmerged returns to Unread unless you’d marked it read. An abandoned story’s spec is in neither tab.</li>
+    <li data-trace="D4 P2 P5"><span class="tag">AC23</span>Adding ticked action items creates one Inbox item each, as code with the project set, its notes, and a link to the document; the items then read Sent and can’t be ticked.</li>
+    <li data-trace="P1 P2"><span class="tag">AC24</span>Add to Inbox on a row creates an item noting the document’s title, ref and GitHub link.</li>
+    <li data-trace="P1"><span class="tag">AC25</span>A row links to the session that wrote it, named by its lane, and its ref opens the ticket on its board.</li>
+    <li data-trace="P2"><span class="tag">AC26</span>The keys in <a href="#behavior">Behaviour</a> work on the selected row, whose keycaps show from <code>md</code> up.</li>
+    <li data-trace="P4"><span class="tag">AC27</span>At phone width nothing scrolls sideways, and the viewer’s buttons sit in a bottom bar.</li>
+    <li data-trace="P5"><span class="tag">AC28</span>⌘K finds Specs &amp; spikes under Reader.</li>
   </ul>
   <h3>Review focus</h3>
   <ul class="checks">
-    <li data-trace="P3"><span class="tag">AC25</span>The body fails to load, or isn’t stored yet → the viewer says so, with Try again and Open on GitHub, and Mark read still works.</li>
-    <li data-trace="D4"><span class="tag">AC26</span>The same action item sent from two tabs, or resent after a dropped response → one Inbox item.</li>
-    <li data-trace="P1"><span class="tag">AC27</span>A document with no action items, no known session, or no ticket → that verb or link is absent, not disabled or broken.</li>
-    <li data-trace="D6"><span class="tag">AC28</span>Mark read fails to save → the row comes back with an error toast, and the count with it.</li>
-    <li data-trace="D2"><span class="tag">AC29</span>A session pushes to its branch while the job is updating it → the session’s commits stand; the job’s push is refused and logged.</li>
+    <li data-trace="P3"><span class="tag">AC29</span>The body fails to load, or isn’t stored yet → the viewer says so, with Try again and Open on GitHub, and Mark read still works.</li>
+    <li data-trace="D4"><span class="tag">AC30</span>The same action item sent from two tabs, or resent after a dropped response → one Inbox item.</li>
+    <li data-trace="P1"><span class="tag">AC31</span>A document with no action items, no known session, or no ticket → that verb or link is absent, not disabled or broken.</li>
+    <li data-trace="D6"><span class="tag">AC32</span>Mark read fails to save → the row comes back with an error toast, and the count with it.</li>
+    <li data-trace="D2"><span class="tag">AC33</span>A session pushes to its branch while the job is updating it → the session’s commits stand; the job’s push is refused and logged.</li>
+    <li data-trace="D5"><span class="tag">AC34</span>A PR from a fork, with a valid <code>alfred</code> block → never listed.</li>
+    <li data-trace="D5"><span class="tag">AC35</span>A push’s webhook arrives after the merge’s, or two pushes arrive in the wrong order → the row keeps the later state and text.</li>
   </ul>
 </section>
 
@@ -907,13 +955,13 @@ your push is refused.</pre>
   <h2>Tests</h2>
   <div class="scroll"><table>
     <tr><th>Tier</th><th>Pins</th></tr>
-    <tr><td><code>tools/conflict-check</code> unit, with a real git remote in a temp folder</td><td>AC2 to AC5, AC29. For AC29, push to the branch between the fetch and the update.</td></tr>
+    <tr><td><code>tools/conflict-check</code> unit, with a real git remote in a temp folder</td><td>AC2 to AC5, AC33. For AC33, push to the branch between the fetch and the update.</td></tr>
     <tr><td>Frontend unit: <code>links.test.ts</code></td><td>AC1. The lane round-trip test must still pass.</td></tr>
-    <tr><td><code>database</code> integration (<code>check:slow</code>)</td><td>AC7, AC8, AC10 and AC26, against real Postgres: the landing table in <a href="#contracts">Contracts</a> case by case, the seed over fixture stories, two concurrent sends.</td></tr>
-    <tr><td>Worker unit</td><td>AC6, AC9, AC11 to AC13. Count requests on the worst tick, with and without a document.</td></tr>
-    <tr><td>Frontend unit: <code>docs.test.ts</code>, store, routes</td><td>AC14, AC18, AC19, AC25, AC27, AC28. <code>isUnread</code> over every factory state.</td></tr>
+    <tr><td><code>database</code> integration (<code>check:slow</code>)</td><td>AC7 to AC11, AC13, AC30 and AC35, against real Postgres: the landing table in <a href="#contracts">Contracts</a> case by case, the seed over fixture stories, two concurrent sends.</td></tr>
+    <tr><td>Worker unit</td><td>AC6 to AC9, AC12, AC14 to AC16, AC34, through signed webhook payloads. A push and a description edit must still leave the story’s own state alone. Count requests on the worst tick, with and without a document.</td></tr>
+    <tr><td>Frontend unit: <code>docs.test.ts</code>, store, routes</td><td>AC9, AC17, AC20, AC22, AC23, AC29, AC31, AC32. <code>isUnread</code> over every <code>state</code> and factory state.</td></tr>
     <tr><td>Storybook snapshots</td><td>Each state of Plates I to IV, desktop and phone, plus the existing full-screen viewers unchanged.</td></tr>
-    <tr><td>E2E: <code>reader-docs.spec.ts</code></td><td>AC15 to AC17, AC19 to AC24, through the mock backend. AC17’s board half launches from the board, then opens the view.</td></tr>
+    <tr><td>E2E: <code>reader-docs.spec.ts</code></td><td>AC7, AC18 to AC21, AC23 to AC28, through the mock backend. AC21’s board half launches from the board, then opens the view.</td></tr>
   </table></div>
 </section>
 
@@ -921,19 +969,21 @@ your push is refused.</pre>
   <h2>Demo evidence</h2>
   <ul>
     <li>AC2 and AC3 need a real run: on a throwaway PR with auto-merge on, capture the PR’s state while behind, the job’s log line, and the merge. It needs the key, so do it with the human after <a href="#after-merge">step 1</a>, or mark the rows <i>Not shown</i> until then.</li>
-    <li>Seed two projects, one ticketless document, and one spec of each story state, so the Read tab and the missing links show.</li>
-    <li>AC11: one real call each over ALF-351 (modern template) and <code>notifications-spike.md</code> (old markdown), with the full gist and items, so their quality can be judged.</li>
+    <li>Seed two projects, one ticketless document, a spec in review, and one spec of each story state, so the Read tab and the missing links show.</li>
+    <li>AC14: one real call each over ALF-351 (modern template) and <code>notifications-spike.md</code> (old markdown), with the full gist and items, so their quality can be judged.</li>
   </ul>
 </section>
 
 <section id="out">
   <h2>Out of scope, risks &amp; unknowns</h2>
   <ul>
-    <li><b>Auto-merge for spec PRs:</b> merging a spec is your approval of it, so it stays your click.</li>
+    <li><b>Auto-merge for spec PRs:</b> merging a spec is your approval of it, so it stays your click, on GitHub or by asking its session.</li>
     <li><b>Epic specs:</b> they belong to an epic, have no launch from Ready for Dev, and the ticket names only specs and spikes. The table could take them later with one more kind.</li>
     <li><b>Send to Instapaper:</b> ruled out by <a href="#d6">D6</a>.</li>
     <li><b>Old action items may be done already.</b> The summariser sees only the document, not the board. Nothing is created unless you tick it, but expect stale suggestions in the older spikes.</li>
-    <li><b>Edits that bypass the phases</b> (a findings file changed in an ordinary code PR) don’t bring a row back. Only a <code>phase: spike</code> or <code>phase: refinement</code> merge does.</li>
+    <li><b>Commenting on a spec from alfred:</b> your answers go on the PR or to the session, as now.</li>
+    <li><b>Forks and the existing state machine:</b> the check in <a href="#d9">D9</a> guards the list only. <code>planTransition</code> has no such check today, so a stranger’s PR can already move a story’s state. That’s a separate fix.</li>
+    <li><b>Edits that bypass the phases</b> (a findings file changed in an ordinary code PR) don’t bring a row back. Only a <code>phase: spike</code> merge or a <code>phase: refinement</code> PR does.</li>
     <li><b>A bad findings document merges without you seeing it.</b> Accepted with D5: it is a document, it changes no behaviour, and it lands in your unread list.</li>
     <li><b>Other project repos</b> get the list, summaries and Implement straight away. Their spikes merge themselves only once their copies of the spike and shepherd skills are updated and auto-merge is allowed on the repo; the branch-update job matters only where branches must be up to date.</li>
     <li><b>Unknown:</b> whether the Worker’s GitHub token covers every project repo for the date lookup. It already reads file contents there, which is the same permission; an undated row is the worst case.</li>
@@ -951,6 +1001,7 @@ rm branch-update branch-update.pub</pre>
       Don’t add the key to the <code>main-checks</code> ruleset’s bypass list.</li>
     <li><b>Turn on auto-merge</b> on the open spike PRs you’re happy to let land: 448, 461 (already on), 479, 511, 512. PRs 498 and 510 have a red check first, and 510 also edits two skill files, so read that one.</li>
     <li><b>Give it a couple of hours</b> to summarise the backlog, one document every five minutes at most, 20 a day.</li>
+    <li><b>If a spec PR is already open then</b>, edit its description (any change) to list it.</li>
   </ol>
 </section>
 
