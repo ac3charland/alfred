@@ -81,6 +81,11 @@ export interface ReaderArticleInsert {
   word_count: number;
   html_extracted: boolean;
   /**
+   * Instapaper's text-view HTML, when it produced the text and fits `READER_HTML_CHARS` — read by
+   * the summariser for the article's links, never sent anywhere. Omitted rather than nulled.
+   */
+  html?: string | undefined;
+  /**
    * `pending` with the lease taken, for an article with text to summarise; `failed` with its
    * reason, filed in the same insert, for one Instapaper could make no text of.
    */

@@ -39,6 +39,7 @@ import { fetchAccessToken } from '../src/comms/gmail-oauth.ts';
 import { instapaperClient, instapaperCredentials } from '../src/instapaper/client.ts';
 import { type ExtractedPost, extractPost } from '../src/reader/extract.ts';
 import { READER_FIXTURES } from '../src/reader/fixtures/index.ts';
+import { buildReaderRequest } from '../src/reader/prompt.ts';
 import { summarizePost } from '../src/reader/summarize.ts';
 import {
   NO_FOLDER_ERROR,
@@ -226,6 +227,8 @@ function toSummaryInput(post: ExtractedPost, publication: string): SummaryInput 
     receivedAt: post.received_at,
     wordCount: post.word_count,
     text: post.text,
+    ...(post.html === undefined ? {} : { html: post.html }),
+    ...(post.canonical_url === undefined ? {} : { canonicalUrl: post.canonical_url }),
   };
 }
 
@@ -242,6 +245,16 @@ function printExtraction(label: string, publication: string, post: ExtractedPost
   console.log(`  ${pad('canonical URL')}${post.canonical_url ?? 'none → mailbox'}`);
   console.log(`  ${pad('word count')}${String(post.word_count)}`);
   console.log(`  ${pad('html_extracted')}${String(post.html_extracted)}`);
+}
+
+/**
+ * The links the model may pick further reading from, numbered exactly as its links block numbers
+ * them — so a billed run's picks can be read against the list, and a dry run shows the list alone.
+ */
+function printLinks(input: SummaryInput): void {
+  const { links } = buildReaderRequest(input);
+  console.log(`  ${pad('links')}${links.length === 0 ? 'none' : String(links.length)}`);
+  for (const link of links) console.log(`    [${String(link.n)}] ${link.url}`);
 }
 
 /** The dollars one call cost at list price, or undefined for a model this file has no price for. */
@@ -270,6 +283,12 @@ function printSummary(model: string, outcome: SummaryOutcome): void {
       if (overview.evidence.length === 0) console.log('    (none)');
       console.log(`  ${pad('argument')}${overview.argument}`);
       console.log(`  ${pad('who should read')}${overview.who_should_read}`);
+      console.log('  further reading');
+      for (const item of overview.further_reading ?? []) {
+        console.log(`    - ${item.title} — ${item.note}`);
+        console.log(`      ${item.url}`);
+      }
+      if ((overview.further_reading ?? []).length === 0) console.log('    (none)');
 
       break;
     }
@@ -419,10 +438,18 @@ async function runInstapaper(options: Options, apiKey: string): Promise<boolean>
         `  ${pad('OUTCOME')}no readable body${html === undefined ? ' (error 1550)' : ''}`,
       );
     } else if (!options.dryRun) {
-      const outcome = await summarizePost(
-        { publication, title, receivedAt, wordCount, text },
-        { apiKey, model: options.model },
-      );
+      const url = articleUrl(bookmark.url);
+      const input: SummaryInput = {
+        publication,
+        title,
+        receivedAt,
+        wordCount,
+        text,
+        ...(html === undefined ? {} : { html }),
+        ...(url === undefined ? {} : { canonicalUrl: url }),
+      };
+      printLinks(input);
+      const outcome = await summarizePost(input, { apiKey, model: options.model });
       printSummary(options.model, outcome);
     }
     console.log('');
@@ -511,6 +538,8 @@ async function main(): Promise<void> {
     const publication = publicationName(candidate.message);
     const post = extractPost(candidate.message, { name: publication });
     printExtraction(candidate.label, publication, post);
+    const input = toSummaryInput(post, publication);
+    if (post.text !== '') printLinks(input);
 
     const row: ResultRow = {
       label: candidate.label,
@@ -528,7 +557,7 @@ async function main(): Promise<void> {
       if (post.text === '') {
         console.log(`  ${pad('OUTCOME')}skipped — no readable body`);
       } else {
-        const outcome = await summarizePost(toSummaryInput(post, publication), {
+        const outcome = await summarizePost(input, {
           apiKey,
           model: options.model,
         });

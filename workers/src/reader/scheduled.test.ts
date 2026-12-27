@@ -1,11 +1,12 @@
 import type { GmailMessage } from '../comms/gmail-api';
 import { type FetchInit, type FetchInput, spyOnFetch } from '../fetch-stub';
 import { READER_DEFAULT_DAILY_CAP } from './config';
+import { READER_HTML_CHARS } from './extract';
 import { ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE, READ_IN_APP_MESSAGE } from './fixtures';
 import * as retention from './retention';
 import { READER_TICK_BUDGET_MS, runReaderRetention, runReaderTick } from './scheduled';
 import * as summarize from './summarize';
-import type { ReaderEnv, ReaderSummary, SummaryInput, SummaryOutcome } from './types';
+import type { ReaderEnv, StoredReaderSummary, SummaryInput, SummaryOutcome } from './types';
 
 const SUPABASE_URL = 'https://proj.supabase.co';
 const OAUTH_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -42,7 +43,7 @@ function without(
   return Object.fromEntries(entries) as unknown as ReaderEnv;
 }
 
-const SUMMARY: ReaderSummary = {
+const SUMMARY: StoredReaderSummary = {
   headline: 'Open port telemetry narrowed the routing spread',
   gist: 'Three ports published berth telemetry and the spread fell from $4.10 to $1.30 a tonne.',
   overview: {
@@ -731,7 +732,7 @@ describe('runReaderTick — the terminal patch', () => {
       gist: SUMMARY.gist,
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
-      prompt_version: 1,
+      prompt_version: 2,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1024,6 +1025,13 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
     expect(summarized).toHaveBeenCalledTimes(3);
     // The model sees the roster's name for the publication, not the view's sender handle.
     expect(summarizedInputs(summarized)[0]).toMatchObject({ publication: 'Harborline' });
+    // The HTML and the post's own address ride along, so the model can number the post's links.
+    expect(summarizedInputs(summarized)[0]?.html).toEqual(
+      expect.stringContaining('published their'),
+    );
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      canonicalUrl: 'https://open.substack.com/pub/harborline/p/the-grain-ledger',
+    });
 
     expect(summary).toEqual({
       discovered: 1,
@@ -1366,6 +1374,17 @@ describe('runReaderTick — the To Reader leg, listing', () => {
 });
 
 describe('runReaderTick — the To Reader leg, one bookmark', () => {
+  it('keeps no HTML for an article whose text view is over the HTML ceiling', async () => {
+    const huge = `<p>${'word '.repeat(READER_HTML_CHARS / 5)}</p>`;
+    const calls = harness({ instapaper: { bookmarks: [bookmarkRow()], texts: { 11: huge } } });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'POST')[0])).not.toHaveProperty('html');
+    expect(summarizedInputs(summarized)[0]).not.toHaveProperty('html');
+  });
+
   it('inserts the article, archives the bookmark, then summarises it with its site as publication', async () => {
     const calls = harness({
       instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
@@ -1387,6 +1406,8 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
       text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
       word_count: 10,
       html_extracted: true,
+      // The text view is kept, so the article's links reach the model and a later Re-summarise.
+      html: ARTICLE_HTML,
       summary_state: 'pending',
       summarizing_since: NOW_ISO,
     });
@@ -1413,13 +1434,15 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
         receivedAt: NOW_ISO,
         wordCount: 10,
         text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+        html: ARTICLE_HTML,
+        canonicalUrl: 'https://www.worksinprogress.co/issue/quiet-cities',
       },
     ]);
     // The same terminal patch a newsletter gets, `model_called_at` included — which is what makes
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 1,
+      prompt_version: 2,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });
@@ -1744,6 +1767,31 @@ function articleRetry(overrides: Record<string, unknown> = {}): Record<string, u
     ...overrides,
   });
 }
+
+describe('runReaderTick — a retried post’s links', () => {
+  it('hands the model the stored HTML and canonical URL the retry read', async () => {
+    harness({
+      retries: [retryRow({ html: '<p>the stored <a href="https://x.example/a">body</a></p>' })],
+    });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      html: '<p>the stored <a href="https://x.example/a">body</a></p>',
+      canonicalUrl: 'https://harborline.substack.com/p/earlier',
+    });
+  });
+
+  it('hands no HTML for a row that kept none', async () => {
+    harness({ retries: [retryRow({ html: WIRE_NULL })] });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    expect(summarizedInputs(summarized)[0]).not.toHaveProperty('html');
+  });
+});
 
 describe('runReaderTick — an Instapaper post retried', () => {
   it('tells the model the site when no publication is linked', async () => {

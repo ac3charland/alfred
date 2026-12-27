@@ -293,18 +293,24 @@ function toSummaryInput(
     received_at: string;
     word_count: number;
     text: string;
+    html?: string | undefined;
+    canonical_url?: string | undefined;
   },
   publication: string,
 ): SummaryInput {
   return {
     publication,
-    // `SummaryInput.author` is optional WITHOUT `| undefined`, so under
-    // `exactOptionalPropertyTypes` the key has to be omitted rather than set to nothing.
+    // `SummaryInput`'s optional keys are optional WITHOUT `| undefined`, so under
+    // `exactOptionalPropertyTypes` each has to be omitted rather than set to nothing.
     ...(post.author === undefined ? {} : { author: post.author }),
     title: post.title,
     receivedAt: post.received_at,
     wordCount: post.word_count,
     text: post.text,
+    // The HTML is what carries the post's links to the model; the canonical URL keeps the post's
+    // link to itself off the list it picks further reading from.
+    ...(post.html === undefined ? {} : { html: post.html }),
+    ...(post.canonical_url === undefined ? {} : { canonicalUrl: post.canonical_url }),
   };
 }
 
@@ -484,13 +490,17 @@ async function prepareBookmark(
       return {
         kind: 'summarize',
         id: taken.id,
-        input: {
-          publication: articlePublication(undefined, taken.site, context.roster),
-          title: taken.title,
-          receivedAt: context.now.toISOString(),
-          wordCount: taken.wordCount,
-          text: taken.text,
-        },
+        input: toSummaryInput(
+          {
+            title: taken.title,
+            received_at: context.now.toISOString(),
+            word_count: taken.wordCount,
+            text: taken.text,
+            html: taken.html,
+            canonical_url: taken.url,
+          },
+          articlePublication(undefined, taken.site, context.roster),
+        ),
         attempts: 0,
       };
     }
