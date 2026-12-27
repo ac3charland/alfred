@@ -412,3 +412,28 @@ export type DigestPause = Pick<
   Database['public']['Tables']['digest_pause']['Row'],
   'paused_at' | 'resume_on'
 >;
+
+// ── Specs & spikes (documents Claude Code sessions write in the project repos) — ──
+
+export type ProjectDoc = Database['public']['Tables']['project_docs']['Row'];
+export type ProjectDocUpdate = Database['public']['Tables']['project_docs']['Update'];
+
+/**
+ * A document as the list holds it: everything but the text, which runs 8 to 62 KB and is read when
+ * the document is opened.
+ */
+export type ProjectDocListItem = Omit<ProjectDoc, 'body'>;
+
+/** The text of one document, and where it lives in its repo. */
+export interface ProjectDocBody {
+  /** The document itself, whichever format it was written in: HTML, or older markdown. */
+  markdown: string;
+  path: string;
+}
+
+/** What sending action items answers with: the document with them marked, and the items made. */
+export interface DocActionItemsResult {
+  doc: ProjectDocListItem;
+  /** Only the items this send created; a title already sent makes none. */
+  items: Item[];
+}

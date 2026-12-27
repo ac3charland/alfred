@@ -16,6 +16,7 @@ import { FoldersProvider } from '@/lib/stores/folders-store';
 import { HabitsProvider } from '@/lib/stores/habits-store';
 import { InboxSelectionProvider } from '@/lib/stores/inbox-selection-store';
 import { InstapaperConfigProvider } from '@/lib/stores/instapaper-config';
+import { ReaderDocsProvider } from '@/lib/stores/reader-docs-store';
 import { ReaderSettingsProvider } from '@/lib/stores/reader-settings-store';
 import { ReaderProvider } from '@/lib/stores/reader-store';
 import { ResearchConfigProvider } from '@/lib/stores/research-config';
@@ -38,6 +39,7 @@ import type {
   HabitEntry,
   Item,
   Project,
+  ProjectDocListItem,
   ReaderCandidate,
   ReaderHealth,
   ReaderPostListItem,
@@ -99,6 +101,8 @@ interface ProviderRenderOptions extends Omit<RenderOptions, 'wrapper'> {
     posts?: ReaderPostListItem[];
     health?: ReaderHealth;
   };
+  /** The specs and spike findings the Reader lists; their stories come from `stories`. */
+  readerDocs?: ProjectDocListItem[];
   /** The Reader's roster seed: the publications and the off-roster senders offered beside them. */
   readerSettings?: {
     publications?: ReaderPublicationListItem[];
@@ -140,6 +144,7 @@ export function renderWithProviders(
     comms = {},
     commsSettings = {},
     reader = {},
+    readerDocs = [],
     readerSettings = {},
     wiki = {},
     researchConfigured = false,
@@ -205,7 +210,9 @@ export function renderWithProviders(
                                             initialPublications={readerSettings.publications ?? []}
                                             initialCandidates={readerSettings.candidates ?? []}
                                           >
-                                            {children}
+                                            <ReaderDocsProvider initialDocs={readerDocs}>
+                                              {children}
+                                            </ReaderDocsProvider>
                                           </ReaderSettingsProvider>
                                         </ReaderProvider>
                                       </CommsSettingsProvider>

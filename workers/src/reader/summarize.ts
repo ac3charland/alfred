@@ -1,5 +1,5 @@
 /**
- * One post in, one summary or one typed reason there isn't one. The Reader's only window onto the
+ * One post or document in, one summary or one typed reason there isn't one. The Reader's only window onto the
  * Anthropic API.
  *
  * This module deliberately DUPLICATES the twenty lines of stop-reason and error mapping that
@@ -77,8 +77,25 @@ function explanationFields(explanation: string | undefined): { explanation?: str
   return explanation === undefined ? {} : { explanation };
 }
 
+/** One request, and how to read its answer back: undefined for a body that doesn't fit. */
+export interface SummaryRequest<Summary> {
+  system: string;
+  user: string;
+  schema: Record<string, unknown>;
+  read: (parsed: unknown) => Summary | undefined;
+}
+
+/** Summarise one post, as the kind it asks for. */
+export function summarizePost(post: SummaryInput, config: SummaryConfig): Promise<SummaryOutcome> {
+  const { system, user, schema, links } = buildReaderRequest(post);
+  return requestSummary(
+    { system, user, schema, read: (parsed) => readReaderSummary(post.kind, parsed, links) },
+    config,
+  );
+}
+
 /**
- * Summarise one post. Never throws; every failure is one of the five `SummaryOutcome` kinds, and
+ * Make one summary call. Never throws; every failure is one of the five `SummaryOutcome` kinds, and
  * which kind it is decides what the tick does next:
  *
  * - `systemic` — the deploy is wrong for EVERY post, so the tick stops rather than burning an
@@ -91,16 +108,15 @@ function explanationFields(explanation: string | undefined): { explanation?: str
  * The client is built per call rather than hoisted to module scope: a Worker isolate is reused
  * across invocations, and a singleton would carry a stale key between them.
  */
-export async function summarizePost(
-  post: SummaryInput,
+export async function requestSummary<Summary>(
+  request: SummaryRequest<Summary>,
   config: SummaryConfig,
-): Promise<SummaryOutcome> {
+): Promise<SummaryOutcome<Summary>> {
   const apiKey = config.apiKey;
   if (apiKey === '') {
     return { kind: 'systemic', reason: 'credentials', error: 'ANTHROPIC_API_KEY is not set' };
   }
 
-  const request = buildReaderRequest(post);
   const client = new Anthropic({
     apiKey,
     timeout: READER_REQUEST_TIMEOUT_MS,
@@ -172,7 +188,7 @@ export async function summarizePost(
   // A body that parsed but isn't a summary of the kind asked for is a structured-output miss, not
   // a transport one: the schema makes every key required, so the shape failing here is about
   // content.
-  const summary = readReaderSummary(post.kind, parsed, request.links);
+  const summary = request.read(parsed);
   if (summary === undefined) {
     return { kind: 'counted', error: 'schema', ...usageFields(usage) };
   }

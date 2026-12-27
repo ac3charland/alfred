@@ -374,7 +374,7 @@ export function patchPost(
 }
 
 /** One filtered PATCH, returning the rows it matched. Throws on a non-2xx, as every write does. */
-async function patchRows(
+export async function patchRows(
   env: SupabaseEnv,
   table: string,
   filters: Record<string, string>,

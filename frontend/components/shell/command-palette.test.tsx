@@ -92,7 +92,7 @@ describe('CommandPalette', () => {
       expect(within(listbox).getByText(label)).toBeInTheDocument();
     }
     // The static Reader destinations, always present regardless of seed.
-    for (const label of ['Reading list', 'Archive', 'Publications']) {
+    for (const label of ['Reading list', 'Specs & spikes', 'Archive', 'Publications']) {
       expect(within(listbox).getByText(label)).toBeInTheDocument();
     }
     // And the static Wiki ones.

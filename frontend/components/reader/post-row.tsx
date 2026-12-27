@@ -9,7 +9,7 @@ import { ClickableCard } from '@/components/atoms/clickable-card';
 import { formatPostDate, formatReadMinutes } from '@/components/reader/reader-format';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
 import { articleArrivalLine, isAwaitingArticle } from '@/lib/reader/article-arrival';
-import { readerHotkeyAction } from '@/lib/reader/hotkeys';
+import { readerCaptureNotes } from '@/lib/reader/capture';
 import { postOpenLink } from '@/lib/reader/open-link';
 import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/overview';
 import { researchPhase, researchRetryable } from '@/lib/reader/research';
@@ -49,6 +49,7 @@ import {
 } from './post-row.styles';
 import { researchLine } from './research-line';
 import { RoundupOverview } from './roundup-overview';
+import { useRowHotkeys } from './use-row-hotkeys';
 
 /**
  * One row of the reading list: publication, arrival, title, gist — and once opened, the
@@ -373,81 +374,20 @@ export function PostRow({
     captureVerbRef.current?.focus();
   }, []);
 
-  // Bring the selected row into view when the keyboard walks onto it. `nearest` scrolls the
-  // least that makes the row visible, so a row already on screen doesn't jump under the owner.
-  React.useEffect(() => {
-    if (!selected) return;
-    const node = shellRef.current;
-    // `scrollIntoView` is unimplemented under jsdom, so feature-detect before calling.
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'nearest' });
-    }
-  }, [selected]);
-
-  // The verb hotkeys, live only while this row is the selected one — so exactly one row-level
-  // listener is ever attached, however long the list is. Navigation and Escape are the list's,
-  // since they have to work when nothing is selected at all.
-  React.useEffect(() => {
-    if (!selected) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = readerHotkeyAction(event);
-      switch (action) {
-        case 'send': {
-          if (!sendable || unavailable !== undefined) break;
-          event.preventDefault();
-          beginSend();
-          break;
-        }
-        case 'open': {
-          // The link's own target and stamp, through the function the link shares — so the key
-          // and the link cannot drift apart. A post with nowhere to point has no link, and the
-          // key does nothing.
-          if (href === undefined) break;
-          event.preventDefault();
-          openOriginal('key');
-          break;
-        }
-        case 'archive': {
-          event.preventDefault();
-          beginArchive();
-          break;
-        }
-        case 'overview': {
-          if (!hasPanel) break;
-          event.preventDefault();
-          toggleOverview();
-          break;
-        }
-        case 'capture': {
-          // Default prevented so the `a` isn't typed into the field it just focused.
-          event.preventDefault();
-          openCapture();
-          break;
-        }
-        default: {
-          // `next` / `previous` / `deselect` belong to the list.
-          break;
-        }
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [
-    selected,
-    hasPanel,
-    sendable,
-    unavailable,
-    href,
-    beginSend,
-    openOriginal,
-    beginArchive,
-    toggleOverview,
-    openCapture,
-  ]);
+  useRowHotkeys(selected, shellRef, {
+    send: sendable && unavailable === undefined ? beginSend : undefined,
+    // The link's own target and stamp, through the function the link shares — so the key and the
+    // link cannot drift apart. A post with nowhere to point has no link, and the key does nothing.
+    open:
+      href === undefined
+        ? undefined
+        : () => {
+            openOriginal('key');
+          },
+    archive: beginArchive,
+    overview: hasPanel ? toggleOverview : undefined,
+    capture: openCapture,
+  });
 
   /** The key that runs a verb, beside its label — on the selected row only, desktop only. */
   const hint = (key: string) =>
@@ -643,7 +583,9 @@ export function PostRow({
             {captureOpen && (
               <ReaderInboxCapture
                 id={captureId}
-                post={post}
+                sourceUrl={href}
+                notes={readerCaptureNotes(post, postEyebrow(post, publications), href)}
+                placeholder="Something to do about this post…"
                 onClose={closeCapture}
                 inputRef={captureInputRef}
               />

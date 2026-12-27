@@ -359,6 +359,9 @@ export function buildRefinementUrl(project: Project, story: CodeStory): string {
  * document into an archive, and a model that has internalised that family resemblance will
  * helpfully do the same here. Findings are long-lived reference material — later sessions keep
  * reading them — so they are never archived and never land in the specs directory.
+ *
+ * Its PR merges itself: findings ask for no approval, and they are read in the Reader once merged.
+ * Only when the document is the whole diff, though — anything else in the PR is worth a look.
  */
 export function buildSpikeUrl(project: Project, story: CodeStory): string {
   const ref = refOf(story);
@@ -378,6 +381,7 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
     '',
     `6. ${htmlPreviewStep(project)}`,
     `7. Before opening the PR, confirm the findings document is saved, \`spec-path\` above names that document (not the placeholder), the preview link is there, and the block is reproduced exactly.`,
+    `8. Once the PR is open, turn on auto-merge for it if the findings document is the only file it changes, so it merges when CI is green. If it changes anything else, leave auto-merge off and tell me.`,
     shepherdStep(),
     notesContext(story.notes, 'the ticket'),
   ].join('\n');
