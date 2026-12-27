@@ -30,11 +30,18 @@ calls `claim_notifications` (migration `0054_notifications.sql`), sends each cla
   is. If you travel, a 3 PM task still pings at 3 PM Chicago time.
 - **Once each:** a message pings at most once. A task pings once per date and time, so a reschedule
   re-arms it.
-- **Failures:** a 5xx is retried on the next tick, up to 3 attempts within an hour. A 429 waits
-  for the next tick. Delivery is at most once: if Telegram accepted a ping but alfred failed to
-  record it (or the Worker died mid-tick), the claim is abandoned five minutes later rather than
-  resent, so a database blip can cost a ping but never doubles one. A 401/403, or a 400 "chat not found" (bad token, wrong chat id, chat never
-  started, bot blocked) stops the tick with a `notify: aborting the tick` line in `wrangler tail`.
+- **Failures:** delivery is at most once: a failure can cost a ping but never doubles one.
+  - A send Telegram **refuses** (a 400 or other 4xx) is retried on the next tick, up to 3 attempts
+    within an hour. A 429 waits for the next tick.
+  - A send with **no answer** (a timeout, a network failure or a 5xx) is never resent, because
+    Telegram may already have delivered it and the Bot API can't be asked. The row keeps the reason
+    in `notifications.last_error` with `abandoned_at` set, and `wrangler tail` says `not resent,
+    Telegram may have it`. If the message isn't in the chat, it was lost: open alfred. That tick
+    stops there, and its other pings go out on the next one.
+  - If alfred fails to record a send (or the Worker dies mid-tick), the claim is abandoned five
+    minutes later rather than resent.
+  - A 401/403, or a 400 "chat not found" (bad token, wrong chat id, chat never started, bot blocked)
+    stops the tick with a `notify: aborting the tick` line.
 - **Digest:** claimed by the first tick in the hour after `DIGEST_TIME`, once per local date, so a
   deploy after 8 AM starts tomorrow. Only the opener comes from the model (`DIGEST_MODEL`, with
   today's week-plan lines and theme as context); if the call fails or the key is missing, the
