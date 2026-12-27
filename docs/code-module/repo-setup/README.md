@@ -134,6 +134,8 @@ that never leaves `in_development`). It affects the *whole repo*, not one PR.
    **silently** — nothing errors anywhere, which is exactly why it reads like a code bug.
 2. **The webhook exists but deliveries fail.** A wrong/blank secret (HMAC mismatch → the Worker
    returns 401), the wrong Payload URL, or `Pull requests` not selected under Events.
+3. **The PRs come from a fork.** The Worker answers 200 but ignores them: only a PR from the repo's own
+   branches moves a ticket.
 
 **Diagnose it** (needs repo admin) — list the repo's hooks and check `config.url` +
 `last_response`, per the `gh-cli` skill's "Inspecting & copying repo webhooks" section:

@@ -96,12 +96,22 @@ export function leaseFreeFilter(now: Date): string {
  * spends its one `or` key on `leaseFreeFilter`, so a second disjunction cannot be another `or`;
  * `and` is the key PostgREST lets carry a nested `or(…)` beside it.
  */
-const DELIVERED_OR_NOT_RESEARCH_FILTER = '(or(research_state.is.null,research_state.eq.done))';
+const DELIVERED_OR_NOT_RESEARCH = 'or(research_state.is.null,research_state.eq.done)';
+
+/**
+ * Keeps out an article still waiting for its text: the app writes the post the moment a link is
+ * sent to the Reader, with no words, and the To Reader leg fills it (`BookmarkedPost.awaitingText`).
+ * Retried from here it would be filed failed for having no body.
+ */
+const HAS_ITS_ARTICLE = 'or(source.neq.instapaper,word_count.gt.0)';
+
+/** Both exclusions, in the one `and` key the query has. */
+const SUMMARISABLE_FILTER = `(${DELIVERED_OR_NOT_RESEARCH},${HAS_ITS_ARTICLE})`;
 
 /**
  * Posts that are still pending, still under the attempt ceiling, not leased by a live tick, and
- * not an undelivered research report (`DELIVERED_OR_NOT_RESEARCH_FILTER`). Oldest first, so a
- * backlog drains in the order it arrived rather than newest-wins.
+ * neither an undelivered research report nor an article without its text (`SUMMARISABLE_FILTER`).
+ * Oldest first, so a backlog drains in the order it arrived rather than newest-wins.
  *
  * This read is skipped entirely on a capped day: it exists only to feed model calls, and on
  * a capped day there are none to feed.
@@ -116,7 +126,7 @@ export async function fetchRetries(
     summary_state: 'eq.pending',
     summarize_attempts: 'lt.3',
     or: leaseFreeFilter(now),
-    and: DELIVERED_OR_NOT_RESEARCH_FILTER,
+    and: SUMMARISABLE_FILTER,
     order: 'created_at.asc',
     limit: String(limit),
   });

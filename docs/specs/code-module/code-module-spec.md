@@ -640,14 +640,15 @@ string-match + DB write. Because both phases end in a PR, this single Worker tra
   response for `GET /`).
 - **Verify GitHub's HMAC first.** Read the raw body and `X-Hub-Signature-256`; compute
   `HMAC-SHA256(secret, rawBody)` with **Web Crypto** (`crypto.subtle` — no `nodejs_compat` needed for
-  this), and compare **constant-time**. Reject `401` on mismatch so status can't be forged. Secret =
-  `GITHUB_WEBHOOK_SECRET` (Worker secret).
+  this), and compare **constant-time**. Reject `401` on mismatch. Secret = `GITHUB_WEBHOOK_SECRET`
+  (Worker secret). A match proves GitHub sent it, not that the PR's author is trusted (§13.2).
 
 ### 13.2 Handling
 
 1. Handle only `pull_request` events (`X-GitHub-Event: pull_request`). Read `action`,
    `pull_request.merged`, `pull_request.draft` (absent reads as false), `pull_request.body`,
-   `pull_request.html_url`, `repository.full_name`.
+   `pull_request.html_url`, `pull_request.head.repo.full_name`, `repository.full_name`. Ignore a PR
+   whose head repo isn't the repo itself: a public repo takes PRs from anyone's fork, with any block.
 2. **Parse the frontmatter block** (regex over the body): extract `alfred-ticket` (→ list), `phase`,
    `spec-path`. Ignore PRs with no block (not ours).
 3. For **each** ref, load the `code_items` row (by `ref`) via Supabase REST using the

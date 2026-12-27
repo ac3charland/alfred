@@ -35,7 +35,7 @@ import type { ReaderSummaryKind, SummaryInput } from './types';
  * reading as current.
  */
 export const READER_PROMPT_VERSIONS: Readonly<Record<ReaderSummaryKind, number>> = {
-  essay: 2,
+  essay: 3,
   roundup: 1,
   alerts: 1,
 };
@@ -44,8 +44,9 @@ export const READER_PROMPT_VERSIONS: Readonly<Record<ReaderSummaryKind, number>>
  * The `Publication:` and `Author:` a research report is summarised under. A report has neither: it
  * is not published anywhere and carries no byline, so the metadata block names what it is — a
  * document alfred's own research routine wrote for the owner — rather than leaving the model to
- * take a title or a site for a publisher. This is metadata, not instruction, so the system prompt
- * is unchanged and no version moves. A report is always summarised as an essay.
+ * take a title or a site for a publisher. A report is always summarised as an essay, and the essay
+ * prompt quotes the publication line to recognise a shopping report, so rewording it is a new
+ * essay version.
  */
 export const RESEARCH_PUBLICATION = 'alfred research — a report written for the owner';
 export const RESEARCH_AUTHOR = 'Claude Code research routine';
@@ -114,6 +115,11 @@ Further reading
 - Be selective. In a roundup, pick the few items with real substance, not the list.
 - Leave out passing citations, links that support a single fact or number, definitions and reference pages, homepages and product pages, the author's own earlier posts unless the argument depends on them, and the publication's chrome (subscribe, share, comments, app, author profile, the post itself), sponsors and ads.
 - Most posts warrant none or a few. An empty further_reading is the common, correct answer when nothing qualifies, and always when the links block says "none".
+
+Shopping reports
+- When the Publication line reads "${RESEARCH_PUBLICATION}" and the post has a "Where to order" section, the reader asked which product to buy, and two things change.
+- further_reading is the order links instead: one item per pick, in the section's order, even though they are product pages. link is the number right after that pick's first retailer link in the section — not a bracketed number elsewhere in the report, which may be a source citation. title is the product's name; note is the retailer and price as the section states them. Skip a pick the section gives no link for.
+- The gist leads with the top pick, its price and why it wins, not with whether the report is a new take.
 
 Fields
 - headline: one line, what the post is about, at most about 20 words.
