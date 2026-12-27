@@ -28,6 +28,8 @@ description: >
   - [backfill.md](./references/backfill.md) — the run procedure that (re)seeds `code_sessions`
     from history: collecting session records with subagents, verifying them, `build`, `push`,
     `report`, and every warning code
+  - [recording-hook.md](./references/recording-hook.md) — the hook every alfred cloud session
+    runs to write its own row, how alfred prices it, where it logs, how to turn it off
 
 The evidence, power simulations and sources behind this skill are in the ALF-283 spike,
 `docs/spikes/ALF-283-evaluating-coding-sessions.html`. Read it before proposing a new instrument.
@@ -40,12 +42,15 @@ randomised trial developers felt 20% faster and measured 19% slower.
 
 ## The data: `code_sessions`
 
-One row per Claude Code session that worked on this repo (migration `0049_code_sessions.sql`):
+One row per Claude Code session that worked on this repo (migrations `0049`, `0050`). Since
+`0050` each alfred cloud session writes its own row as it runs (`recorded_at` not null; see
+`references/recording-hook.md`); the backfill seeds history and fills PR outcomes.
 
 | Columns | What they are |
 | --- | --- |
 | `configured_model`, `model`, `served_model`, `effort_level` | what was picked, and what actually served the last turn (a fallback shows as a mismatch) |
-| `cost_usd`, `*_tokens` | API-equivalent cost and tokens from the session record; whether they include subagents is unconfirmed |
+| `cost_usd`, `*_tokens` | API-equivalent cost and tokens. Recorded rows: main thread + subagents, priced by alfred from `model_price_history`; backfill-only rows: the session record's, subagents unconfirmed |
+| `usage_by_model`, `subagent_count` | recorded rows only: tokens per model, split `main` / `subagents` |
 | `launch_lane`, `ref` | which launch prompt started it, inferred from the PR's `alfred` block |
 | `pr_state`, `pr_*_at`, `human_commits_after_open` | the outcome: merged or not, and owner rework after the PR opened |
 | `prompt`, `prompt_source`, `builder_sha`, `spec_*`, `skills` | the launch prompt, spec and skills as of `base_sha` (main at session start); `builder_sha` groups rows by prompt version |

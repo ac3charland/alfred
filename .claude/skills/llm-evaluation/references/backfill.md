@@ -1,8 +1,9 @@
 # Backfilling `code_sessions`
 
 The one-time seed of the ledger from history, and the safe re-run that refreshes it (cost of a
-still-running session, PR states, warnings). A re-run never overwrites a `recorded` prompt: the
-upsert RPC keeps it.
+still-running session, PR states, warnings). A re-run never overwrites what a session recorded
+itself — its prompt, skills, start commit, usage and cost: the upsert RPC keeps them. Until
+post-session tracking ships, the backfill is still what fills PR outcomes for recorded sessions.
 
 ## Contents
 
