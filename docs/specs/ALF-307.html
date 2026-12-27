@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-307 — Collapse threads in the comms FYI drawer</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=b]:checked) [data-opt=a],#p1:has([value=a]:checked) [data-opt=b]{display:none}
+#p2:has([value=b]:checked) [data-opt=a],#p2:has([value=a]:checked) [data-opt=b]{display:none}
+
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;
+  src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+.app{--bg:#0a0e17;--fg:#e8edf5;--border:#1e2a3f;--mfg:#8a96a8;--secondary:#1e2a3f;--input:#1e2a3f;
+  --blue:#60a5fa;--teal:#4fd1e0;--red:#f87171;
+  background:var(--bg);color:var(--fg);overflow:hidden;padding:12px;text-align:left;
+  font:16px/1.5 Geist,system-ui,sans-serif}
+.app .shelf{display:flex;flex-direction:column;gap:4px;border:1px solid color-mix(in srgb,var(--border) 60%,transparent);border-radius:.75rem;padding:12px}
+.app .tog{font-size:12px;color:color-mix(in srgb,var(--mfg) 70%,transparent)}
+.app .rd{padding-left:20px;font-size:12px;color:color-mix(in srgb,var(--mfg) 70%,transparent)}
+.app .rd u{text-underline-offset:2px}
+.app .row{border:1px solid transparent;border-radius:.5rem;padding:8px 12px;opacity:.7}
+.app .row.open{opacity:1}
+.app .l1{display:flex;align-items:baseline;gap:0 8px;flex-wrap:wrap}
+.app .who{font-weight:500}
+.app .meta{font-size:12px;color:var(--mfg)}
+.app .chev{margin-left:auto;color:var(--mfg);font-size:12px}
+.app .ask{font-size:13px;line-height:1.375;color:var(--mfg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.app .chip{border-radius:999px;padding:2px 8px;font-size:12px;font-weight:500;line-height:1.3}
+.app .chip.pri{background:color-mix(in srgb,var(--teal) 15%,transparent);color:var(--teal)}
+.app .chip.ref{border:1px solid color-mix(in srgb,var(--red) 50%,transparent);color:var(--red)}
+.app .chip.fil{border:1px solid color-mix(in srgb,var(--border) 70%,transparent);color:var(--mfg)}
+.app .more{align-self:flex-start;font-size:12px;font-weight:500;padding:7px 12px}
+.app .kids{margin:0 0 6px 12px;padding-left:8px;border-left:1px solid var(--border);display:flex;flex-direction:column}
+.app .subj{font-size:14px;font-weight:500;padding:6px 8px 2px}
+.app .line{display:grid;grid-template-columns:5.2rem 4.2rem minmax(0,1fr);gap:0 8px;padding:3px 8px;border:1px solid transparent;border-radius:.5rem;font-size:13px;line-height:1.45}
+.app .line .t{font-size:12px;color:var(--mfg);white-space:nowrap}
+.app .line .n{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .line .x{color:var(--mfg);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.app .sel{border-color:color-mix(in srgb,var(--blue) 60%,transparent);background:color-mix(in srgb,var(--secondary) 40%,transparent)}
+.app .det{grid-column:1/-1;display:flex;flex-direction:column;gap:12px;margin:8px 0 6px;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent);padding-top:12px}
+.app .sm{font-size:12px;color:var(--mfg)}
+.app .body{border-radius:.375rem;background:color-mix(in srgb,var(--input) 60%,transparent);padding:8px;font-size:12.5px;line-height:1.625;color:var(--mfg)}
+.app .why2{font-size:12.5px;color:var(--mfg)}
+.app .why2 b{font-weight:500;color:var(--fg)}
+.app .verbs{display:flex;flex-wrap:wrap;gap:8px}
+.app .lc{grid-column:3;margin-top:4px}
+.app .chip.alert{background:rgb(245 158 11/.15);color:#fbbf24;display:inline-block}
+.app .load{padding:4px 8px;font-size:12px;color:var(--mfg)}
+.app .btn{border:1px solid var(--border);border-radius:.25rem;padding:6px 12px;font-size:12px;font-weight:500}
+.app .btn.gh{border-color:transparent;padding-left:4px}
+@media (max-width:43.99rem){
+  .app .line{grid-template-columns:auto minmax(0,1fr)}
+  .app .line .x,.app .lc{grid-column:1/-1}
+}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>Comms · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>307</span><span class="sep"> — </span><span class="ttl">Collapse threads in the comms FYI drawer</span></h1>
+  <p class="change" id="change">The FYI shelf shows one row per conversation instead of one per message, so a busy chat or reply chain takes one line until you open it.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>What counts as one thread?</h3>
+      <p class="pick">The source’s own: one iMessage chat or email reply chain.</p>
+      <p class="why">Your flood is chats and chains. Repeat senders stay separate rows.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>What does an opened thread show?</h3>
+      <p class="pick">A compact message list; tap a line for body and actions.</p>
+      <p class="why">Full rows would repeat “nothing asked” down the whole chat.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>What do paging and the summary count?</h3>
+      <p class="pick">Threads: 50 a page. The summary gives threads and messages.</p>
+      <p class="why">Otherwise one busy chat fills a whole page.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d4">D4</a>Can you act on a whole thread?</h3>
+      <p class="pick">No. Open it and act on one message.</p>
+      <p class="why">A bulk tier change would record many corrections from one click.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d5">D5</a>Does an opened thread include your replies?</h3>
+      <p class="pick">No, only the incoming messages on the shelf.</p>
+      <p class="why">alfred never draws your replies today; adding them is separate work.</p></li>
+  </ol>
+  <p class="legend"><span class="m-prop">→ proposed</span>: my call, not yet confirmed by you. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="a" checked>After</label>
+      <label><input type="radio" name="p1" value="b">Today</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The open FYI shelf, grouped by thread after the change and one row per message today">
+        <div data-opt="a"><div class="shelf">
+          <div class="tog">⌄ FYI · 16 threads · 146 messages · no reply owed — open to review</div>
+          <div class="rd">12 newsletters went to the <u>Reader →</u></div>
+          <div class="row"><div class="l1"><span class="who">Climbing crew</span><span class="meta">· iMessage · 68 messages · 11:42</span><span class="chev">›</span></div><div class="ask">Nothing asked of you — Saturday’s drive is being sorted.</div></div>
+          <div class="row"><div class="l1"><span class="who">Marcus Okonkwo, Priya Raghavan</span><span class="meta">· personal · 9 messages · 10:15</span><span class="chev">›</span></div><div class="ask">Nothing asked — Marcus confirms the venue.</div><div class="chips"><span class="chip pri">Priority person</span></div></div>
+          <div class="row"><div class="l1"><span class="who">receipts@example.com</span><span class="meta">· personal · 09:30</span></div><div class="ask">Nothing asked — your order shipped.</div></div>
+          <div class="row"><div class="l1"><span class="who">Mom</span><span class="meta">· iMessage · 3 messages · Yesterday</span><span class="chev">›</span></div><div class="ask">Nothing asked — a photo of the garden.</div><div class="chips"><span class="chip ref">Refused</span></div></div>
+          <div class="more">Show more (12 older)</div>
+        </div></div>
+        <div data-opt="b"><div class="shelf">
+          <div class="tog">⌄ FYI · 146 messages · no reply owed — open to review</div>
+          <div class="rd">12 newsletters went to the <u>Reader →</u></div>
+          <div class="row"><div class="l1"><span class="who">Sam Ortiz</span><span class="meta">· iMessage · 11:42</span></div><div class="ask">Nothing asked — Sam will drive.</div></div>
+          <div class="row"><div class="l1"><span class="who">Dana Whitfield</span><span class="meta">· iMessage · 11:40</span></div><div class="ask">Nothing asked of you — asks the group about a rope.</div></div>
+          <div class="row"><div class="l1"><span class="who">Sam Ortiz</span><span class="meta">· iMessage · 11:39</span></div><div class="ask">Nothing asked — a reaction.</div></div>
+          <div class="row"><div class="l1"><span class="who">Jo Park</span><span class="meta">· iMessage · 11:37</span></div><div class="ask">Nothing asked — chatter about the weather.</div></div>
+          <div class="row"><div class="l1"><span class="who">Marcus Okonkwo</span><span class="meta">· personal · 10:15</span></div><div class="ask">Nothing asked — Marcus confirms the venue.</div></div>
+          <div class="row"><div class="l1"><span class="who">Sam Ortiz</span><span class="meta">· iMessage · 10:02</span></div><div class="ask">Nothing asked — chatter.</div></div>
+          <div class="row"><div class="l1"><span class="who">Priya Raghavan</span><span class="meta">· personal · 09:51</span></div><div class="ask">Nothing asked — thanks.</div></div>
+          <div class="more">Show more (96 older)</div>
+        </div></div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>The open shelf, newest thread first. A lone message looks as it does now; › marks a thread.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>D2</legend>
+      <label><input type="radio" name="p2" value="a" checked>A · message list</label>
+      <label><input type="radio" name="p2" value="b">B · full rows</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="A chat thread and an email thread opened on the shelf">
+        <div data-opt="a"><div class="shelf">
+          <div class="row open"><div class="l1"><span class="who">Climbing crew</span><span class="meta">· iMessage · 68 messages · 11:42</span><span class="chev">⌄</span></div><div class="ask">Nothing asked of you — Saturday’s drive is being sorted.</div></div>
+          <div class="kids">
+            <div class="line"><span class="t">11:42</span><span class="n">Sam</span><span class="x">ok I’ll drive, leaving 7 sharp</span></div>
+            <div class="line sel"><span class="t">11:40</span><span class="n">Dana</span><span class="x">who has the long rope?</span>
+              <div class="det">
+                <div class="sm">+15550102233 · iMessage · 11:40</div>
+                <div class="body">who has the long rope?</div>
+                <div class="why2"><b>Why:</b> A question to the whole group, not to you.</div>
+                <div class="verbs"><span class="btn">↗ Open in Messages</span><span class="btn">Change tier ⌄</span></div>
+                <div class="verbs"><span class="btn gh">↻ Re-run classifier</span><span class="btn gh">＋ Add sender to people</span></div>
+              </div>
+            </div>
+            <div class="line"><span class="t">11:39</span><span class="n">Sam</span><span class="x">Loved “forecast looks clear”</span></div>
+            <div class="line"><span class="t">11:37</span><span class="n">Jo</span><span class="x">forecast looks clear</span></div>
+            <div class="more">Show earlier (18)</div>
+          </div>
+          <div class="row open"><div class="l1"><span class="who">Marcus Okonkwo, Priya Raghavan</span><span class="meta">· personal · 9 messages · 10:15</span><span class="chev">⌄</span></div><div class="ask">Nothing asked — Marcus confirms the venue.</div><div class="chips"><span class="chip pri">Priority person</span></div></div>
+          <div class="kids">
+            <div class="subj">Re: Offsite venue</div>
+            <div class="line"><span class="t">10:15</span><span class="n">Marcus</span><span class="x">Booked — the upstairs room is ours from two. On Tue, Priya wrote: &gt; can we hold it?</span></div>
+            <div class="line"><span class="t">09:51</span><span class="n">Priya</span><span class="x">Thanks, that works.</span></div>
+            <div class="line"><span class="t">Yesterday</span><span class="n">Marcus</span><span class="x">Two options attached.</span><div class="lc"><span class="chip alert">Attachment · not read</span></div></div>
+          </div>
+        </div></div>
+        <div data-opt="b"><div class="shelf">
+          <div class="row open"><div class="l1"><span class="who">Climbing crew</span><span class="meta">· iMessage · 68 messages · 11:42</span><span class="chev">⌄</span></div><div class="ask">Nothing asked of you — Saturday’s drive is being sorted.</div></div>
+          <div class="kids">
+            <div class="row"><div class="l1"><span class="who">Sam Ortiz</span><span class="meta">· iMessage · 11:42</span></div><div class="ask">Nothing asked — Sam will drive.</div></div>
+            <div class="row open sel"><div class="l1"><span class="who">Dana Whitfield</span><span class="meta">· iMessage · 11:40</span></div><div class="ask">Nothing asked of you — asks the group about a rope.</div>
+              <div class="det">
+                <div class="sm">+15550102233 · iMessage · 11:40</div>
+                <div class="body">who has the long rope?</div>
+                <div class="why2"><b>Why:</b> A question to the whole group, not to you.</div>
+                <div class="verbs"><span class="btn">↗ Open in Messages</span><span class="btn">Change tier ⌄</span></div>
+                <div class="verbs"><span class="btn gh">↻ Re-run classifier</span><span class="btn gh">＋ Add sender to people</span></div>
+              </div>
+            </div>
+            <div class="row"><div class="l1"><span class="who">Sam Ortiz</span><span class="meta">· iMessage · 11:39</span></div><div class="ask">Nothing asked — a reaction.</div></div>
+            <div class="row"><div class="l1"><span class="who">Jo Park</span><span class="meta">· iMessage · 11:37</span></div><div class="ask">Nothing asked — chatter about the weather.</div></div>
+            <div class="more">Show earlier (18)</div>
+          </div>
+          <div class="row open"><div class="l1"><span class="who">Marcus Okonkwo, Priya Raghavan</span><span class="meta">· personal · 9 messages · 10:15</span><span class="chev">⌄</span></div><div class="ask">Nothing asked — Marcus confirms the venue.</div><div class="chips"><span class="chip pri">Priority person</span></div></div>
+          <div class="kids">
+            <div class="subj">Re: Offsite venue</div>
+            <div class="row"><div class="l1"><span class="who">Marcus Okonkwo</span><span class="meta">· personal · 10:15</span></div><div class="ask">Nothing asked — Marcus confirms the venue.</div></div>
+            <div class="row"><div class="l1"><span class="who">Priya Raghavan</span><span class="meta">· personal · 09:51</span></div><div class="ask">Nothing asked — thanks.</div></div>
+            <div class="row"><div class="l1"><span class="who">Marcus Okonkwo</span><span class="meta">· personal · Yesterday</span></div><div class="ask">Nothing asked — two venue options.</div><div class="chips"><span class="chip alert">Attachment · not read</span></div></div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>Opened threads, newest message first; an email thread shows its subject once.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p3">
+    <div class="mount">
+      <div class="app" role="img" aria-label="A thread just opened, its earlier messages still loading"><div class="shelf">
+        <div class="row open"><div class="l1"><span class="who">Climbing crew</span><span class="meta">· iMessage · 68 messages · 11:42</span><span class="chev">⌄</span></div><div class="ask">Nothing asked of you — Saturday’s drive is being sorted.</div></div>
+        <div class="kids">
+          <div class="line"><span class="t">11:42</span><span class="n">Sam</span><span class="x">ok I’ll drive, leaving 7 sharp</span></div>
+          <div class="load">◌ Loading earlier messages</div>
+        </div>
+      </div></div>
+    </div>
+    <figcaption><b>Plate III.</b>The moment after opening, until the rest arrives.</figcaption>
+  </figure>
+
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>No grouping in ASAP, Today or Whenever. Separate emails from one sender, like receipts, stay separate.</p>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>The ticket: FYI is “borderline unreadable because every individual message gets its own row”, and how granular to group is a refinement decision. The owner added one note: what floods FYI is busy iMessage chats and email reply chains; repeat senders (receipts, alerts, each in its own thread) are not the problem to solve.</p>
+  <p>What exists:</p>
+  <ul>
+    <li><code>comm_messages.thread_key</code> is already stored for every row: Gmail’s <code>threadId</code>, the root of the <code>References</code> chain for IMAP (<code>daemon/src/sources/workmail/thread.ts</code>), the chat guid for iMessage (<code>daemon/src/sources/imessage/normalize.ts</code>). Indexed by <code>(account_id, thread_key)</code>. <strong>No ingest, classifier or backfill change is needed.</strong></li>
+    <li>The shelf is <em>paged on the server</em>: <code>readShelfPage</code> (<code>frontend/lib/data/comms.ts</code>) returns the newest 50 messages with <code>count: 'exact'</code>, re-read with bodies every 30 s by <code>GET /api/comms/snapshot</code>, which <em>replaces</em> the store’s view.</li>
+    <li>So grouping only the loaded rows cannot work: counts would be wrong, one chat could fill a page, and “Show more” could add nothing visible. Grouping and paging have to happen in Postgres.</li>
+    <li><code>FyiShelf</code> mounts rows only once opened; <code>MessageRow</code> owns selection chrome, exit animation, verbs and verb hotkeys.</li>
+  </ul>
+  <p>Builds on the epic (<code>docs/specs/epics/ALF-7.html</code>): D6 keeps FYI an unbadged, collapsed shelf used to audit recall. Nothing here changes what is stored, judged, queued or counted in the badge.</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>What counts as one thread? · proposed</h3>
+    <p>Group key is <code>(account_id, thread_key)</code>. Considered: by sender (the owner’s note rules it out as a goal, and it would merge unrelated mail); splitting a chat into bursts or days (more rows for the exact case that floods, plus an invented gap threshold); model-written topic grouping (cost, and a mistake would hide a message inside the wrong group). Consequences: the same email chain in two mailboxes is two threads; a chat’s whole 60 days is one thread.</p>
+  </section>
+
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>What does an opened thread show? · proposed</h3>
+    <p>A line leads with the sender and the message’s own words, not the model’s ask: the queue leads with the ask to answer “what does this want”, and on the shelf that was already answered “nothing”. Considered: B, nesting today’s rows unchanged (cheapest, but it re-creates the wall it replaces).</p>
+  </section>
+
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>What do paging and the summary count? · proposed</h3>
+    <p>Considered: keep paging by message and group what arrived (wrong counts, see Context); send every shelf message and group in the browser (thousands of bodies every 30 s). Consequence: a database function and a migration.</p>
+  </section>
+
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>Can you act on a whole thread? · proposed</h3>
+    <p>Every tier change writes a correction that becomes a few-shot example, so a bulk promote would flood the example set from one click. Considered: a header-level “Change tier” applying to the newest message only (which message it hit would be a surprise).</p>
+  </section>
+
+  <section class="rec" id="d5">
+    <h3><span class="tag">D5</span>Does an opened thread include your replies? · proposed</h3>
+    <p>Outbound rows are mirrored only as the drain signal; every read filters <code>direction = 'inbound'</code>, and their sender is literally <code>me</code> for iMessage. A two-sided transcript is a reasonable follow-up story.</p>
+  </section>
+
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d6">
+    <h4>D6 · Thread page from a SQL function, head rows by id</h4>
+    <p>A <code>security invoker</code> function returns one summary row per shelf thread; PostgREST orders, ranges and counts it like a table. It takes <code>p_since</code> so the window stays <code>RETENTION_DAYS</code> from TypeScript (the sweep runs daily, so rows up to a day past it exist). A view was passed over because the window could not be a parameter.</p>
+  </section>
+  <section class="rec" id="d7">
+    <h4>D7 · Opened threads travel inside the snapshot</h4>
+    <p>The snapshot replaces the view every poll and optimistic writes patch only <code>messages</code>, so members must be in <code>seed.messages</code>. The tab names opened threads by any member’s message id (<code>open=&lt;uuid&gt;:&lt;limit&gt;</code>), as <code>watch</code> does for re-runs: ids validate cleanly and <code>thread_key</code> (Message-IDs, chat guids) never enters a URL. A separate members endpoint and cache was passed over.</p>
+  </section>
+  <section class="rec" id="d8">
+    <h4>D8 · A line is a variant of <code>MessageRow</code></h4>
+    <p>Give <code>MessageRow</code> a <code>variant: 'row' | 'line'</code> that changes only the clickable summary. Verbs, detail, exit animation and hotkeys stay one implementation.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <h3>Which messages group</h3>
+  <ul>
+    <li>Members are exactly the shelf’s rows today (<code>isShelved</code>): inbound, <code>fyi</code> or cleared, unclaimed by the Reader, inside the window. A conversation with one message in Today and others in FYI appears in both places; the shelf row counts only its shelf members.</li>
+    <li>A group of one renders as today’s row. Two or more renders a thread row.</li>
+    <li>Threads order by their newest member; a new message moves its thread to the top.</li>
+  </ul>
+  <h3>Thread row (P1)</h3>
+  <div class="scroll"><table>
+    <tr><th>Part</th><th>Rule</th></tr>
+    <tr><td>Title</td><td>A named iMessage chat: the newest member’s <code>chat_name</code>. Otherwise distinct senders, newest first, each resolved as <code>senderLabel</code> does (roster, sender name, handle); first two, then <code>+N</code>. An unnamed iMessage group (newest member has &gt;1 participant) titles from <code>participants</code> instead, resolved the same way.</td></tr>
+    <tr><td>Meta</td><td><code>· account · N messages · time</code> of the newest member.</td></tr>
+    <tr><td>Second line</td><td><code>askLine</code> of the newest member, truncated like any row.</td></tr>
+    <tr><td>Chips</td><td>“Priority person” if any sender is a high-priority person; “Refused” if any member was refused, so a flagged message never hides inside a thread. Other markers show on the lines.</td></tr>
+    <tr><td>Chrome</td><td>Shelf row styling plus a right-aligned chevron, rotating when open. No badge. <code>aria-expanded</code> on the trigger. No verbs (D4).</td></tr>
+  </table></div>
+  <h3>Opened thread (P2)</h3>
+  <ul>
+    <li>Lines are newest first: time (<code>formatMessageTime</code>), sender (the first word of the resolved <code>senderLabel</code>, truncated), then the body with whitespace collapsed, clamped to two lines; an empty body falls back to <code>askLine</code>. Shelf chips (<code>RowMarkers</code>) sit under a line that has any. Quoted text in a mail body is shown as stored; no new stripping. Below the <code>sm</code> breakpoint the body drops to its own full-width row under time and sender.</li>
+    <li>If the newest member has a subject, it heads the list once.</li>
+    <li>Selecting a line opens today’s <code>MessageDetail</code> with the shelf verbs beneath it. One selection across the whole module, as now.</li>
+    <li>First load is 50 members (<code>THREAD_PAGE_SIZE</code>); “Show earlier (N)” adds 50. While members are in flight, the lines already held show with a small spinner labelled “Loading earlier messages” beneath (P3). A failed read keeps the spinner; the header’s “Not live” line already explains it and the next poll retries.</li>
+    <li>Threads start closed on each visit. At most 20 are open (<code>OPEN_THREADS_LIMIT</code>); opening another closes the longest-open one.</li>
+  </ul>
+  <h3>Counts (P1, D3)</h3>
+  <ul>
+    <li>Summary: <code>FYI · {T} threads · {M} messages · no reply owed — open to review</code>. When T equals M the threads segment is omitted, so today’s copy is unchanged for a shelf of singles.</li>
+    <li><code>M</code> is the message count; <code>T</code> the thread count. Neither is less than what is drawn (the existing <code>Math.max</code> guard, applied to both).</li>
+    <li>“Show more (N older)” counts threads not yet loaded; each press adds <code>SHELF_PAGE_SIZE</code> (50) threads.</li>
+  </ul>
+  <h3>Changes while open</h3>
+  <ul>
+    <li>Promoting a line out of FYI removes it from the thread and puts it in its tier, with today’s animation. After a successful tier change or clear that moves a row on or off the shelf, the store calls <code>reconcile()</code> so thread counts correct at once, not at the next poll. A thread left with one member becomes a plain row and leaves the open set.</li>
+    <li>A queued row cleared to the shelf joins its thread immediately (grouping is derived from <code>messages</code>).</li>
+  </ul>
+  <h3>Keyboard</h3>
+  <p><code>j</code>/<code>k</code> walk what is drawn: queue rows, then (shelf open) thread rows and single rows, with an opened thread’s lines following its row. On a selected thread row <code>o</code> opens or closes it; <code>t</code>, <code>i</code>, <code>x</code> do nothing. On a line, keys behave as on a shelf row. <code>Escape</code> deselects. A thread’s selection id is <code>thread:&lt;account_id&gt;:&lt;thread_key&gt;</code>.</p>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+<pre>-- &lt;next&gt;_comm_shelf_threads.sql
+create or replace function comm_shelf_threads(p_since timestamptz)
+returns table (
+  account_id uuid, thread_key text, head_id uuid, latest_at timestamptz,
+  message_count int, refused_count int, senders jsonb  -- [{handle,name}] distinct, newest first
+)
+language sql stable security invoker as $$ … $$;
+-- eligible: direction = 'inbound' and received_at &gt;= p_since
+--           and (tier = 'fyi' or cleared_at is not null) and reader_claimed_at is null
+-- head_id: newest by (received_at desc, id)
+-- refused_count: judged_by = 'refusal'
+grant execute on function comm_shelf_threads(timestamptz) to anon, authenticated, service_role;
+notify pgrst, 'reload schema';</pre>
+<pre>// lib/types.ts
+interface CommShelfThread {
+  account_id: string; thread_key: string; latest_at: string;
+  message_count: number; refused_count: number;
+  senders: { handle: string; name: string | null }[];
+}
+// CommsSeed gains: shelfThreads: CommShelfThread[]; shelfThreadCount: number
+// shelfCount stays the MESSAGE count.
+
+// GET /api/comms/snapshot?shelf=&lt;threads&gt;&amp;watch=…&amp;open=&lt;uuid&gt;:&lt;limit&gt;,…
+//   shelf: unchanged name and bounds, now a number of threads
+//   open:  ≤ OPEN_THREADS_LIMIT entries, limit 1…1000; malformed → 400</pre>
+  <p>Server read, replacing <code>readShelfPage</code>:</p>
+  <ol>
+    <li><code>rpc('comm_shelf_threads', { p_since }, { count: 'exact' })</code>, ordered <code>latest_at desc, head_id</code>, ranged in <code>COMMS_PAGE_SIZE</code> pages like the current walk (the 1000-row cap applies to functions too).</li>
+    <li>Head messages by <code>.in('id', headIds)</code> in chunks of <code>COMMS_VERDICT_CHUNK_SIZE</code>.</li>
+    <li>A head-only count of eligible messages → <code>shelfCount</code>.</li>
+    <li>For each <code>open</code> entry: read the anchor row for its <code>(account_id, thread_key)</code>, then its eligible members newest first, ranged to <code>limit</code>, with an exact count. Append members to <code>messages</code> (dedupe by id), and add or overwrite that thread’s entry in <code>shelfThreads</code> from this read, so a thread pushed off the page keeps a correct count. A missing anchor is skipped.</li>
+  </ol>
+  <p>Verdict ids are collected from the final <code>messages</code>, as now. Any failed step returns the error, as now. <code>GET /api/comms/messages?scope=shelf</code> is untouched.</p>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <p>One story, one session, in this order, red → green at each step.</p>
+  <ol>
+    <li><code>database/</code>: the migration, assertions in <code>src/assertions.ts</code>, <code>npm run gen-types -w database</code>, a line in <code>database/README.md</code>.</li>
+    <li><code>frontend/lib/comms/threads.ts</code> (new, pure): <code>groupShelf(shelfRows, shelfThreads)</code> and <code>summariseThreads(shelfRows)</code>. The second mirrors the SQL for <code>fixtures.ts</code>’s <code>makeCommsSeed</code>, so existing stories and tests keep working. A group’s count is the larger of the summary’s and the rows held; a summary with no held row is skipped. Constants go in <code>queue.ts</code>.</li>
+    <li><code>lib/data/comms.ts</code>, <code>lib/api/comms-schemas.ts</code>, the snapshot route, <code>lib/api-client.ts</code>. <code>lib/api/supabase-route-double.ts</code> and the double in <code>lib/data/comms.test.ts</code> need a chainable, rangeable <code>rpc</code>.</li>
+    <li><code>lib/stores/comms-store.tsx</code>: hold <code>shelfThreads</code> and <code>shelfThreadCount</code>; <code>openThread(key, anchorId)</code>, <code>showEarlier(key)</code>, <code>closeThread(key)</code> over a ref, each triggering <code>reconcile</code> where it needs data; the view closes all on unmount; <code>showMoreShelf</code> compares loaded summaries with <code>shelfThreadCount</code>; reconcile after shelf moves.</li>
+    <li>Components: new <code>thread-row.tsx</code>; <code>message-row.tsx</code> <code>variant</code>; <code>comms-format.ts</code> <code>threadTitle</code>; <code>fyi-shelf.tsx</code> summary; <code>comms-queue-view.tsx</code> renders groups and builds the <code>j</code>/<code>k</code> order; styles in <code>message-row.styles.ts</code>.</li>
+    <li><code>scripts/mock-supabase.mjs</code>: emulate <code>comm_shelf_threads</code> including order, range and <code>Content-Range</code> (<code>handleRpc</code> does not receive the URL today).</li>
+  </ol>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D1 P1">Twelve FYI messages in one iMessage chat and four in one Gmail thread draw two shelf rows.</li>
+    <li data-trace="D1">The same <code>thread_key</code> on two accounts draws two rows.</li>
+    <li data-trace="P1">A lone message renders exactly as today.</li>
+    <li data-trace="P1">A thread row shows title, account, count, newest time and newest ask line; Priority person and Refused chips follow any member.</li>
+    <li data-trace="D2 P2">Opening a thread lists its shelf messages newest first; selecting a line shows body, reason and shelf actions.</li>
+    <li data-trace="D3 P1">60 messages in one chat plus 55 other threads: summary reads 56 threads · 115 messages, first page holds 50 threads, “Show more (6 older)” loads the rest.</li>
+    <li data-trace="P2">A 70-message thread opens with 50 and “Show earlier (20)” loads the rest.</li>
+    <li data-trace="impl">An opened thread stays open and complete across a poll.</li>
+    <li data-trace="D4">A thread row offers no actions.</li>
+    <li data-trace="D5">Outbound messages never appear in an opened thread.</li>
+    <li data-trace="impl">Promoting a line moves it to its tier, records one correction, and the thread count drops without waiting for the poll.</li>
+    <li data-trace="impl"><code>j</code>/<code>k</code> and <code>o</code> behave as under Keyboard.</li>
+    <li data-trace="impl">ASAP, Today, Whenever and the badge are unchanged.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><strong>Database integration</strong>: grouping per account, eligibility matching <code>SHELF_ELIGIBLE_FILTER</code> plus the claimed exclusion, <code>p_since</code>, head and sender order, refused count, <code>anon</code> sees nothing.</li>
+    <li><strong>Jest, pure</strong>: <code>threads.ts</code> grouping, ordering, counts, singles; <code>threadTitle</code>.</li>
+    <li><strong>Jest, server</strong>: snapshot read (rpc paging, heads, open members, off-page open thread, missing anchor, error propagation); <code>open</code> parsing and rejection.</li>
+    <li><strong>Jest, store and components</strong>: open/earlier/close query strings, the 20-thread cap, reconcile after shelf moves, thread row, line variant, summary copy, keyboard walk.</li>
+    <li><strong>Storybook</strong>: queue view stories with the shelf open, one collapsed thread and one opened.</li>
+    <li><strong>E2E</strong> (<code>comms-queue.spec.ts</code>, <code>comms-live.spec.ts</code>): the grouping, opening, promoting, thread paging and survive-a-poll criteria. The existing 60-row paging test stays valid because fixture rows get distinct thread keys.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>showboat</code> skill’s evidence matching. Screenshots of the open shelf with collapsed and opened threads (desktop and phone width), and the approved diffs for any moved visual baseline.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><strong>Queue tiers</strong>: the ticket is about the drawer, and each queued row is an obligation with its own exits.</li>
+    <li><strong>Repeat senders</strong>: excluded by the owner’s note. If Gmail itself threads a run of receipts, they collapse; that is Gmail’s threading.</li>
+    <li><strong>Unverified against real data</strong>: whether iMessage keeps one chat guid per conversation. SMS and iMessage with the same person may be separate chats in <code>chat.db</code> and would show as two rows.</li>
+    <li><strong>Unverified</strong>: WorkMail clients that send no <code>References</code> fall back to <code>In-Reply-To</code>, which splits a long chain. Fixing that is an ingest change, not this story.</li>
+    <li><strong>Deploy gap</strong>: the migration applies on merge beside the Vercel deploy. Until the function exists the snapshot read fails, so a fresh load can briefly draw no queue and read “Not live”. Accepted for a single user; do not add a fallback read path.</li>
+    <li><strong>Cost</strong>: the function aggregates the whole shelf on each 30 s poll. At a few thousand rows that is expected to be cheap; it is not measured.</li>
+  </ul>
+</section>
+
+<section id="after-merge">
+  <h2>After it ships (for you)</h2>
+  <ol>
+    <li>Open FYI and check that one iMessage person or group is one row. Two rows for one person would be the SMS/iMessage split above, worth its own story.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
