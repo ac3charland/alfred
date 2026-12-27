@@ -8,6 +8,10 @@
  *
  * Outcomes branch on the HTTP status, not the body's `error_code`, which the Bot API documents as
  * "subject to change".
+ *
+ * `sendMessage` is not idempotent and a bot cannot read its chat back, so only a reply that says
+ * Telegram refused the message (429 or another 4xx) proves it did not arrive. Every other way of
+ * not getting a message id is `unconfirmed`: it may well be on the owner's phone.
  */
 
 /** The bindings a send needs: the token BotFather issued and the owner's chat with the bot. */
@@ -20,9 +24,12 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** 5xx, a network failure or a timeout: worth another try on a later tick. */
-  | { kind: 'transient'; error: string }
-  /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
+  /**
+   * A timeout, a network failure, a 5xx or a 2xx with no message id: Telegram may or may not have
+   * delivered it, so sending again risks a duplicate.
+   */
+  | { kind: 'unconfirmed'; error: string }
+  /** Refused: a 400 even as plain text, or another 4xx. Nothing was delivered. */
   | { kind: 'rejected'; error: string }
   /** 401/403/404, or a 400 "chat not found": a bad token or chat id, or a chat the bot can't write to. */
   | { kind: 'systemic'; error: string };
@@ -109,7 +116,7 @@ function isWrongChat(reply: Reply): boolean {
 }
 
 function toOutcome(reply: Reply): TelegramOutcome {
-  if (reply.status === 'network') return { kind: 'transient', error: reply.error };
+  if (reply.status === 'network') return { kind: 'unconfirmed', error: reply.error };
 
   const { status, body } = reply;
   const error = `HTTP ${String(status)}${body.description === undefined ? '' : `: ${body.description}`}`;
@@ -123,7 +130,6 @@ function toOutcome(reply: Reply): TelegramOutcome {
       : { kind: 'rate_limited', retryAfter };
   }
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
-  if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
-  return { kind: 'rejected', error };
+  if (status >= 400 && status < 500) return { kind: 'rejected', error };
+  return { kind: 'unconfirmed', error };
 }

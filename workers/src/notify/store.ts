@@ -100,6 +100,31 @@ export async function recordFailedAttempt(
 }
 
 /**
+ * Close a claim whose send may or may not have arrived: note why and abandon it, so the RPC never
+ * hands it out again. `sent_at` stays null, because nothing confirmed a delivery.
+ */
+export async function recordUnconfirmedSend(
+  env: SupabaseEnv,
+  id: string,
+  attempts: number,
+  error: string,
+): Promise<void> {
+  await fetchJson<unknown[]>(
+    env,
+    restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        attempts: attempts + 1,
+        last_error: error,
+        abandoned_at: new Date().toISOString(),
+      }),
+    },
+    `PATCH notifications (${id})`,
+  );
+}
+
+/**
  * Hand claims back unsent and uncounted — the ones a tick was given but never got to, or stopped
  * on (a rate limit, a systemic failure) — so the next tick retries them. A claim left leased is
  * abandoned once its lease runs out: the RPC reads an unreleased lease as "may have been sent".
