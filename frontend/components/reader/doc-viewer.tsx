@@ -8,7 +8,7 @@ import { EmptyState } from '@/components/atoms/empty-state';
 import { Spinner } from '@/components/atoms/spinner';
 import { SpecDocument } from '@/components/code/spec-view';
 import * as api from '@/lib/api-client';
-import { type DocEntry, docGithubUrl, docTitle } from '@/lib/reader/docs';
+import { type DocEntry, docGithubUrl, docTitle, isUnread } from '@/lib/reader/docs';
 import { useReaderDocsActions } from '@/lib/stores/reader-docs-store';
 
 import { SpecVerb } from './doc-verbs';
@@ -65,7 +65,8 @@ export function DocViewer({
         if (current) setLoad((previous) => loaded(previous, markdown));
       },
       () => {
-        if (current) setLoad({ status: 'failed' });
+        // A newer version that won't load leaves the one being read alone.
+        if (current) setLoad((shown) => (shown.status === 'ready' ? shown : { status: 'failed' }));
       },
     );
     return () => {
@@ -92,7 +93,7 @@ export function DocViewer({
               return onImplement();
             }}
           />
-          {doc.read_at === null && (
+          {isUnread(entry) && (
             <Button variant="outline" size="sm" onClick={onMarkRead}>
               Mark read
             </Button>

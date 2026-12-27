@@ -121,8 +121,8 @@ const COMMS_DESTINATIONS: readonly Destination[] = [
 ];
 
 /**
- * The Reader module's three destinations, in the sidebar's own order — the reading list first
- * (the module's default view), then the archive and the publications roster. Their own group
+ * The Reader module's four destinations, in the sidebar's own order — the reading list first
+ * (the module's default view), then Specs & spikes, the archive and the publications roster. Their own group
  * for the same reason Comms gets one: a coherent set of module surfaces, not more rows
  * bolted onto "Go to". They share the `reader` icon token — the module has little per-surface
  * iconography — except Specs & spikes, which wears its nav entry's.

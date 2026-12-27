@@ -225,13 +225,19 @@ export function docSession(
   return id === null ? undefined : { id, label: sessionLabel(lane) };
 }
 
+/** The implementation PR of a spec moves it here, and nothing tells its row. */
+function pathOnMain({ doc, story }: DocEntry): string {
+  if (doc.kind !== 'spec' || story?.factory_state !== 'done') return doc.path;
+  return doc.path.replace(/^docs\/specs\/(?=[^/]+$)/, 'docs/specs/archive/');
+}
+
 /** Where the document is on GitHub: its PR while in review, then the file on main. */
 export function docGithubUrl(entry: DocEntry): string | undefined {
   const review = reviewPrUrl(entry);
   if (review !== undefined) return review;
-  const { doc, project } = entry;
+  const { project } = entry;
   if (project === undefined) return undefined;
-  return `https://github.com/${project.repo_owner}/${project.repo_name}/blob/main/${encodeURI(doc.path)}`;
+  return `https://github.com/${project.repo_owner}/${project.repo_name}/blob/main/${encodeURI(pathOnMain(entry))}`;
 }
 
 /** The ticket's ref, or the project's name for a document from before tickets. */

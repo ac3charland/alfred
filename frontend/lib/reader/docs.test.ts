@@ -273,6 +273,22 @@ describe('links and notes', () => {
     expect(docGithubUrl(spec())).toBeUndefined();
   });
 
+  it('follows a finished spec to the archive its implementation moves it to', () => {
+    const main = 'https://github.com/ac3charland/alfred/blob/main';
+    const done = (path: string) =>
+      docGithubUrl({
+        ...withProject(spec({ path })),
+        story: { ...STORY, factory_state: 'done' },
+      });
+    expect(done('docs/specs/ALF-374.html')).toBe(`${main}/docs/specs/archive/ALF-374.html`);
+    expect(done('docs/specs/archive/ALF-374.html')).toBe(`${main}/docs/specs/archive/ALF-374.html`);
+    expect(done('docs/specs/product/SPEC.md')).toBe(`${main}/docs/specs/product/SPEC.md`);
+    // Findings stay where they are; every merged spike's story is done.
+    expect(docGithubUrl(withProject(spike({ path: 'docs/spikes/ALF-351.html' })))).toBe(
+      `${main}/docs/spikes/ALF-351.html`,
+    );
+  });
+
   it('notes the title, the ref and the link', () => {
     expect(docCaptureNotes(withProject(spike({ path: 'docs/spikes/ALF-351.html' })))).toBe(
       'From the Reader: “Consolidate the cron triggers” — ALF-351\nhttps://github.com/ac3charland/alfred/blob/main/docs/spikes/ALF-351.html',

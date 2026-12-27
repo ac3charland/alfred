@@ -351,6 +351,37 @@ describe('the viewer', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('has no Mark read on a spec its own implementation has read', async () => {
+    const user = userEvent.setup();
+    renderDocs([spec()], { stories: [{ ...SPEC_STORY, factory_state: 'in_development' }] });
+    await user.click(screen.getByRole('button', { name: 'Read' }));
+    await user.click(within_(SPEC_TITLE).getByRole('button', { name: 'Read' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the text being read when a newer one won’t load', async () => {
+    const user = userEvent.setup();
+    renderDocs([review()]);
+    await user.click(within_(SPEC_TITLE).getByRole('button', { name: 'Read' }));
+    expect(await screen.findByText('The text')).toBeInTheDocument();
+
+    mockApi.listCode.mockResolvedValue([]);
+    mockApi.fetchReaderDocs.mockResolvedValue([review({ sha: 'sha-2' })]);
+    mockApi.fetchReaderDocBody.mockRejectedValue(new Error('offline'));
+    act(() => {
+      globalThis.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => {
+      expect(mockApi.fetchReaderDocBody).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText('The text')).toBeInTheDocument();
+    expect(screen.queryByText('Couldn’t load this document')).not.toBeInTheDocument();
+  });
+
   it('closes on Implement and launches', async () => {
     mockApi.updateCodeState.mockResolvedValue({ item_id: 'item-spec' } as unknown as CodeItem);
     const user = userEvent.setup();
