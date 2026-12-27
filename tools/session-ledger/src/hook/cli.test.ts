@@ -105,6 +105,20 @@ describe('the hook process', () => {
     expect(existsSync(logFile())).toBe(false);
   });
 
+  it('records a session start silently: its stdout would land in the session’s context', async () => {
+    const server = await alfred(200);
+
+    expect(await hook(['session-start'], { ALFRED_BASE_URL: server.url })).toEqual(SILENT_SUCCESS);
+    expect(server.bodies[0]).toContain('"event":"session-start"');
+  });
+
+  it('stays silent when the start write is refused', async () => {
+    const server = await alfred(401);
+
+    expect(await hook(['session-start'], { ALFRED_BASE_URL: server.url })).toEqual(SILENT_SUCCESS);
+    expect(readFileSync(logFile(), 'utf8')).toContain(' · session-start · session_01Fixture · 401');
+  });
+
   it('is silent and does nothing without ALFRED_BASE_URL', async () => {
     expect(await hook(['stop'], {})).toEqual(SILENT_SUCCESS);
     expect(existsSync(path.join(tmp, 'alfred-session-ledger'))).toBe(false);
