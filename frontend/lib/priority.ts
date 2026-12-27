@@ -2,6 +2,7 @@ import { ChevronsDown, ChevronsUp, Equal, type LucideIcon } from 'lucide-react';
 
 import type { BadgeProperties } from '@/components/atoms/badge';
 import { stableSorted } from '@/lib/sort';
+import { type ItemNode, buildTree } from '@/lib/tree';
 import type { Item, ItemPriority } from '@/lib/types';
 
 /**
@@ -100,12 +101,6 @@ export function ownKey(i: Item): PriorityKey {
   return { rank: priorityRank(i.priority), due: i.due_date ? Date.parse(i.due_date) : Infinity };
 }
 
-/** The more important / urgent of two keys: higher level wins, then the earlier due date. */
-export function bestKey(a: PriorityKey, b: PriorityKey): PriorityKey {
-  if (a.rank !== b.rank) return a.rank < b.rank ? a : b;
-  return a.due <= b.due ? a : b;
-}
-
 /** Sort comparator: rank ascending, then due ascending. */
 export function compareKey(a: PriorityKey, b: PriorityKey): number {
   return a.rank - b.rank || a.due - b.due;
@@ -122,43 +117,50 @@ export function compareKeyByDue(a: PriorityKey, b: PriorityKey): number {
   return a.rank - b.rank;
 }
 
-/** The more URGENT of two keys: the earlier due date wins, then the higher level. */
-export function bestKeyByDue(a: PriorityKey, b: PriorityKey): PriorityKey {
-  return compareKeyByDue(a, b) <= 0 ? a : b;
+/**
+ * The key a task ranks by: the best, under `compare`, of its own and every **active** descendant's
+ * at any depth. A completed subtask's urgency is moot, and so is whatever hangs beneath it.
+ */
+function effectiveKey<T extends Item & { children: T[] }>(
+  node: T,
+  compare: (a: PriorityKey, b: PriorityKey) => number,
+): PriorityKey {
+  let key = ownKey(node);
+  for (const child of node.children) {
+    if (child.status !== 'active') continue;
+    const childKey = effectiveKey(child, compare);
+    if (compare(childKey, key) < 0) key = childKey;
+  }
+  return key;
 }
 
 /**
- * Rank the top-level (parentless) tasks of a flat item list for the By-Priority view (ALF-37):
- * High → Medium → Low → unprioritised, earlier due date first within a level, `created_at` as
- * the final stable tiebreak. Completed tasks are dropped unless `showCompleted`.
- *
- * Each task is ranked by its **effective key** — the best (most important, then most urgent) of
- * the task itself and its *active* descendants (recursively). So a Low-priority parent hiding a
- * High-priority, overdue active subtask floats up; a completed subtask's urgency is moot. Pure
- * and framework-free so the `useTasksByPriority` hook and the demo can share one ranking.
+ * The one ranking of tasks: every view that orders them by priority or urgency goes through here,
+ * so a parent always sits where its highest-ranked active descendant would. `compare` picks which
+ * signal leads ({@link compareKey} or {@link compareKeyByDue}) for both the rollup and the order;
+ * `created_at` (oldest first) is the final tiebreak. Only the list handed in is reordered —
+ * subtask groups stay as received.
  */
-export function rankByPriority(items: readonly Item[], showCompleted: boolean): Item[] {
-  // Index children so a task's key can roll up over its subtree.
-  const childrenOf = new Map<string, Item[]>();
-  for (const i of items) {
-    if (i.parent_id === null) continue;
-    const list = childrenOf.get(i.parent_id) ?? [];
-    list.push(i);
-    childrenOf.set(i.parent_id, list);
-  }
-  const effectiveKey = (node: Item): PriorityKey => {
-    let key = ownKey(node);
-    for (const child of childrenOf.get(node.id) ?? []) {
-      if (child.status === 'active') key = bestKey(key, effectiveKey(child));
-    }
-    return key;
-  };
-  const top = items.filter((i) => i.parent_id === null);
-  const visible = showCompleted ? top : top.filter((i) => i.status === 'active');
+export function rankTasks<T extends Item & { children: T[] }>(
+  nodes: readonly T[],
+  compare: (a: PriorityKey, b: PriorityKey) => number,
+): T[] {
   return stableSorted(
-    visible,
+    nodes,
     (a, b) =>
-      compareKey(effectiveKey(a), effectiveKey(b)) ||
+      compare(effectiveKey(a, compare), effectiveKey(b, compare)) ||
       Date.parse(a.created_at) - Date.parse(b.created_at),
   );
+}
+
+/**
+ * The By-Priority view's forest (ALF-37): the top-level (parentless) tasks of a flat item list,
+ * each with its subtree, ranked High → Medium → Low → unprioritised and then by earlier due date.
+ * Completed top-level tasks are dropped unless `showCompleted`.
+ */
+export function rankByPriority(items: readonly Item[], showCompleted: boolean): ItemNode[] {
+  const visible = buildTree([...items]).filter(
+    (node) => node.parent_id === null && (showCompleted || node.status === 'active'),
+  );
+  return rankTasks(visible, compareKey);
 }

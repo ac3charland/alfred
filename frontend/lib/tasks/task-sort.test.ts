@@ -91,7 +91,7 @@ describe('sortNodesBy, in priority mode', () => {
     expect(sorted[0]?.children.map((child) => child.id)).toStrictEqual(['c-low', 'c-high']);
   });
 
-  it('ranks by each node OWN priority (no subtree rollup) — a Low parent stays below Medium', () => {
+  it('ranks a parent by its highest-priority subtask — a Low parent rises above Medium', () => {
     const tree = [
       node('medium', { priority: 'medium' }),
       node('low-parent', { priority: 'low' }, [
@@ -99,7 +99,7 @@ describe('sortNodesBy, in priority mode', () => {
       ]),
     ];
 
-    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['medium', 'low-parent']);
+    expect(sortNodesBy(tree, 'priority').map((n) => n.id)).toStrictEqual(['low-parent', 'medium']);
   });
 });
 

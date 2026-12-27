@@ -1,14 +1,16 @@
 import {
   type TaskPriority,
-  bestKey,
   compareKey,
+  compareKeyByDue,
   isPriorityLevel,
   ownKey,
   priorityOption,
   priorityRank,
   rankByPriority,
+  rankTasks,
 } from '@/lib/priority';
 import { stableSorted } from '@/lib/sort';
+import { buildTree } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
 /** A minimal item carrying only the fields the priority key reads. */
@@ -96,22 +98,6 @@ describe('ownKey', () => {
   });
 });
 
-describe('bestKey', () => {
-  it('picks the higher priority level regardless of due date', () => {
-    const high = ownKey(item('high', null)); // no due date
-    const low = ownKey(item('low', '2026-01-01')); // earlier due, lower level
-    expect(bestKey(high, low)).toBe(high);
-    expect(bestKey(low, high)).toBe(high);
-  });
-
-  it('within the same level, picks the earlier due date', () => {
-    const earlier = ownKey(item('medium', '2026-06-01'));
-    const later = ownKey(item('medium', '2026-06-30'));
-    expect(bestKey(earlier, later)).toBe(earlier);
-    expect(bestKey(later, earlier)).toBe(earlier);
-  });
-});
-
 describe('compareKey', () => {
   it('orders by level first (high → medium → low → unprioritised)', () => {
     const keys = [
@@ -147,6 +133,68 @@ function task(id: string, overrides: Partial<Item> = {}): Item {
     created_at: overrides.created_at ?? '2026-01-01T00:00:00Z',
   };
 }
+
+/** Rank the built forest of a flat item list, and read back the root ids in order. */
+function ranked(items: Item[], compare = compareKey): string[] {
+  return rankTasks(buildTree(items), compare).map((node) => node.id);
+}
+
+describe('rankTasks', () => {
+  it('ranks a parent by its highest-ranked descendant at any depth', () => {
+    expect(
+      ranked([
+        task('medium', { priority: 'medium' }),
+        task('parent', { priority: 'low' }),
+        task('child', { parent_id: 'parent' }),
+        task('grandchild', { priority: 'high', parent_id: 'child' }),
+      ]),
+    ).toStrictEqual(['parent', 'medium']);
+  });
+
+  it('ignores a completed subtask and everything beneath it', () => {
+    expect(
+      ranked([
+        task('medium', { priority: 'medium' }),
+        task('parent', { priority: 'low' }),
+        task('done', { status: 'completed', priority: 'high', parent_id: 'parent' }),
+        task('under-done', { priority: 'high', parent_id: 'done' }),
+      ]),
+    ).toStrictEqual(['medium', 'parent']);
+  });
+
+  it('takes one descendant WHOLE key, never one level paired with another date', () => {
+    // The parent holds an undated High and a dated Low. Its key is (High, undated) — not a
+    // (High, January) blend — so a High task that has a date stays above it.
+    expect(
+      ranked([
+        task('parent'),
+        task('high-undated', { priority: 'high', parent_id: 'parent' }),
+        task('low-january', { priority: 'low', due_date: '2026-01-01', parent_id: 'parent' }),
+        task('high-june', { priority: 'high', due_date: '2026-06-01' }),
+      ]),
+    ).toStrictEqual(['high-june', 'parent']);
+  });
+
+  it('rolls up by the comparator it orders by: the due one picks the most urgent descendant', () => {
+    const items = [
+      task('march', { due_date: '2026-03-01' }),
+      task('parent'),
+      task('high-undated', { priority: 'high', parent_id: 'parent' }),
+      task('low-january', { priority: 'low', due_date: '2026-01-01', parent_id: 'parent' }),
+    ];
+
+    expect(ranked(items, compareKeyByDue)).toStrictEqual(['parent', 'march']);
+  });
+
+  it('breaks a tie by creation order, oldest first', () => {
+    expect(
+      ranked([
+        task('newer', { created_at: '2026-01-02T00:00:00Z' }),
+        task('older', { created_at: '2026-01-01T00:00:00Z' }),
+      ]),
+    ).toStrictEqual(['older', 'newer']);
+  });
+});
 
 describe('rankByPriority', () => {
   it('lists top-level tasks only, ordered High → Medium → Low → unprioritised', () => {

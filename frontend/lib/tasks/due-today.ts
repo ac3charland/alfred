@@ -1,6 +1,5 @@
 import { isDueTodayOrOverdue } from '@/lib/date-utils';
-import { type PriorityKey, bestKeyByDue, compareKeyByDue, ownKey } from '@/lib/priority';
-import { stableSorted } from '@/lib/sort';
+import { compareKeyByDue, rankTasks } from '@/lib/priority';
 import type { ItemNode } from '@/lib/tree';
 
 /**
@@ -12,7 +11,7 @@ import type { ItemNode } from '@/lib/tree';
 /**
  * Whether this task, or any still-active task beneath it, carries a due date of today or
  * earlier. The rollup is what lets an undated parent surface for a subtask that IS due — the
- * same "a parent hides its urgent subtree" reasoning the By-Priority rank uses.
+ * same "a parent hides its urgent subtree" reasoning {@link rankTasks} applies to the order.
  *
  * A COMPLETED descendant is skipped (with its own subtree): a finished subtask's due date is no
  * longer an obligation. The node's own status is deliberately not checked here — a completed
@@ -22,19 +21,6 @@ import type { ItemNode } from '@/lib/tree';
 function isDueInSubtree(node: ItemNode): boolean {
   if (node.due_date !== null && isDueTodayOrOverdue(node.due_date)) return true;
   return node.children.some((child) => child.status === 'active' && isDueInSubtree(child));
-}
-
-/**
- * The most URGENT key across a task and its active descendants — earliest due date first, the
- * higher level breaking a tie. The urgency-first mirror of the By-Priority effective key, so a
- * parent sorts by the deadline actually driving it rather than by its own (possibly absent) one.
- */
-function urgentKey(node: ItemNode): PriorityKey {
-  let key = ownKey(node);
-  for (const child of node.children) {
-    if (child.status === 'active') key = bestKeyByDue(key, urgentKey(child));
-  }
-  return key;
 }
 
 /**
@@ -51,10 +37,5 @@ export function rankDueToday(roots: readonly ItemNode[], showCompleted: boolean)
   const visible = roots.filter(
     (node) => (showCompleted || node.status === 'active') && isDueInSubtree(node),
   );
-  return stableSorted(
-    visible,
-    (a, b) =>
-      compareKeyByDue(urgentKey(a), urgentKey(b)) ||
-      Date.parse(a.created_at) - Date.parse(b.created_at),
-  );
+  return rankTasks(visible, compareKeyByDue);
 }

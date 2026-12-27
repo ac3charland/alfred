@@ -2847,6 +2847,32 @@ describe('useScopedTasks', () => {
     expect(result.current.map((n) => n.id)).toStrictEqual(['f-sooner', 'f-later', 'f-undated']);
   });
 
+  it('folder ranks a parent by its highest-priority active descendant (ALF-314)', () => {
+    const nested: Item[] = [
+      item({ id: 'medium', folder_id: 'work', priority: 'medium' }),
+      item({ id: 'parent', folder_id: 'work', priority: 'low' }),
+      item({ id: 'child', folder_id: 'work', parent_id: 'parent' }),
+      item({ id: 'grandchild', folder_id: 'work', parent_id: 'child', priority: 'high' }),
+    ];
+    const { result } = renderHook(() => useScopedTasks({ type: 'folder', folderId: 'work' }), {
+      wrapper: makeWrapper(nested),
+    });
+    expect(result.current.map((n) => n.id)).toStrictEqual(['parent', 'medium']);
+  });
+
+  it('folder ranks a parent by its most urgent active descendant in the due sort mode (ALF-314)', () => {
+    const nested: Item[] = [
+      item({ id: 'sooner', folder_id: 'work', due_date: '2026-09-01' }),
+      item({ id: 'parent', folder_id: 'work' }),
+      item({ id: 'child', folder_id: 'work', parent_id: 'parent', due_date: '2026-08-01' }),
+    ];
+    const { result } = renderHook(
+      () => useScopedTasks({ type: 'folder', folderId: 'work' }, 'due'),
+      { wrapper: makeWrapper(nested) },
+    );
+    expect(result.current.map((n) => n.id)).toStrictEqual(['parent', 'sooner']);
+  });
+
   it('inbox ignores the sort mode — capture order is not negotiable', () => {
     const inbox: Item[] = [
       item({ id: 'old-due-soon', created_at: '2025-01-01T00:00:00Z', due_date: '2026-08-01' }),

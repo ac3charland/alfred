@@ -1,7 +1,6 @@
 import { CalendarClock, ListOrdered, type LucideIcon } from 'lucide-react';
 
-import { type PriorityKey, compareKey, compareKeyByDue, ownKey } from '@/lib/priority';
-import { stableSorted } from '@/lib/sort';
+import { type PriorityKey, compareKey, compareKeyByDue, rankTasks } from '@/lib/priority';
 import type { Item } from '@/lib/types';
 
 /**
@@ -43,11 +42,11 @@ const COMPARATORS: Record<TaskSortMode, (a: PriorityKey, b: PriorityKey) => numb
 };
 
 /**
- * Order the **top-level** nodes it's handed by `mode`, returning a new array. Each node is ranked
- * by its **own** key — no rollup from its subtree — with `created_at` (oldest first) as the final
- * stable tiebreak. Children are left **exactly as received**: a subtask group keeps the
- * `sort_order` order `buildTree` applied (creation order by default, the manual order once
- * dragged), so neither mode reorders a subtask list.
+ * Order the **top-level** nodes it's handed by `mode`, returning a new array. The ordering is
+ * {@link rankTasks}: a parent ranks by the best of itself and its active descendants. Children are
+ * left **exactly as received**: a subtask group keeps the `sort_order` order `buildTree` applied
+ * (creation order by default, the manual order once dragged), so neither mode reorders a subtask
+ * list.
  *
  * Pure and framework-free, so the Folder view's selector and a test can share one ordering.
  */
@@ -55,11 +54,5 @@ export function sortNodesBy<T extends Item & { children: T[] }>(
   nodes: readonly T[],
   mode: TaskSortMode,
 ): T[] {
-  const compare = COMPARATORS[mode];
-  return stableSorted(
-    nodes,
-    (a, b) =>
-      compare(ownKey(a), ownKey(b)) ||
-      (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0),
-  );
+  return rankTasks(nodes, COMPARATORS[mode]);
 }

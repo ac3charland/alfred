@@ -1324,10 +1324,8 @@ export function useFolderBadgeCounts(): Record<string, FolderBadgeCounts> {
  * expandable subtasks (ALF-101), not a flat read-only index. Derived entirely from the seeded
  * store — no extra fetch — exactly as `useBacklog` derives the Code backlog.
  *
- * Each top-level task is ranked by its **effective key**: the best (most important, then most
- * urgent) of the task itself AND its *active* descendants (a completed subtask's urgency is
- * moot). So a Low-priority parent hiding a High/overdue active subtask floats up. The badge on
- * a row still shows the task's OWN priority — the rollup affects ordering only.
+ * The ranking is `rankTasks`: a Low-priority parent hiding a High/overdue active subtask floats
+ * up. The badge on a row still shows the task's OWN priority — the rollup affects ordering only.
  *
  * Order: rank ascending (High → Medium → Low → unprioritised), then due ascending (earliest /
  * most overdue first; no due date sorts last), then `created_at` as the stable final tiebreak.
@@ -1337,15 +1335,7 @@ export function useFolderBadgeCounts(): Record<string, FolderBadgeCounts> {
  */
 export function useTasksByPriority({ showCompleted }: { showCompleted: boolean }): ItemNode[] {
   const items = useTasks();
-  return React.useMemo(() => {
-    // Rank the top-level tasks (flat), then re-attach each one's built subtree so the row can
-    // render it. buildTree assembles every root; we keep only the ranked ones, in rank order.
-    const ranked = rankByPriority(items, showCompleted);
-    const byId = new Map(buildTree(items).map((node) => [node.id, node] as const));
-    return ranked
-      .map((task) => byId.get(task.id))
-      .filter((node): node is ItemNode => node !== undefined);
-  }, [items, showCompleted]);
+  return React.useMemo(() => rankByPriority(items, showCompleted), [items, showCompleted]);
 }
 
 /**
