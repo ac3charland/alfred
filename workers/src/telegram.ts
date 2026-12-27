@@ -8,6 +8,10 @@
  *
  * Outcomes branch on the HTTP status, not the body's `error_code`, which the Bot API documents as
  * "subject to change".
+ *
+ * The line that matters is whether Telegram can have delivered the message. `sendMessage` takes no
+ * idempotency key and a bot cannot read its chat back, so a send that ends without a clear answer
+ * is `unconfirmed` for good: nothing can find out later, and a resend may be a second message.
  */
 
 /** The bindings a send needs: the token BotFather issued and the owner's chat with the bot. */
@@ -20,9 +24,9 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** 5xx, a network failure or a timeout: worth another try on a later tick. */
-  | { kind: 'transient'; error: string }
-  /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
+  /** A timeout, a network failure, a 5xx or a 2xx with no message id: it may have been sent. */
+  | { kind: 'unconfirmed'; error: string }
+  /** Refused, so not sent: 400 even as plain text, or another 4xx. */
   | { kind: 'rejected'; error: string }
   /** 401/403/404, or a 400 "chat not found": a bad token or chat id, or a chat the bot can't write to. */
   | { kind: 'systemic'; error: string };
@@ -109,12 +113,15 @@ function isWrongChat(reply: Reply): boolean {
 }
 
 function toOutcome(reply: Reply): TelegramOutcome {
-  if (reply.status === 'network') return { kind: 'transient', error: reply.error };
+  if (reply.status === 'network') return { kind: 'unconfirmed', error: reply.error };
 
   const { status, body } = reply;
   const error = `HTTP ${String(status)}${body.description === undefined ? '' : `: ${body.description}`}`;
-  if (status >= 200 && status < 300 && body.ok === true && body.result?.message_id !== undefined) {
-    return { kind: 'sent', messageId: body.result.message_id };
+  if (status >= 200 && status < 300) {
+    // Accepted, but a body that can't be read (the timeout covers it too) says no more than that.
+    return body.ok === true && body.result?.message_id !== undefined
+      ? { kind: 'sent', messageId: body.result.message_id }
+      : { kind: 'unconfirmed', error };
   }
   if (status === 429) {
     const retryAfter = body.parameters?.retry_after;
@@ -123,7 +130,7 @@ function toOutcome(reply: Reply): TelegramOutcome {
       : { kind: 'rate_limited', retryAfter };
   }
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
-  if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
+  // A gateway can answer 5xx for a request that had already gone through.
+  if (status >= 500) return { kind: 'unconfirmed', error };
   return { kind: 'rejected', error };
 }

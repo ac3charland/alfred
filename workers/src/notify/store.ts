@@ -79,7 +79,34 @@ export async function markSent(
 }
 
 /**
- * Count a failed attempt and release the claim, so the next tick retries it. `attempts` is the
+ * Give up on a ping Telegram may or may not have delivered: count the attempt, keep why, and
+ * abandon the claim so it is never sent again.
+ */
+export async function abandonUnconfirmed(
+  env: SupabaseEnv,
+  id: string,
+  attempts: number,
+  at: Date,
+  error: string,
+): Promise<void> {
+  await fetchJson<unknown[]>(
+    env,
+    restQueryUrl(env, 'notifications', { id: `eq.${id}` }),
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        attempts: attempts + 1,
+        last_error: `delivery unconfirmed: ${error}`,
+        abandoned_at: at.toISOString(),
+      }),
+    },
+    `PATCH notifications (${id})`,
+  );
+}
+
+/**
+ * Count a failed attempt and release the claim, so the next tick retries it — only for a ping
+ * that certainly did not go out. `attempts` is the
  * count the claim came back with; the RPC stops re-returning a claim once it reaches the ceiling.
  */
 export async function recordFailedAttempt(

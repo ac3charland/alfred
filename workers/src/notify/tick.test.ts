@@ -106,6 +106,12 @@ const status =
   (): Response =>
     Response.json(body, { status: code });
 
+/** A send that gets no answer: what `AbortSignal.timeout` rejects the fetch with. */
+function unanswered(): Response {
+  throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+}
+const TIMED_OUT = 'TimeoutError: The operation was aborted due to timeout';
+
 const sends = (calls: Call[]): Call[] => calls.filter((call) => call.url.includes('telegram'));
 const patches = (calls: Call[]): Call[] => calls.filter((call) => call.method === 'PATCH');
 
@@ -221,8 +227,8 @@ describe('runNotifyTick — failures', () => {
     ]);
   });
 
-  it('counts a 5xx as an attempt and carries on to the next claim', async () => {
-    const { calls } = mockWorld([asap('n1', 1), asap('n2')], [status(502), ok]);
+  it('counts a refusal as an attempt and carries on to the next claim', async () => {
+    const { calls } = mockWorld([asap('n1', 1), asap('n2')], [status(409), ok]);
 
     const result = await runNotifyTick(env, NOW);
 
@@ -231,17 +237,69 @@ describe('runNotifyTick — failures', () => {
     // Released with the count, so the next tick (not one five minutes on) retries it.
     expect(attempt?.body).toEqual({
       attempts: 2,
-      last_error: 'HTTP 502: nope',
+      last_error: 'HTTP 409: nope',
       leased_at: WIRE_NULL,
     });
     expect(result).toMatchObject({ sent: 1, failed: 1, abandoned: 0 });
   });
 
   it('reports a failure on a claim’s last attempt as abandoned', async () => {
-    mockWorld([asap('n1', MAX_ATTEMPTS - 1)], [status(500)]);
+    mockWorld([asap('n1', MAX_ATTEMPTS - 1)], [status(409)]);
 
     await expect(runNotifyTick(env, NOW)).resolves.toMatchObject({ failed: 1, abandoned: 1 });
     expect(MAX_ATTEMPTS).toBe(3);
+  });
+
+  it.each([
+    ['times out', unanswered, TIMED_OUT],
+    ['gets a 502', status(502), 'HTTP 502: nope'],
+    ['gets a 200 with no message id', status(200, { ok: true }), 'HTTP 200'],
+  ])(
+    'abandons a claim whose send %s, since Telegram may have it, and leaves the rest for the next tick',
+    async (_name, reply, error) => {
+      const { calls } = mockWorld([asap('n1'), asap('n2'), asap('n3')], [reply, ok]);
+
+      const result = await runNotifyTick(env, NOW);
+
+      expect(sends(calls)).toHaveLength(1);
+      // n1 is given up on for good; n2 and n3, never sent, are released uncounted.
+      expect(patches(calls).map((call) => [decodeURIComponent(call.url), call.body])).toEqual([
+        [
+          expect.stringContaining('id=eq.n1') as unknown,
+          {
+            attempts: 1,
+            last_error: `delivery unconfirmed: ${error}`,
+            abandoned_at: expect.any(String) as unknown,
+          },
+        ],
+        [expect.stringContaining('id=in.(n2,n3)') as unknown, { leased_at: WIRE_NULL }],
+      ]);
+      expect(result).toMatchObject({ sent: 0, failed: 1, abandoned: 1, aborted: false });
+      expect(result.failures).toEqual([`comms_asap n1: delivery unconfirmed: ${error}`]);
+    },
+  );
+
+  it('never releases an unanswered claim even when recording it fails', async () => {
+    const calls: Call[] = [];
+    spyOnFetch().mockImplementation((input: FetchInput, init?: FetchInit) => {
+      const url = input as string;
+      calls.push({
+        url: decodeURIComponent(url),
+        method: init?.method ?? 'GET',
+        body: JSON.parse((init?.body ?? '{}') as string) as Record<string, unknown>,
+      });
+      if (url.includes('/rpc/')) return Promise.resolve(Response.json([asap('n1'), asap('n2')]));
+      if (url.includes('telegram')) return Promise.resolve().then(unanswered);
+      if (url.includes('id=eq.n1')) return Promise.resolve(new Response('down', { status: 503 }));
+      return Promise.resolve(Response.json([{}]));
+    });
+
+    const result = await runNotifyTick(env, NOW);
+
+    expect(result.aborted).toBe(true);
+    expect(result.failures[0]).toContain('record failed');
+    const released = patches(calls).filter((call) => 'leased_at' in call.body);
+    expect(released.map((call) => call.url)).toEqual([expect.stringContaining('id=in.(n2)')]);
   });
 
   it('counts a 400 that survived the plain-text resend as an attempt', async () => {
@@ -569,7 +627,7 @@ describe('runNotifyTick — the morning digest', () => {
     mockModel()
       .mockResolvedValueOnce(opener('First try.'))
       .mockResolvedValueOnce(opener('Second try.'));
-    const first = digestWorld([digest('d1')], { telegram: [status(502)] });
+    const first = digestWorld([digest('d1')], { telegram: [status(409)] });
     const failed = await runNotifyTick(digestEnv, NOW);
     expect(failed.failed).toBe(1);
     expect(patches(first.calls)[0]?.body).toMatchObject({ attempts: 1 });
@@ -578,6 +636,22 @@ describe('runNotifyTick — the morning digest', () => {
     const sent = await runNotifyTick(digestEnv, new Date(NOW.getTime() + 60_000));
     expect(sent.sent).toBe(1);
     expect(patches(second.calls)[0]?.body['text']).toContain('<i>Second try.</i>');
+  });
+
+  it('never releases a digest whose send goes unanswered, so no second one is written', async () => {
+    mockModel().mockResolvedValue(opener('The invoice is late.'));
+    const { calls } = digestWorld([digest('d1')], { telegram: [unanswered] });
+
+    const result = await runNotifyTick(digestEnv, NOW);
+
+    expect(result).toMatchObject({ sent: 0, failed: 1, abandoned: 1 });
+    expect(patches(calls).map((call) => call.body)).toEqual([
+      {
+        attempts: 1,
+        last_error: `delivery unconfirmed: ${TIMED_OUT}`,
+        abandoned_at: expect.any(String) as unknown,
+      },
+    ]);
   });
 
   it('starts a digest only when its own worst case (6) still fits the budget', async () => {
