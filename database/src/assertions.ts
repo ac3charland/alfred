@@ -3551,11 +3551,20 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
         [old2],
       );
       if (purged[0]?.n !== 1) throw new Error('the purge did not delete exactly one message');
+      // The sweep is blanket, and other checks' fixed-date messages age past the window as the
+      // calendar moves, so what it should delete is counted rather than assumed.
+      const { rows: due } = await client.query<{ all: number; own: number }>(
+        `select count(*)::int as all, count(*) filter (where account_id = $1)::int as own
+           from comm_messages where received_at < now() - interval '60 days'`,
+        [account],
+      );
+      if (due[0]?.own !== 1)
+        throw new Error(`${String(due[0]?.own)} expired fixtures left, expected 1`);
       const { rows: swept } = await client.query<{ n: number }>(
         `select comm_sweep_expired(60) as n`,
       );
-      if (swept[0]?.n !== 1)
-        throw new Error(`the sweep deleted ${String(swept[0]?.n)} rows, expected 1`);
+      if (swept[0]?.n !== due[0].all)
+        throw new Error(`the sweep deleted ${String(swept[0]?.n)} of ${String(due[0].all)} rows`);
       const { rows: verdicts } = await client.query<{ n: string }>(
         `select count(*)::text as n from comm_verdicts`,
       );
