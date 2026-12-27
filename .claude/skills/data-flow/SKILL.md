@@ -58,6 +58,10 @@ once** from the server. The tasks store holds the **entire flat `Item[]`** (via
 filtering that list and building its tree — see `useScopedTasks(scope)` in
 `tasks-store.tsx`, which does `buildTree(items.filter(predicateForScope))`.
 
+**Ordering tasks by priority or urgency goes through `rankTasks` (`lib/priority.ts`)**, so a parent
+ranks as its highest active descendant in every view. Pass it a comparator; never sort tasks on
+`ownKey` directly.
+
 This is a deliberate choice for a small, single-user dataset: **one fetch beats per-view
 round-trips and per-navigation re-seeding**, and a single seed-once store sidesteps stale
 re-seed bugs entirely. A single client view router (`TaskViews`) maps the URL to a `scope`
