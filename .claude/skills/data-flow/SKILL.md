@@ -267,6 +267,8 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   server priorities (responses and Realtime) are held — applying them overwrites newer clicks and
   leaves two rows tied, where a swap does nothing (ALF-250). Never debounce a priority write per
   row or per control.
+  The outbox also swallows the Realtime echoes of its own writes, which can land after the queue
+  drains, so **a priority RPC writes each row once** (no parked or sentinel value: it streams too).
   The swap is one `swap_code_priority` RPC (not two PATCHes) — see the supabase skill.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
@@ -278,7 +280,7 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
 - `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+  cross-device reorder into an open tab for free.
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
