@@ -2,6 +2,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import * as React from 'react';
 
 import { StoryCard } from '@/components/code/story-card';
+import { SpecBody } from '@/components/code/story-detail/spec-body';
 import * as api from '@/lib/api-client';
 import { holdRealtimeAuth } from '@/lib/supabase/hold-realtime-auth';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
@@ -26,6 +27,12 @@ import {
 
 // api-client is the seam the store calls; mock it so tests never hit the network.
 jest.mock('@/lib/api-client');
+// react-markdown ships ESM only; the spec view's prose renderer is stubbed to its source text.
+jest.mock('react-markdown', () => ({
+  __esModule: true,
+  default: ({ children }: { children?: string }) => <div>{children}</div>,
+}));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
 const mockCreateProject = jest.mocked(api.createProject);
 const mockCreateEpic = jest.mocked(api.createEpic);
 const mockEnterCodeModule = jest.mocked(api.enterCodeModule);
@@ -248,6 +255,22 @@ function emitEpicUpdate(row: Epic) {
   act(() => {
     mockEpicRealtimeHandler?.({ new: row });
   });
+}
+
+/**
+ * A realtime row as Postgres delivers it when an UPDATE leaves a large (TOASTed) column alone:
+ * the column is absent from the payload altogether, not sent as null (ALF-277).
+ */
+function withoutSpec<T extends { spec_markdown: string | null }>(row: T): T {
+  const partial: Partial<T> = { ...row };
+  delete partial.spec_markdown;
+  return partial as T;
+}
+
+/** The open story's spec, rendered from the live store row as the detail modal renders it. */
+function LiveSpec() {
+  const story = findStory(useProjectBoard('p1'));
+  return story === undefined ? null : <SpecBody story={story} />;
 }
 
 /** Override `document.hidden` (jsdom leaves it non-configurable false by default). */
@@ -3914,6 +3937,51 @@ describe('code-store', () => {
 
       const link = screen.getByRole('link', { name: /review pr/i });
       expect(link).toHaveAttribute('href', prUrl);
+    });
+  });
+
+  describe('realtime UPDATE that omits an unchanged large column (ALF-277)', () => {
+    const epic = makeEpic('e1', 'p1', { ref: 'ALF-1', ref_number: 1 });
+
+    it('keeps an open story spec rendered when the launch UPDATE leaves it out', () => {
+      const story = makeStory('i1', 'e1', 'p1', {
+        ref: 'ALF-42',
+        factory_state: 'ready_for_dev',
+        spec_markdown: 'The plan',
+      });
+      render(<LiveSpec />, {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
+      });
+
+      emitUpdate(
+        withoutSpec(
+          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'in_development' }),
+        ),
+      );
+
+      expect(screen.getByText('The plan')).toBeInTheDocument();
+    });
+
+    it('keeps an epic spec when an UPDATE (a rename, say) leaves it out', () => {
+      const specced = makeEpic('e1', 'p1', { spec_markdown: 'The epic plan' });
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [specced] }),
+      });
+
+      emitEpicUpdate(withoutSpec({ ...specced, name: 'Renamed' }));
+
+      expect(result.current[0]?.spec_markdown).toBe('The epic plan');
+    });
+
+    it('still clears a spec the payload explicitly nulls', () => {
+      const specced = makeEpic('e1', 'p1', { spec_markdown: 'The epic plan' });
+      const { result } = renderHook(() => useEpics(), {
+        wrapper: makeWrapper({ projects: [PROJECT_A], epics: [specced] }),
+      });
+
+      emitEpicUpdate({ ...specced, spec_markdown: null });
+
+      expect(result.current[0]?.spec_markdown).toBeNull();
     });
   });
 

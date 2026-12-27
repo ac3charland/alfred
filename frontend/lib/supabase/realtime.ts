@@ -28,3 +28,18 @@ export function joinWhenAuthenticated(realtime: RealtimeClient, join: () => void
     cancelled = true;
   };
 }
+
+/**
+ * Drop the keys a realtime UPDATE did not carry, so a patch built from `payload.new` leaves those
+ * columns as the store holds them.
+ *
+ * `payload.new` is typed as a whole row but isn't always one: Postgres leaves a large (TOASTed)
+ * value out of the replication stream when the UPDATE didn't change it, so the column is absent
+ * and reads as `undefined`. Spread into a store row, that erases the value and breaks every
+ * `=== null` guard downstream (ALF-277). An explicit `null` is a real write and is kept.
+ */
+export function presentColumns<T extends object>(patch: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}

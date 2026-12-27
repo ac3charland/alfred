@@ -27,7 +27,7 @@ import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { createClient } from '@/lib/supabase/client';
-import { joinWhenAuthenticated } from '@/lib/supabase/realtime';
+import { joinWhenAuthenticated, presentColumns } from '@/lib/supabase/realtime';
 import { makeOptimisticEpic, makeOptimisticProject, makeOptimisticStory, tempId } from '@/lib/tree';
 import type { CodeFactoryState, CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -481,7 +481,7 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
  * this one mapping. Pure and exported so it's unit-testable on its own.
  */
 export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
-  return {
+  return presentColumns({
     ref: row.ref,
     ref_number: row.ref_number,
     factory_state: row.factory_state,
@@ -497,7 +497,7 @@ export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
     code_created_at: row.created_at,
     code_updated_at: row.updated_at,
     priority: row.priority,
-  };
+  });
 }
 
 /** Reconcile the optimistic story with the server sidecar (real ref/ref_number/state). */
@@ -627,12 +627,12 @@ export function CodeProvider({
       dispatch({
         type: 'patchEpic',
         id: row.id,
-        patch: {
+        patch: presentColumns({
           spec_path: row.spec_path,
           spec_sha: row.spec_sha,
           spec_markdown: row.spec_markdown,
           refinement_pr_url: row.refinement_pr_url,
-        },
+        }),
       });
     };
 
