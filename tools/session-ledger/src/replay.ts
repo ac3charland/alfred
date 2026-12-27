@@ -8,6 +8,8 @@ import type { GitHistory } from './git.ts';
 import type { BuilderName } from './lane.ts';
 import type { JsonObject, LaunchLane } from './types.ts';
 
+export { skillPathsIn } from './skills.ts';
+
 /**
  * Rebuilding a launch prompt by running the builder file exactly as it stood at the time. Every
  * historical `links.ts` imports only types, so Node's type stripping turns any version into a
@@ -92,13 +94,6 @@ export class BuilderLoader {
 export function promptFromUrl(url: string): string | null {
   const params = new URL(url).searchParams;
   return params.get('q') ?? params.get('prompt');
-}
-
-const SKILL_PATH_RE = /\.claude\/skills\/[a-z0-9-]+\/SKILL\.md/g;
-
-/** Every distinct skill path a prompt names, in order of first appearance. */
-export function skillPathsIn(prompt: string): string[] {
-  return [...new Set(prompt.match(SKILL_PATH_RE))];
 }
 
 /** The spec-path fields a builder may read, on a story or an epic. */
