@@ -69,10 +69,22 @@ describe('fetchRetries', () => {
     await fetchRetries(env, NOW, 6);
 
     const params = new URL(urls[0] ?? 'https://x/').searchParams;
-    expect(params.get('and')).toBe('(or(research_state.is.null,research_state.eq.done))');
+    expect(params.get('and')).toContain('or(research_state.is.null,research_state.eq.done)');
     // The lease filter keeps its own `or`, untouched by the second disjunction.
     expect(params.getAll('or')).toEqual([leaseFreeFilter(NOW)]);
     expect(params.getAll('and')).toHaveLength(1);
+  });
+
+  // An article sent to the Reader is a post before its text is fetched; retried now, it would be
+  // filed failed for having no body. The To Reader leg fills it instead.
+  it('excludes an article still waiting for its text', async () => {
+    const urls = harness([]);
+
+    await fetchRetries(env, NOW, 6);
+
+    expect(new URL(urls[0] ?? 'https://x/').searchParams.get('and')).toBe(
+      '(or(research_state.is.null,research_state.eq.done),or(source.neq.instapaper,word_count.gt.0))',
+    );
   });
 
   // `research_state=not.in.(queued,researching,failed)` compiles to NOT (research_state IN (…)),
