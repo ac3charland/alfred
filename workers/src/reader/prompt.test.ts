@@ -61,6 +61,11 @@ describe('buildReaderRequest — further reading in the system prompt', () => {
     expect(lower).not.toMatch(/(every|each|all) (link|item)s? in a roundup/);
   });
 
+  it('warns that a post may print bracketed numbers of its own', () => {
+    expect(lower).toContain('bracketed numbers of its own');
+    expect(lower).toContain('check the words it follows');
+  });
+
   it('asks for link numbers, and keeps the markers out of the prose fields', () => {
     expect(lower).toContain('refer to links only by their numbers');
     expect(lower).toContain('never copy a marker');

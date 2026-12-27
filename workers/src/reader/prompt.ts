@@ -78,7 +78,7 @@ What to ignore
 - If what is left after ignoring all that is nearly nothing, say so in the gist rather than summarising the chrome.
 
 Links
-- A number in square brackets after a phrase marks a link; the links block after the post lists each number's address. The markers are not part of the post: never copy a marker into any field.
+- A number in square brackets after a phrase marks a link; the links block after the post lists each number's address. The markers are not part of the post: never copy a marker into any field. A post may also print bracketed numbers of its own, such as footnotes: before you use a number, check the words it follows are the ones you mean.
 - further_reading is for the reader who might want to go to the source. Include a link only if (a) the post's argument rests on it or engages it at length — it builds on, rebuts, or quotes substantially from that piece — or (b) the post is a link roundup and that item looks genuinely worth reading in full.
 - Be selective. In a roundup, pick the few items with real substance, not the whole list.
 - Leave out passing citations, links that support a single fact or number, definitions and reference pages, homepages and product pages, the author's own earlier posts unless the argument depends on them, the publication's chrome (subscribe, share, comments, app, author profile, the post itself), and sponsors and ads.
