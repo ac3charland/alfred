@@ -13,3 +13,7 @@ ALF-314. A Low task with a High, overdue subtask, beside a Medium task, in one f
 After: the parent ranks by its subtask, as on By Priority and Today. Its own chip still reads Low.
 
 ![](folder-rollup-rank-image-2.png)
+
+Sorted by Due date, the folder rolls up the same way: the undated parent ranks by its subtask's overdue date, above a High task due in 2099.
+
+![](folder-rollup-rank-image-3.png)
