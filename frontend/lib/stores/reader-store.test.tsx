@@ -3,13 +3,19 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import {
+  makeFurtherReading,
   makeReaderHealth,
   makeReaderOverview,
   makeReaderPost,
   makeReaderPublication,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import type { ReaderHealthSnapshot, ReaderOverview, ReaderPostListItem } from '@/lib/types';
+import type {
+  FurtherReadingSendResult,
+  ReaderHealthSnapshot,
+  ReaderOverview,
+  ReaderPostListItem,
+} from '@/lib/types';
 
 import {
   ARCHIVE_READ_LIMIT,
@@ -19,6 +25,7 @@ import {
   useActiveCount,
   useArchiveStatus,
   useArchivedPosts,
+  useFurtherReadingSendInFlight,
   useInstapaperConfigured,
   useReaderActions,
   useReaderHealth,
@@ -36,6 +43,7 @@ jest.mock('@/lib/api-client', () => ({
   patchReaderPost: jest.fn(),
   sendReaderPicksToWiki: jest.fn(),
   sendReaderPostToInstapaper: jest.fn(),
+  sendFurtherReading: jest.fn(),
 }));
 const mockApi = jest.mocked(api);
 
@@ -94,6 +102,7 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     archiveFull: false,
     healthReconcileStartedAt: null,
     wikiSendsInFlight: [],
+    furtherReadingSendsInFlight: [],
     instapaperConfigured: true,
   };
 }
@@ -1590,5 +1599,177 @@ describe('useInstapaperConfigured', () => {
       wrapper: makeWrapper([], NO_HEALTH, configured),
     });
     expect(result.current).toBe(configured);
+  });
+});
+
+/** The store over one post, with the two in-flight reads beside it. */
+function mountFurtherSends(row: ReaderPostListItem) {
+  return renderHook(
+    () => ({
+      ...useStore(),
+      inFlight: useFurtherReadingSendInFlight('p-1'),
+      other: useFurtherReadingSendInFlight('p-2'),
+    }),
+    { wrapper: makeWrapper([row]) },
+  );
+}
+
+describe('sendFurtherReading', () => {
+  const PIECES = makeFurtherReading();
+  const URLS = PIECES.map((piece) => piece.url);
+  const [FIRST = '', SECOND = '', THIRD = ''] = URLS;
+  const roundup = () =>
+    post({
+      id: 'p-1',
+      summary_state: 'done',
+      overview: makeReaderOverview({ further_reading: PIECES }),
+    });
+
+  it('is not optimistic: nothing reads as sent until the server confirms', () => {
+    mockApi.sendFurtherReading.mockReturnValue(new Promise(() => {}));
+    const { result } = mountFurtherSends(roundup());
+
+    act(() => {
+      void result.current.actions.sendFurtherReading('p-1', 'reader', [FIRST]);
+    });
+
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([]);
+    expect(result.current.inFlight).toBe(true);
+    expect(result.current.other).toBe(false);
+  });
+
+  it('takes the marks off the server’s row and says nothing when everything landed', async () => {
+    const row = roundup();
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: { ...row, further_sent_instapaper: [FIRST, SECOND] },
+      unsent: [],
+    });
+    const { result } = mountFurtherSends(row);
+
+    await act(async () => {
+      await result.current.actions.sendFurtherReading('p-1', 'instapaper', [FIRST, SECOND]);
+    });
+
+    expect(mockApi.sendFurtherReading).toHaveBeenCalledWith('p-1', {
+      destination: 'instapaper',
+      urls: [FIRST, SECOND],
+    });
+    expect(result.current.posts[0]?.further_sent_instapaper).toEqual([FIRST, SECOND]);
+    expect(result.current.inFlight).toBe(false);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it('takes only the marks and the overview, so a write made meanwhile survives', async () => {
+    const row = roundup();
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: { ...row, further_sent_reader: [FIRST], opened_at: null },
+      unsent: [],
+    });
+    mockApi.patchReaderPost.mockResolvedValue({ ...row, opened_at: '2026-09-24T12:00:00.000Z' });
+    const { result } = mountFurtherSends(row);
+
+    await act(async () => {
+      result.current.actions.markOpened('p-1');
+      await result.current.actions.sendFurtherReading('p-1', 'reader', [FIRST]);
+      await flush();
+    });
+
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([FIRST]);
+    expect(result.current.posts[0]?.opened_at).not.toBeNull();
+  });
+
+  it.each([
+    [
+      'reader' as const,
+      [FIRST, SECOND],
+      [SECOND],
+      "Sent 1 of 2 to Reader — Instapaper didn't answer for the other",
+    ],
+    [
+      'instapaper' as const,
+      [FIRST, SECOND, THIRD],
+      [SECOND, THIRD],
+      "Sent 1 of 3 to Instapaper — Instapaper didn't answer for the rest",
+    ],
+  ])('says how much of a partial send to %s landed', async (destination, urls, unsent, line) => {
+    const row = roundup();
+    const column = destination === 'reader' ? 'further_sent_reader' : 'further_sent_instapaper';
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: { ...row, [column]: [FIRST] },
+      unsent,
+      detail: "Instapaper didn't answer",
+    });
+    const { result } = mountFurtherSends(row);
+
+    await act(async () => {
+      await result.current.actions.sendFurtherReading('p-1', destination, urls);
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith(line);
+    expect(result.current.posts[0]?.[column]).toEqual([FIRST]);
+  });
+
+  it.each([
+    ['the route’s own sentence', 'There is no “To Reader” folder in Instapaper'],
+    ['its own line when there is none', undefined],
+  ])('toasts %s, rethrows and leaves the row unmarked', async (_name, detail) => {
+    const row = roundup();
+    mockApi.sendFurtherReading.mockRejectedValue(
+      detail === undefined ? new Error('network down') : new api.ApiError('409', 409, detail),
+    );
+    const { result } = mountFurtherSends(row);
+
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'reader', [FIRST]),
+      ).rejects.toThrow();
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith(detail ?? "Couldn't send those links");
+    expect(result.current.posts[0]).toEqual(row);
+    expect(result.current.inFlight).toBe(false);
+  });
+
+  it('refuses a second send for a post whose first is still in flight', async () => {
+    mockApi.sendFurtherReading.mockReturnValue(new Promise(() => {}));
+    const { result } = mountFurtherSends(roundup());
+
+    act(() => {
+      void result.current.actions.sendFurtherReading('p-1', 'reader', [FIRST]);
+    });
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading('p-1', 'instapaper', [SECOND]),
+      ).rejects.toThrow('already in flight');
+    });
+
+    expect(mockApi.sendFurtherReading).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not undone by a refetch that left before the send landed', async () => {
+    const row = roundup();
+    const sending = deferred<FurtherReadingSendResult>();
+    const reading = deferred<ReaderPostListItem[]>();
+    mockApi.sendFurtherReading.mockReturnValue(sending.promise);
+    mockApi.fetchReaderPosts.mockReturnValue(reading.promise);
+    const { result } = mountFurtherSends(row);
+
+    let send: Promise<FurtherReadingSendResult> | undefined;
+    act(() => {
+      send = result.current.actions.sendFurtherReading('p-1', 'reader', [FIRST]);
+    });
+    act(() => {
+      result.current.actions.refresh();
+    });
+    await act(async () => {
+      sending.settle({ post: { ...row, further_sent_reader: [FIRST] }, unsent: [] });
+      await send;
+    });
+    await act(async () => {
+      reading.settle([row]);
+      await flush();
+    });
+
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([FIRST]);
   });
 });

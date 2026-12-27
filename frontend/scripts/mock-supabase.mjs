@@ -38,6 +38,7 @@
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
+ *     POST /rest/v1/rpc/append_further_reading_sent           → a post's further-reading marks
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
  *     GET  …/git/ref/heads/main   GET …/git/commits/{sha}   GET …/git/trees/{sha}
  *     POST …/git/trees            POST …/git/commits         PATCH …/git/refs/heads/main
@@ -45,6 +46,7 @@
  *   where page.route() can't reach, so INSTAPAPER_API_URL points it here):
  *     POST /api/1/bookmarks/add                               → a bookmark, or a seeded error
  *     POST /api/1/bookmarks/unarchive                         → the same bookmark, or the error
+ *     POST /api/1.1/folders/list                              → the "To Reader" folder, or the error
  *   Test control (not part of Supabase):
  *     GET  /__mock__/health   POST /__mock__/reset   POST /__mock__/seed   GET /__mock__/state
  *     POST /__mock__/github/fail-next  → make the next matching GitHub request fail once
@@ -760,6 +762,13 @@ function newReaderPost(input) {
     // The same for Evidence bullets (migration 0040).
     wiki_sent_evidence: Array.isArray(input.wiki_sent_evidence)
       ? [...input.wiki_sent_evidence]
+      : [],
+    // The further-reading links sent to each destination (migration 0046).
+    further_sent_reader: Array.isArray(input.further_sent_reader)
+      ? [...input.further_sent_reader]
+      : [],
+    further_sent_instapaper: Array.isArray(input.further_sent_instapaper)
+      ? [...input.further_sent_instapaper]
       : [],
     created_at: input.created_at ?? receivedAt,
   };
@@ -1570,6 +1579,22 @@ function handleRpc(req, res, fn, body) {
 
     deleteRows('comm_messages', doomed);
     sendJson(res, 200, doomed.length);
+    return;
+  }
+
+  // ── Further reading (migration 0046): one append to the named destination's list. ──
+  if (fn === 'append_further_reading_sent' && req.method === 'POST') {
+    const post = readerPosts.find((row) => String(row.id) === String(body?.p_post));
+    if (post === undefined) {
+      sendJson(res, 406, { code: 'PGRST116', message: 'no rows returned' });
+      return;
+    }
+    const column =
+      body?.p_destination === 'reader' ? 'further_sent_reader' : 'further_sent_instapaper';
+    post[column] = [...new Set([...post[column], ...(body?.p_urls ?? [])])];
+    const url = new URL(req.url ?? '/', `http://localhost:${String(PORT)}`);
+    const rows = applySelect([post], url.searchParams);
+    sendJson(res, 200, wantsObject(req) ? (rows[0] ?? null) : rows);
     return;
   }
 
@@ -2395,15 +2420,17 @@ function handleControl(req, res, url, body) {
 }
 
 /**
- * Instapaper's Full API, as much of it as the Send route uses: `bookmarks/add` for a newsletter
- * and `bookmarks/unarchive` for an article from To Reader, each answering the JSON array
- * Instapaper does — a bookmark, or (when a test seeded one) an error with its code. An add mints
- * a new bookmark id; an unarchive answers with the bookmark it was handed.
+ * Instapaper's Full API, as much of it as the Reader's send routes use: `bookmarks/add` for a
+ * newsletter or a further-reading link, `bookmarks/unarchive` for an article from To Reader, and
+ * `folders/list` (one "To Reader" folder) for a send to the Reader, each answering the JSON array
+ * Instapaper does — or (when a test seeded one) an error with its code. An add mints a new
+ * bookmark id; an unarchive answers with the bookmark it was handed.
  */
 function handleInstapaper(req, res, url, raw) {
   const add = url.pathname === '/api/1/bookmarks/add';
   const unarchive = url.pathname === '/api/1/bookmarks/unarchive';
-  if ((!add && !unarchive) || req.method !== 'POST') {
+  const folders = url.pathname === '/api/1.1/folders/list';
+  if ((!add && !unarchive && !folders) || req.method !== 'POST') {
     sendJson(res, 404, { message: `No Instapaper route: ${req.method} ${url.pathname}` });
     return;
   }
@@ -2417,6 +2444,10 @@ function handleInstapaper(req, res, url, raw) {
     sendJson(res, 400, [
       { type: 'error', error_code: instapaperErrorCode, message: 'Mocked Instapaper error' },
     ]);
+    return;
+  }
+  if (folders) {
+    sendJson(res, 200, [{ type: 'folder', folder_id: 77, title: 'To Reader' }]);
     return;
   }
   const bookmarkId = unarchive ? Number(params['bookmark_id']) : 1000 + instapaperRequests.length;
@@ -2448,7 +2479,7 @@ const server = createServer((req, res) => {
         handleAuth(req, res, url, body);
       } else if (url.pathname.startsWith('/rest/v1/')) {
         handleRest(req, res, url, body);
-      } else if (url.pathname.startsWith('/api/1/')) {
+      } else if (url.pathname.startsWith('/api/1/') || url.pathname.startsWith('/api/1.1/')) {
         handleInstapaper(req, res, url, raw);
       } else {
         sendJson(res, 404, { message: `Not found: ${req.method} ${url.pathname}` });

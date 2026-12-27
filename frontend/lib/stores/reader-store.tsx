@@ -3,13 +3,18 @@
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
+import type { FurtherReadingDestination } from '@/lib/api/reader-schemas';
 import { byReceivedDescending, isActive, isArchived } from '@/lib/reader/list';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { type SimpleAction, capturedFields, simpleReducer } from '@/lib/stores/reducer-actions';
 import { useToastActions } from '@/lib/stores/toast-store';
-import type { ReaderHealthSnapshot, ReaderPostListItem } from '@/lib/types';
+import type {
+  FurtherReadingSendResult,
+  ReaderHealthSnapshot,
+  ReaderPostListItem,
+} from '@/lib/types';
 import type { ReaderPicks } from '@/lib/wiki/writer/envelope';
 
 /**
@@ -47,12 +52,36 @@ function sendRefusal(error: unknown): string | undefined {
 }
 
 /**
- * What a failed wiki send says. Every refusal the send route writes (a bullet re-summarised
- * away, no writer on this deployment, GitHub refusing or busy) is a sentence the owner can act
- * on, so it is quoted whatever the status — unlike {@link refusal}, which only trusts a 409.
+ * What a failed send of picks says — to the wiki, or a post's further reading. Every refusal
+ * those routes write (a bullet re-summarised away, no writer or no folder, GitHub or Instapaper
+ * refusing) is a sentence the owner can act on, so it is quoted whatever the status — unlike
+ * {@link refusal}, which only trusts a 409.
  */
-function wikiSendFailure(error: unknown): string {
-  return (error instanceof api.ApiError ? error.detail : undefined) ?? "Couldn't send to the wiki";
+function routeSentence(error: unknown, fallback: string): string {
+  return (error instanceof api.ApiError ? error.detail : undefined) ?? fallback;
+}
+
+/** How each further-reading destination is named to the owner. */
+const DESTINATION_NAMES: Record<FurtherReadingDestination, string> = {
+  reader: 'Reader',
+  instapaper: 'Instapaper',
+};
+
+/** The toast for a send where some links landed and the rest did not. */
+function partialSendLine(
+  destination: FurtherReadingDestination,
+  urls: readonly string[],
+  { post, unsent, detail }: FurtherReadingSendResult,
+): string {
+  const marks = new Set(
+    destination === 'reader' ? post.further_sent_reader : post.further_sent_instapaper,
+  );
+  const landed = urls.filter((url) => marks.has(url)).length;
+  const rest = unsent.length === 1 ? 'the other' : 'the rest';
+  return (
+    `Sent ${String(landed)} of ${String(landed + unsent.length)} to ${DESTINATION_NAMES[destination]}` +
+    ` — ${detail ?? "Instapaper didn't answer"} for ${rest}`
+  );
 }
 
 /**
@@ -101,6 +130,8 @@ export interface ReaderState {
    * still running, and let a second press commit the same post again.
    */
   wikiSendsInFlight: string[];
+  /** The posts with a further-reading send in the air, held here for the same reason. */
+  furtherReadingSendsInFlight: string[];
 }
 
 export interface ReaderActions {
@@ -161,6 +192,18 @@ export interface ReaderActions {
    */
   sendPicksToWiki: (id: string, picks: ReaderPicks) => Promise<ReaderPostListItem>;
   /**
+   * Send ticked further-reading links to the Reader or to Instapaper. Not optimistic, like the
+   * wiki send: each link is a save in another system, so nothing reads as sent until the server
+   * confirms. Then only the sent marks and the overview the server checked them against are taken
+   * off its row. A partial send toasts how much landed and resolves with what did not; a send
+   * where nothing landed toasts the route's sentence and rethrows.
+   */
+  sendFurtherReading: (
+    id: string,
+    destination: FurtherReadingDestination,
+    urls: readonly string[],
+  ) => Promise<FurtherReadingSendResult>;
+  /**
    * Re-read the health snapshot and replace it whole. Runs beside `refresh()` on the same
    * return-to-the-foreground signals: the surface is derived against a ticking clock, so a seed
    * frozen at first paint decays into a stall that has since ended — or hides one that started
@@ -199,7 +242,15 @@ type ReaderAction =
   /** A health reconcile attempt was just launched — see {@link ReaderState.healthReconcileStartedAt}. */
   | { type: 'healthReconcileAttempt'; startedAt: string }
   /** A wiki send for `id` has started (`inFlight: true`) or settled either way. */
-  | { type: 'wikiSend'; id: string; inFlight: boolean };
+  | { type: 'wikiSend'; id: string; inFlight: boolean }
+  /** The same for a further-reading send. */
+  | { type: 'furtherReadingSend'; id: string; inFlight: boolean };
+
+/** `ids` with `id` in it or not, as `inFlight` says. */
+function markInFlight(ids: readonly string[], id: string, inFlight: boolean): string[] {
+  const others = ids.filter((held) => held !== id);
+  return inFlight ? [...others, id] : others;
+}
 
 /** Pure reducer. The single row list delegates to the shared flat-list reducer. */
 export function readerReducer(state: ReaderState, action: ReaderAction): ReaderState {
@@ -252,8 +303,15 @@ export function readerReducer(state: ReaderState, action: ReaderAction): ReaderS
       return { ...state, healthReconcileStartedAt: action.startedAt };
     }
     case 'wikiSend': {
-      const others = state.wikiSendsInFlight.filter((id) => id !== action.id);
-      return { ...state, wikiSendsInFlight: action.inFlight ? [...others, action.id] : others };
+      const { id, inFlight } = action;
+      return { ...state, wikiSendsInFlight: markInFlight(state.wikiSendsInFlight, id, inFlight) };
+    }
+    case 'furtherReadingSend': {
+      const { id, inFlight } = action;
+      return {
+        ...state,
+        furtherReadingSendsInFlight: markInFlight(state.furtherReadingSendsInFlight, id, inFlight),
+      };
     }
     default: {
       return assertNever(action, 'reader action');
@@ -286,6 +344,7 @@ export function ReaderProvider({
     healthReconcileStartedAt: null,
     instapaperConfigured,
     wikiSendsInFlight: [],
+    furtherReadingSendsInFlight: [],
   });
 
   // Latest state, readable inside the stable action closures so they can capture pre-mutation
@@ -352,6 +411,8 @@ export function ReaderProvider({
    * state's `wikiSendsInFlight` mirrors it for rendering, but lags a render behind a double press.
    */
   const wikiSendsRef = React.useRef(new Set<string>());
+  /** The same guard for further-reading sends. */
+  const furtherReadingSendsRef = React.useRef(new Set<string>());
 
   /**
    * Re-read the active list and replace it wholesale. `refreshingRef` collapses concurrent
@@ -608,12 +669,43 @@ export function ReaderProvider({
           dispatch({ type: 'posts', action: { type: 'replace', id, item: saved } });
           return saved;
         } catch (error) {
-          showToastRef.current(wikiSendFailure(error));
+          showToastRef.current(routeSentence(error, "Couldn't send to the wiki"));
           throw error;
         } finally {
           endWrite(id);
           wikiSendsRef.current.delete(id);
           dispatch({ type: 'wikiSend', id, inFlight: false });
+        }
+      },
+      async sendFurtherReading(id, destination, urls) {
+        if (furtherReadingSendsRef.current.has(id)) {
+          throw new Error(`A further-reading send for post ${id} is already in flight`);
+        }
+        furtherReadingSendsRef.current.add(id);
+        dispatch({ type: 'furtherReadingSend', id, inFlight: true });
+        beginWrite(id);
+        try {
+          const result = await api.sendFurtherReading(id, { destination, urls: [...urls] });
+          const { overview, further_sent_reader, further_sent_instapaper } = result.post;
+          dispatch({
+            type: 'posts',
+            action: {
+              type: 'patch',
+              ids: [id],
+              patch: { overview, further_sent_reader, further_sent_instapaper },
+            },
+          });
+          if (result.unsent.length > 0) {
+            showToastRef.current(partialSendLine(destination, urls, result));
+          }
+          return result;
+        } catch (error) {
+          showToastRef.current(routeSentence(error, "Couldn't send those links"));
+          throw error;
+        } finally {
+          endWrite(id);
+          furtherReadingSendsRef.current.delete(id);
+          dispatch({ type: 'furtherReadingSend', id, inFlight: false });
         }
       },
       markOpened(id) {
@@ -718,6 +810,12 @@ export function useInstapaperConfigured(): boolean {
 export function useWikiSendInFlight(postId: string): boolean {
   const { wikiSendsInFlight } = useStateValue('useWikiSendInFlight');
   return wikiSendsInFlight.includes(postId);
+}
+
+/** Whether a further-reading send for this post is in the air — its whole section waits on it. */
+export function useFurtherReadingSendInFlight(postId: string): boolean {
+  const { furtherReadingSendsInFlight } = useStateValue('useFurtherReadingSendInFlight');
+  return furtherReadingSendsInFlight.includes(postId);
 }
 
 /** The Reader mutation actions. Throws outside a ReaderProvider. */

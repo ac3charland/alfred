@@ -23,6 +23,7 @@ import type {
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
+  SendFurtherReadingInput,
   SendItemsToWikiInput,
   SendReaderPicksInput,
   UpdateEpicInput,
@@ -46,6 +47,7 @@ import type {
   CommsSeed,
   Epic,
   Folder,
+  FurtherReadingSendResult,
   Habit,
   HabitEntry,
   Item,
@@ -873,6 +875,21 @@ export function sendReaderPicksToWiki(
   body: SendReaderPicksInput,
 ): Promise<ReaderPostListItem> {
   return apiRequest<ReaderPostListItem>(`/api/reader/posts/${postId}/wiki`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Send ticked further-reading links on: into Instapaper's "To Reader" folder or its Unread list.
+ * Answers the post's list row with its sent marks, plus whatever Instapaper did not confirm. May
+ * refuse with a 409 (no To Reader folder), a 501 (no Instapaper here), or Instapaper's own status.
+ */
+export function sendFurtherReading(
+  postId: string,
+  body: SendFurtherReadingInput,
+): Promise<FurtherReadingSendResult> {
+  return apiRequest<FurtherReadingSendResult>(`/api/reader/posts/${postId}/further-reading`, {
     method: 'POST',
     body: JSON.stringify(body),
   });

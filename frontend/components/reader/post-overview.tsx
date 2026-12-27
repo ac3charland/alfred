@@ -1,17 +1,22 @@
 import * as React from 'react';
 
-import { isBullet } from '@/lib/reader/overview';
+import { furtherReading, isBullet } from '@/lib/reader/overview';
 import type { ReaderOverview, ReaderPostListItem } from '@/lib/types';
 import { SECTION_HEADING_CLASS } from '@/lib/ui/section-heading-class';
 
+import { FurtherReading } from './further-reading';
+import { bulletListClass } from './reader-checklist.styles';
 import { WikiPicks } from './wiki-picks';
 
 /**
- * The four sections of a `done` post's structured take, in the order the model returns them and
- * the list draws them. An empty list is a valid, and honest, answer in both sections that have
- * one — the post restates what a well-read reader already knows, or argues with nothing to
- * point at — so each renders as a stated line rather than a blank section, which would read as
- * a bug rather than a verdict.
+ * The sections of a `done` post's structured take, in the order the list draws them: four that
+ * always render, then Further reading only when the post has some. An empty list there is no
+ * verdict — most essays link nothing worth reading — so it draws no heading and no empty line,
+ * and it sits last so its send bar is never beside the wiki's.
+ *
+ * In Novel ideas and Evidence an empty list IS a valid, and honest, answer — the post restates
+ * what a well-read reader already knows, or argues with nothing to point at — so each renders as
+ * a stated line rather than a blank section, which would read as a bug rather than a verdict.
  *
  * Where this deployment can write into the wiki, Novel ideas and Evidence become checklists over
  * one selection that sends picked bullets there ({@link WikiPicks}); each section is a checklist
@@ -22,7 +27,6 @@ import { WikiPicks } from './wiki-picks';
  * nothing to tick ("All sent to wiki").
  */
 
-const BULLET_LIST_CLASS = 'mt-1 list-disc space-y-1 pl-5 text-sm text-foreground';
 const PARAGRAPH_CLASS = 'mt-1 text-sm text-foreground';
 
 const EMPTY_NOVEL_IDEAS_LINE =
@@ -52,7 +56,7 @@ function PlainSection({
     <section>
       <h3 className={SECTION_HEADING_CLASS}>{heading}</h3>
       {bullets.length > 0 ? (
-        <ul className={BULLET_LIST_CLASS}>
+        <ul className={bulletListClass}>
           {bullets.map((bullet, index) => (
             <li key={index}>{bullet}</li>
           ))}
@@ -68,6 +72,7 @@ export function PostOverview({ overview, post, writable }: PostOverviewPropertie
   const ideas = overview.novel_ideas.filter((idea) => isBullet(idea));
   const evidence = overview.evidence.filter((item) => isBullet(item));
   const checklist = writable && (ideas.length > 0 || evidence.length > 0);
+  const further = furtherReading(overview);
   return (
     <div className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3">
       {checklist ? (
@@ -102,6 +107,15 @@ export function PostOverview({ overview, post, writable }: PostOverviewPropertie
         <h3 className={SECTION_HEADING_CLASS}>Who should read it</h3>
         <p className={PARAGRAPH_CLASS}>{overview.who_should_read}</p>
       </section>
+
+      {further.length > 0 && (
+        <FurtherReading
+          postId={post.id}
+          items={further}
+          sentToReader={post.further_sent_reader}
+          sentToInstapaper={post.further_sent_instapaper}
+        />
+      )}
     </div>
   );
 }

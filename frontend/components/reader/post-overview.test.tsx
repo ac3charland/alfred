@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 
-import { makeReaderOverview, makeReaderPost } from '@/lib/reader/fixtures';
+import { makeFurtherReading, makeReaderOverview, makeReaderPost } from '@/lib/reader/fixtures';
 import type { ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
 import { PostOverview } from './post-overview';
@@ -243,5 +243,54 @@ describe('PostOverview — the wiki connected', () => {
     expect(screen.getByText('Everyone.')).toBeInTheDocument();
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(['Novel ideas', 'Evidence', 'The argument', 'Who should read it']);
+  });
+});
+
+describe('PostOverview — further reading', () => {
+  const overview = makeReaderOverview({ further_reading: makeFurtherReading() });
+
+  function renderFurther(value: ReaderOverview, writable = false) {
+    const row = post(value);
+    return renderReader(
+      <PostOverview overview={value} post={row} writable={writable} />,
+      [row],
+      undefined,
+      { wikiWritable: writable },
+    );
+  }
+
+  it.each([false, true])('comes last, after who should read it (wiki writable: %s)', (writable) => {
+    renderFurther(overview, writable);
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Novel ideas',
+      'Evidence',
+      'The argument',
+      'Who should read it',
+      'Further reading',
+    ]);
+  });
+
+  it('shows the post’s sent marks', () => {
+    const [first] = makeFurtherReading();
+    const row = { ...post(overview), further_sent_reader: [first?.url ?? ''] };
+    renderReader(<PostOverview overview={overview} post={row} writable={false} />, [row]);
+
+    expect(screen.getByText('In Reader')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['summarised before it existed', makeReaderOverview()],
+    ['with nothing worth reading', makeReaderOverview({ further_reading: [] })],
+    [
+      'whose list is malformed',
+      makeReaderOverview({ further_reading: [{ url: 'javascript:x', title: 't', note: '' }] }),
+    ],
+  ])('draws no section at all for a post %s', (_name, value) => {
+    renderFurther(value);
+
+    expect(screen.queryByText('Further reading')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Who should read it' })).toBeVisible();
   });
 });
