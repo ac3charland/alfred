@@ -33,6 +33,11 @@ interface TextareaFieldProperties {
    * also disables Cancel: an unsavable draft is still one the user may want to abandon.
    */
   canSave?: boolean;
+  /**
+   * For a field that stays open on its saved text: whether what it holds is unsaved, so a reload
+   * for a new deployment waits for it (lib/deployment). Omit it where saving closes the field.
+   */
+  unsaved?: boolean;
   /** Save button text (default "Save"). */
   saveLabel?: string;
   /** Cancel button text (default "Cancel"). */
@@ -84,6 +89,7 @@ export function TextareaField({
   maxLength,
   isPending = false,
   canSave = true,
+  unsaved,
   saveLabel = 'Save',
   cancelLabel = 'Cancel',
   variant = 'default',
@@ -143,6 +149,7 @@ export function TextareaField({
       ref={textareaRef}
       id={label === undefined ? undefined : textareaId}
       aria-label={ariaLabel}
+      data-unsaved={unsaved}
       value={value}
       onChange={(event_) => {
         onChange(event_.target.value);

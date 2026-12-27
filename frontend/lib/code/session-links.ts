@@ -1,5 +1,4 @@
 import { toLaunchLane } from '@/lib/code/launch-lane';
-import { stableSorted } from '@/lib/sort';
 import type { CodeSessionLink, CodeStory } from '@/lib/types';
 
 /**
@@ -82,8 +81,7 @@ export function sessionsForStory(
 ): CodeSessionLink[] {
   if (story.ref === null || story.repo_owner === null || story.repo_name === null) return [];
   const repo = `${story.repo_owner}/${story.repo_name}`;
-  return stableSorted(
-    sessions.filter((session) => session.ref === story.ref && session.repo === repo),
-    byNewest,
-  );
+  return sessions
+    .filter((session) => session.ref === story.ref && session.repo === repo)
+    .toSorted(byNewest);
 }

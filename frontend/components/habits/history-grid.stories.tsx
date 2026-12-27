@@ -185,7 +185,7 @@ const ROUTINE: Habit = {
 
 /** Open a day's sheet the way a thumb does: a tap on its square. */
 async function openDay(canvasElement: HTMLElement, date: string) {
-  const square = canvasElement.querySelector(`[data-date="${date}"] button`);
+  const square = canvasElement.querySelector(`[data-date="${CSS.escape(date)}"] button`);
   if (!(square instanceof HTMLElement)) throw new Error(`no square for ${date}`);
   await userEvent.click(square);
   return screen.findByRole('dialog');

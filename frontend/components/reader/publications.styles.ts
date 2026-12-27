@@ -7,9 +7,9 @@
  * comms' `settings.styles.ts` exactly, by design: a settings card reads the same wherever it
  * sits. They are restated here rather than imported because this story deliberately doesn't edit
  * comms' own files (the epic caps how much of comms this story touches), so consolidating onto
- * one shared source would mean touching comms too. Promoting these strings (and
- * `publications-settle.ts`'s helper) to `components/atoms/` / `lib/`, alongside comms' own
- * `AccountDot` → `StatusDot` consolidation, is the named follow-up.
+ * one shared source would mean touching comms too. Promoting these strings to
+ * `components/atoms/` / `lib/`, alongside comms' own `AccountDot` → `StatusDot` consolidation,
+ * is the named follow-up.
  *
  * Every string is written out in full — never assembled from a colour name — because Tailwind
  * scans source text for complete utility names and an interpolated class compiles to nothing.
@@ -32,6 +32,9 @@ export const PUBLICATION_CAPTION =
  */
 export const KIND_CHIP =
   'inline-flex items-center gap-1 data-[state=open]:border-accent-green/60 data-[state=open]:text-accent-green';
+
+/** The kind picker: roomier than the default, so all four options show without scrolling. */
+export const KIND_PICKER = 'max-h-[360px] w-[300px]';
 
 /** The amber line a failing feed's card shows under its sub-line. */
 export const FEED_FAILURE_LINE = 'text-xs text-accent-amber';

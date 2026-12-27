@@ -4,6 +4,7 @@ const event = (overrides: Partial<PrEvent>): PrEvent => ({
   phase: 'refinement',
   action: 'opened',
   merged: false,
+  draft: false,
   prUrl: 'https://github.com/ac3charland/alfred/pull/1',
   specPath: undefined,
   ...overrides,
@@ -162,6 +163,104 @@ describe('planTransition', () => {
         updates: { factory_state: 'ready_for_dev' },
         snapshotSpec: false,
       });
+    });
+  });
+
+  describe('implementation phase, draft PRs (the agent review gate)', () => {
+    it('opened as a draft → in_agent_review, records implementation_pr_url', () => {
+      const plan = planTransition(
+        event({
+          phase: 'implementation',
+          action: 'opened',
+          draft: true,
+          prUrl: 'https://x/pr/9',
+        }),
+      );
+      // toStrictEqual: the opened row stays unconditional, so a stray `fromStates` is a failure.
+      expect(plan).toStrictEqual({
+        target: 'story',
+        updates: { factory_state: 'in_agent_review', implementation_pr_url: 'https://x/pr/9' },
+        snapshotSpec: false,
+      });
+    });
+
+    it('opened ready → ready_for_review, unconditionally', () => {
+      const plan = planTransition(
+        event({
+          phase: 'implementation',
+          action: 'opened',
+          draft: false,
+          prUrl: 'https://x/pr/9',
+        }),
+      );
+      expect(plan).toStrictEqual({
+        target: 'story',
+        updates: { factory_state: 'ready_for_review', implementation_pr_url: 'https://x/pr/9' },
+        snapshotSpec: false,
+      });
+    });
+
+    it('ready_for_review → ready_for_review, only from development or agent review', () => {
+      const plan = planTransition(event({ phase: 'implementation', action: 'ready_for_review' }));
+      expect(plan).toStrictEqual({
+        target: 'story',
+        updates: { factory_state: 'ready_for_review' },
+        snapshotSpec: false,
+        fromStates: ['in_development', 'in_agent_review'],
+      });
+    });
+
+    it('converted_to_draft → in_agent_review, only from development or ready for review', () => {
+      const plan = planTransition(
+        event({ phase: 'implementation', action: 'converted_to_draft', draft: true }),
+      );
+      expect(plan).toStrictEqual({
+        target: 'story',
+        updates: { factory_state: 'in_agent_review' },
+        snapshotSpec: false,
+        fromStates: ['in_development', 'ready_for_review'],
+      });
+    });
+
+    it.each([
+      [true, 'done'],
+      [false, 'ready_for_dev'],
+    ])('closed (merged: %s) while still a draft → %s, from any state', (merged, state) => {
+      const plan = planTransition(
+        event({ phase: 'implementation', action: 'closed', merged, draft: true }),
+      );
+      expect(plan).toStrictEqual({
+        target: 'story',
+        updates: { factory_state: state },
+        snapshotSpec: false,
+      });
+    });
+  });
+
+  describe('every other phase ignores the draft flag', () => {
+    const otherPhases = ['refinement', 'spike', 'epic-refinement', 'epic-implementation'] as const;
+
+    it.each(otherPhases)('%s no-ops on ready_for_review and converted_to_draft', (phase) => {
+      expect(planTransition(event({ phase, action: 'ready_for_review' }))).toBeUndefined();
+      expect(
+        planTransition(event({ phase, action: 'converted_to_draft', draft: true })),
+      ).toBeUndefined();
+    });
+
+    it.each(otherPhases)('%s plans opened and closed the same for a draft', (phase) => {
+      for (const change of [
+        { action: 'opened' },
+        { action: 'closed', merged: true },
+        { action: 'closed', merged: false },
+      ]) {
+        const ready = planTransition(event({ phase, ...change, draft: false }));
+        expect(planTransition(event({ phase, ...change, draft: true }))).toStrictEqual(ready);
+      }
+    });
+
+    it('a spike PR opened as a draft still lands in ready_for_review', () => {
+      const plan = planTransition(event({ phase: 'spike', action: 'opened', draft: true }));
+      expect(plan?.updates.factory_state).toBe('ready_for_review');
     });
   });
 

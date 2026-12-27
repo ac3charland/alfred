@@ -5,10 +5,10 @@ commands that were run, their captured output, and (for UI work) screenshots. A
 demo doc proves a change actually *does* what it claims — beyond the `check` suites
 proving it doesn't regress — and lets a reviewer reproduce it with one command.
 
-These are produced by the self-contained demo CLI in
-[`tools/showboat`](../../tools/showboat), run via `npm run demo -- <command>`. See
-the [`showboat` skill](../../.claude/skills/showboat/SKILL.md) for the full command
-reference and authoring tips.
+The [`create-demo` skill](../../.claude/skills/create-demo/SKILL.md) is the workflow for making
+one: list what was asked, choose the evidence, capture it. The self-contained CLI that writes the doc
+is [`tools/showboat`](../../tools/showboat), run via `npm run demo -- <command>`; its commands are in
+the [`showboat` skill](../../.claude/skills/showboat/SKILL.md).
 
 ## Conventions
 
@@ -21,6 +21,8 @@ reference and authoring tips.
   `--branch <name>`), and `demo-lint` reads it from there — so the folder name is free
   to be a semantic feature name. A legacy folder literally named after the branch still
   counts, for backward compatibility.
+- **A coverage table opens the doc**: one row per acceptance criterion (or plan requirement, or
+  reported symptom), linking the section that shows it.
 - **Link the doc in the PR description.**
 - Keep exec blocks **deterministic** so the doc stays verifiable (pipe noisy output
   through `tail`/`grep`/`sort`; avoid timestamps and random paths in captured

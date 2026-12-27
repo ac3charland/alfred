@@ -67,13 +67,18 @@ describe('createReaderPublicationSchema', () => {
     expect(parsed.data).toEqual({ handle: 'news@example.com', name: 'Example Weekly' });
   });
 
-  it('leaves an absent kind absent — the column defaults it — and keeps a chosen one', () => {
+  it('leaves an absent kind absent, keeps a chosen one, and takes null as Auto-pick', () => {
     expect(createReaderPublicationSchema.parse({ handle: 'a@b.c' })).not.toHaveProperty(
       'summary_kind',
     );
     expect(
       createReaderPublicationSchema.parse({ handle: 'a@b.c', summary_kind: 'alerts' }).summary_kind,
     ).toBe('alerts');
+    for (const body of [{ handle: 'a@b.c' }, { feed_url: 'https://x.example/rss' }]) {
+      expect(
+        createReaderPublicationSchema.parse({ ...body, summary_kind: null }).summary_kind,
+      ).toBeNull();
+    }
   });
 
   it('rejects a kind the column does not allow', () => {
@@ -90,6 +95,7 @@ describe('updateReaderPublicationSchema', () => {
     ['a note', { notes: 'why this one is on the roster' }],
     ['a cleared note', { notes: null }],
     ['a kind change', { summary_kind: 'roundup' }],
+    ['a pin cleared back to Auto-pick', { summary_kind: null }],
   ])('accepts %s on its own', (_name, body) => {
     expect(updateReaderPublicationSchema.safeParse(body).success).toBe(true);
   });

@@ -439,6 +439,17 @@ describe('syncWiki', () => {
   });
 
   describe('a failed run records last_error and leaves the pages untouched', () => {
+    it('a WIKI_REPO that did not arrive on the deploy: records it and reads nothing', async () => {
+      const api = backend({});
+      const { WIKI_REPO: _unset, ...withoutRepo } = env;
+
+      const summary = await syncWiki(withoutRepo, { fetch: api.fetch, now: NOW });
+
+      expect(summary).toEqual({ ok: false, error: 'WIKI_REPO is not set' });
+      expectRecordedFailure(api, 'WIKI_REPO is not set');
+      expect(api.calls).toHaveLength(1);
+    });
+
     const stored = { 'wiki/concepts/a.md': oid(1), 'wiki/entities/b.md': oid(2) };
 
     it('a GraphQL errors response', async () => {

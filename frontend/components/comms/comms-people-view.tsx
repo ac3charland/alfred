@@ -9,7 +9,6 @@ import { ViewHeading } from '@/components/atoms/view-heading';
 import { DeletePersonDialog } from '@/components/comms/delete-person-dialog';
 import { PersonCard } from '@/components/comms/person-card';
 import { PersonDialog } from '@/components/comms/person-dialog';
-import { stableSorted } from '@/lib/sort';
 import { useCommsPeople, useCommsSettingsActions } from '@/lib/stores/comms-settings-store';
 import type { CommPersonWithHandles } from '@/lib/types';
 
@@ -32,7 +31,7 @@ export function CommsPeopleView() {
   const [deleting, setDeleting] = React.useState<CommPersonWithHandles | undefined>();
 
   const sorted = React.useMemo(
-    () => stableSorted(people, (a, b) => a.name.localeCompare(b.name)),
+    () => people.toSorted((a, b) => a.name.localeCompare(b.name)),
     [people],
   );
 

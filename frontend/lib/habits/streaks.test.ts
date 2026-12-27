@@ -42,9 +42,7 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
 
 function log(from: string, codes: string, habitId = 'habit-1'): HabitEntry[] {
   const entries: HabitEntry[] = [];
-  let offset = -1;
-  for (const code of codes) {
-    offset += 1;
+  for (const [offset, code] of [...codes].entries()) {
     const status = CODES[code];
     if (status === undefined) continue;
     const date = addDays(from, offset);

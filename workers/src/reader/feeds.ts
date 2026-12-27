@@ -429,13 +429,14 @@ export function planFeedEntries(
     seen.add(entry.identity);
     fresh.push(entry);
   }
-  // Sorted in place, on the fresh copy: `toSorted` is not in this package's ES2022 lib. A tie
-  // keeps document order reversed — a feed lists newest first, so the later entry is the older.
-  const indexed = fresh.map((entry, index) => ({ entry, index }));
-  indexed.sort(
-    (left, right) =>
-      left.entry.date.getTime() - right.entry.date.getTime() || right.index - left.index,
-  );
+  // A tie keeps document order reversed — a feed lists newest first, so the later entry is the
+  // older.
+  const indexed = fresh
+    .map((entry, index) => ({ entry, index }))
+    .toSorted(
+      (left, right) =>
+        left.entry.date.getTime() - right.entry.date.getTime() || right.index - left.index,
+    );
   const take = indexed.slice(0, Math.max(0, slots)).map(({ entry }) => entry);
   return { take, drained: take.length === fresh.length };
 }

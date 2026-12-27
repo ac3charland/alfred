@@ -14,7 +14,6 @@ import {
   makeRoundupOverview,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import { stableSorted } from '@/lib/sort';
 import { useArchivedPosts, useReaderPosts } from '@/lib/stores/reader-store';
 import type { Item, ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
@@ -125,6 +124,39 @@ describe('PostRow — an article from To Reader', () => {
     const send = screen.getByRole('button', { name: 'Send to Instapaper' });
     expect(send).toBeEnabled();
     expect(within(send).getByText('i')).toBeInTheDocument();
+  });
+
+  describe('waiting for its text, just sent from another post', () => {
+    const WAITING = {
+      title: 'Learning Dexterity at Scale',
+      site: 'arxiv.org',
+      word_count: 0,
+      html_extracted: false,
+      received_at: '2026-09-18T11:58:00.000Z',
+      created_at: NOW.toISOString(),
+    } as const;
+
+    it('shows its title and site, that it is being fetched, and no read time', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(screen.getByText('Learning Dexterity at Scale')).toBeInTheDocument();
+      expect(screen.getByText('arxiv.org')).toBeInTheDocument();
+      expect(screen.getByText('fetching…')).toBeInTheDocument();
+      expect(screen.queryByText(/min read/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Fetching the article from Instapaper — its summary lands here in a few minutes.',
+        ),
+      ).toHaveClass('italic');
+    });
+
+    it('holds Send, and keeps Archive, Add to Inbox and Original', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Original']);
+      expect(sendButton()).toBeDisabled();
+      expect(sendButton()).toHaveAttribute('title', "The article hasn't arrived yet.");
+    });
   });
 
   it('shows the newsletter floor states unchanged on an article with no text', () => {
@@ -277,11 +309,11 @@ describe('PostRow — floor-state placeholders and badges', () => {
 /** Every button and link inside `container`, by label, in the order they are drawn. */
 function verbsIn(container: HTMLElement): (string | null)[] {
   const scope = within(container);
-  return stableSorted(
-    [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')],
-    (left, right) =>
+  return [...scope.queryAllByRole('button'), ...scope.queryAllByRole('link')]
+    .toSorted((left, right) =>
       left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-  ).map((element) => element.textContent);
+    )
+    .map((element) => element.textContent);
 }
 
 /** The verbs directly under the card, in the order drawn — the panel's footer is not among them. */
@@ -1087,6 +1119,34 @@ describe('PostRow — the summary stamp and Re-summarise', () => {
 
     expect(screen.getByText('claude-sonnet-5 · prompt v2 · Sep 16')).toBeInTheDocument();
   });
+
+  it.each([
+    ['a picked essay', 'essay', 'picked', 2, 'essay prompt v2 · auto-picked'],
+    ['a picked roundup', 'roundup', 'picked', 1, 'roundup prompt v1 · auto-picked'],
+    ['a failed pick', 'essay', 'failed', 2, 'essay prompt v2 · auto-pick failed'],
+    ['no pick', 'essay', null, 2, 'prompt v2'],
+  ])(
+    'says on the stamp how the kind was decided — %s',
+    async (_name, kind, pick, version, says) => {
+      const user = userEvent.setup();
+      renderReader(
+        <PostRow
+          post={post({
+            ...DONE,
+            prompt_version: version,
+            summary_kind: kind,
+            summary_kind_pick: pick,
+            overview: kind === 'roundup' ? makeRoundupOverview() : makeReaderOverview(),
+          })}
+          now={NOW}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Overview' }));
+
+      expect(screen.getByText(`claude-sonnet-5 · ${says} · Sep 16`)).toBeInTheDocument();
+    },
+  );
 
   it('offers the ghost re-run beneath the overview, and queues the post', async () => {
     const user = userEvent.setup();

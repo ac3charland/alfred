@@ -17,18 +17,12 @@ import { localISODate } from '@/lib/date-utils';
 import { earliestResumeOn, formatResumeShort, isDigestPaused } from '@/lib/digest-pause';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
 import { useNow } from '@/lib/hooks/use-now';
+import { settle } from '@/lib/settle';
 import { useDigestPause, useDigestPauseActions } from '@/lib/stores/digest-pause-store';
 
 export interface AccountMenuProperties {
   /** The signed-in user's email, shown in the menu header (null if unavailable). */
   email: string | null;
-}
-
-/** Swallow a store write's re-throw. */
-function settle(write: Promise<unknown>): void {
-  write.catch(() => {
-    // The store has already rolled back and toasted.
-  });
 }
 
 /**
@@ -108,7 +102,7 @@ export function AccountMenu({ email }: AccountMenuProperties) {
               {/* Resume needs no confirm: it restores the default. */}
               <DropdownMenuItem
                 onSelect={() => {
-                  settle(resume());
+                  void settle(resume());
                 }}
               >
                 <BellRing className="h-4 w-4" aria-hidden />
@@ -161,7 +155,7 @@ export function AccountMenu({ email }: AccountMenuProperties) {
         // A new pause starts on Tomorrow; a change starts on the stored date (none when indefinite).
         initialResumeOn={paused ? (pause?.resume_on ?? null) : earliestResumeOn(today)}
         onPause={(resumeOn) => {
-          settle(savePause(resumeOn));
+          void settle(savePause(resumeOn));
         }}
       />
     </>

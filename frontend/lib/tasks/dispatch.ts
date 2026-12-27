@@ -1,3 +1,4 @@
+import { articleLink } from '@/lib/tasks/article-link';
 import { isTempId } from '@/lib/tree';
 import type { Item } from '@/lib/types';
 
@@ -7,7 +8,7 @@ import type { Item } from '@/lib/types';
  *
  * Dispatch sends each selected Inbox item to the destination its labels already name: a task to its
  * folder, a code item through the factory gate, a knowledge item to the wiki, a research item to
- * the research Routine. An item is *ready*
+ * the research Routine, an article's link to the Reader. An item is *ready*
  * when those labels are complete; an unready item is never sent and never a failure — it just isn't
  * ready yet, and the blocker says what it's missing. Pure, so every row of the readiness table is a
  * unit test and nothing about readiness lives inside a component.
@@ -19,9 +20,12 @@ export type DispatchBlocker =
   | 'needs a folder'
   | 'needs a project'
   | 'needs an epic'
+  | 'needs a link'
+  | 'has more than one link'
   | 'has subtasks'
   | 'wiki not connected'
   | 'research not connected'
+  | 'Instapaper not connected'
   | 'dispatch from its own row menu'
   | 'still saving';
 
@@ -46,20 +50,61 @@ export function researchSentToast(count: number): { message: string; href: strin
   };
 }
 
-/** The item fields readiness reads — satisfied by both a flat `Item` and an `ItemNode`. */
+/**
+ * The confirmation toast after article rows were sent, shared by the bulk bar and a row's own
+ * Dispatch like {@link researchSentToast}. It says "within a few minutes" because until the
+ * Reader's next tick takes the link in, the article is in neither list.
+ */
+export function articleSentToast(count: number): { message: string; href: string } {
+  return {
+    message:
+      count === 1
+        ? 'Sent 1 article to Reader — it lands within a few minutes'
+        : `Sent ${String(count)} articles to Reader — they land within a few minutes`,
+    href: '/reader',
+  };
+}
+
+/**
+ * One item its destination turned down, with the reason in words the owner can act on. The
+ * failure toast repeats the reason; any other error says only that the dispatch failed.
+ */
+export class DispatchRefusedError extends Error {
+  readonly reason: string;
+
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'DispatchRefusedError';
+    this.reason = reason;
+  }
+}
+
+/**
+ * The item fields readiness reads — satisfied by both a flat `Item` and an `ItemNode`. The last
+ * three are where an article's link may sit.
+ */
 export type DispatchCandidate = Pick<
   Item,
-  'id' | 'item_type' | 'folder_id' | 'intended_project_id' | 'intended_epic_id'
+  | 'id'
+  | 'item_type'
+  | 'folder_id'
+  | 'intended_project_id'
+  | 'intended_epic_id'
+  | 'title'
+  | 'source_url'
+  | 'notes'
 >;
 
 /**
  * What readiness needs to know beyond the row itself: whether this instance can write to the
- * wiki at all (a deploy with its token unset cannot), and whether it can fire the research
- * Routine (a deploy missing any of the Routine's three settings cannot).
+ * wiki at all (a deploy with its token unset cannot), whether it can fire the research
+ * Routine (a deploy missing any of the Routine's three settings cannot), and whether it can save
+ * to Instapaper (a deploy missing any of the four credentials cannot).
  */
 export interface DispatchContext {
   wikiWritable: boolean;
   researchConfigured: boolean;
+  instapaperConfigured: boolean;
 }
 
 /**
@@ -76,13 +121,16 @@ export interface DispatchContext {
  * - A **research** item follows the same shape against the research Routine: `research not
  *   connected` when the instance can't fire it (wins for the same reason), else `has subtasks`
  *   when it has children — the question travels as one brief — else ready.
+ * - An **article** row is ready once Instapaper is configured, it has no children, and exactly one
+ *   link can be found in it. Several links block it because dispatch deletes the item: sending
+ *   one would lose the others.
  * - An **unclassified** row is never ready, and a row still carrying a temp id can't be
  *   PATCHed or passed to an RPC at all.
  */
 export function dispatchReadiness(
   item: DispatchCandidate,
   hasChildren: boolean,
-  { wikiWritable, researchConfigured }: DispatchContext,
+  { wikiWritable, researchConfigured, instapaperConfigured }: DispatchContext,
 ): DispatchReadiness {
   if (isTempId(item.id)) return { ready: false, blocker: 'still saving' };
   if (item.item_type === 'task') {
@@ -104,6 +152,14 @@ export function dispatchReadiness(
     if (hasChildren) return { ready: false, blocker: 'has subtasks' };
     return { ready: true };
   }
+  if (item.item_type === 'article') {
+    if (!instapaperConfigured) return { ready: false, blocker: 'Instapaper not connected' };
+    if (hasChildren) return { ready: false, blocker: 'has subtasks' };
+    const { kind } = articleLink(item);
+    if (kind === 'none') return { ready: false, blocker: 'needs a link' };
+    if (kind === 'many') return { ready: false, blocker: 'has more than one link' };
+    return { ready: true };
+  }
   return { ready: false, blocker: 'needs a type' };
 }
 
@@ -113,7 +169,7 @@ export function dispatchReadiness(
  *
  * - `send` — the ordinary dispatch: a task (with its subtree) to its folder, a childless code
  *   row through the factory gate, a childless knowledge row to the wiki, a childless research
- *   row to the research Routine. Exactly `dispatchReadiness`'s "ready".
+ *   row to the research Routine, an article's link to the Reader. Exactly `dispatchReadiness`'s "ready".
  * - `epic` — an epic-shaped code row, which travels through `convert_to_code_epic` instead. Only
  *   the row can run it (the parent becomes the epic and its children the stories), which is why
  *   the bulk bar sends that shape here. It needs a project, not an epic hint — the conversion
@@ -132,15 +188,14 @@ export function rowDispatchAction(
   {
     hasChildren,
     groupHasTempIds,
-    wikiWritable,
-    researchConfigured,
+    ...context
   }: { hasChildren: boolean; groupHasTempIds: boolean } & DispatchContext,
 ): RowDispatchAction {
   if (groupHasTempIds) return { kind: 'blocked', blocker: 'still saving' };
   if (item.item_type === 'code' && hasChildren && !isTempId(item.id)) {
     return { kind: 'epic', opensDialog: item.intended_project_id === null };
   }
-  const readiness = dispatchReadiness(item, hasChildren, { wikiWritable, researchConfigured });
+  const readiness = dispatchReadiness(item, hasChildren, context);
   return readiness.ready ? { kind: 'send' } : { kind: 'blocked', blocker: readiness.blocker };
 }
 
@@ -150,9 +205,15 @@ const BLOCKER_PHRASES: Record<DispatchBlocker, { one: string; many: string }> = 
   'needs a folder': { one: 'needs a folder', many: 'need a folder' },
   'needs a project': { one: 'needs a project', many: 'need a project' },
   'needs an epic': { one: 'needs an epic', many: 'need an epic' },
+  'needs a link': { one: 'needs a link', many: 'need a link' },
+  'has more than one link': { one: 'has more than one link', many: 'have more than one link' },
   'has subtasks': { one: 'has subtasks', many: 'have subtasks' },
   'wiki not connected': { one: 'wiki not connected', many: 'wiki not connected' },
   'research not connected': { one: 'research not connected', many: 'research not connected' },
+  'Instapaper not connected': {
+    one: 'Instapaper not connected',
+    many: 'Instapaper not connected',
+  },
   'dispatch from its own row menu': {
     one: 'dispatch from its own row menu',
     many: 'dispatch from their own row menus',
@@ -166,9 +227,12 @@ const BLOCKER_ORDER: DispatchBlocker[] = [
   'needs a folder',
   'needs a project',
   'needs an epic',
+  'needs a link',
+  'has more than one link',
   'has subtasks',
   'wiki not connected',
   'research not connected',
+  'Instapaper not connected',
   'dispatch from its own row menu',
   'still saving',
 ];

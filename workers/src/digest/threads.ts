@@ -42,28 +42,12 @@ export const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 
 const RANK: Record<QueuedTier, number> = { asap: 0, today: 1, whenever: 2 };
 
-/**
- * The queue newest first, ties broken by id ascending, as a new array. A binary insertion rather
- * than `.sort()` (unicorn/no-array-sort) or `.toSorted()` (not in this package's ES2022 lib), with
- * each time parsed once.
- */
+/** The queue newest first, ties broken by id ascending, with each time parsed once. */
 function byArrival(queue: DigestQueueRow[]): DigestQueueRow[] {
-  const sorted: { row: DigestQueueRow; at: number }[] = [];
-  const before = (a: { row: DigestQueueRow; at: number }, b: typeof a): boolean =>
-    a.at === b.at ? a.row.id < b.row.id : a.at > b.at;
-  for (const row of queue) {
-    const entry = { row, at: Date.parse(row.received_at) };
-    let low = 0;
-    let high = sorted.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      const probe = sorted[middle];
-      if (probe !== undefined && !before(entry, probe)) low = middle + 1;
-      else high = middle;
-    }
-    sorted.splice(low, 0, entry);
-  }
-  return sorted.map(({ row }) => row);
+  return queue
+    .map((row) => ({ row, at: Date.parse(row.received_at) }))
+    .toSorted((a, b) => b.at - a.at || (a.row.id < b.row.id ? -1 : 1))
+    .map(({ row }) => row);
 }
 
 /** Group the queue into threads, newest thread first. */

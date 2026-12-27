@@ -69,7 +69,7 @@ function requestFor(overrides: {
 
 describe('constants', () => {
   it('pins the prompt version and the example limit', () => {
-    expect(PROMPT_VERSION).toBe(5);
+    expect(PROMPT_VERSION).toBe(6);
     expect(EXAMPLE_LIMIT).toBe(12);
   });
 });
@@ -130,7 +130,7 @@ describe('buildSchema', () => {
   // point: a model that read a hand-typed `task` as `code` would have every field of its verdict
   // dropped — the task-only ones by validation, the code-only ones by the merge — and the row
   // stamped anyway. One wasted call, zero fields, no second chance.
-  it.each(['task', 'code', 'knowledge', 'research'] as const)(
+  it.each(['task', 'code', 'knowledge', 'research', 'article'] as const)(
     'pins item_type to a single-value enum with no null branch for a held %s',
     (heldType) => {
       const properties = buildSchema(WORLD, heldType)['properties'] as Record<string, unknown>;
@@ -245,7 +245,7 @@ describe('the system preamble', () => {
     expect(system).toContain('a wrong answer costs more than a blank one');
   });
 
-  it('grounds all four item_type values, so "work on alfred itself" below is readable', () => {
+  it('grounds all five item_type values, so "work on alfred itself" below is readable', () => {
     const { system } = requestFor({});
     expect(system).toContain('ordinary to-do (`task`)');
     expect(system).toContain("alfred's own codebase (`code`)");
@@ -255,6 +255,7 @@ describe('the system preamble', () => {
     expect(system).toContain(
       'a question the owner wants researched on the web and written up as a report (`research`)',
     );
+    expect(system).toContain('a link to a piece of writing the owner wants to read (`article`)');
   });
 });
 
@@ -266,9 +267,9 @@ describe('the abstention rules', () => {
     // dropped from the middle of it.
     expect(system).toContain(
       'item_type: answer only when the text clearly reads as a task, as work on alfred itself, ' +
-        'as an idea to keep with no action in it, or as a question to research. A capture that ' +
-        'asks the owner to read, look up, try, or do something with an idea is a task, not ' +
-        'knowledge. It may stay null.',
+        'as an idea to keep with no action in it, as a question to research, or as an article to ' +
+        'read. A capture that asks the owner to look up, try, or do something with an idea, or to ' +
+        'read something it gives no link to, is a task, not knowledge. It may stay null.',
     );
     expect(system).toContain('Never infer it from urgency');
     expect(system).toContain('No default guess');
@@ -349,6 +350,63 @@ describe('the task / research / knowledge boundary', () => {
   });
 });
 
+describe('the article boundary', () => {
+  it('says an article is a capture whose point is reading the piece it links to', () => {
+    const { system } = requestFor({});
+    expect(system).toContain(
+      'Article is a capture whose point is to read the piece it links to (“read this”, a headline ' +
+        'and its link).',
+    );
+  });
+
+  it('keeps a link that only supports something to do a task or code, and abstains when unsure', () => {
+    const { system } = requestFor({});
+    expect(system).toContain(
+      'A link that only supports something to do (“book this hotel”, “fix the bug in this PR”) ' +
+        'stays a task or code. When unsure whether it is an article, answer null.',
+    );
+  });
+});
+
+describe('when article is offered', () => {
+  const LINK = 'https://example.com/ferries';
+
+  function offered(item: Partial<SweepItem>): unknown {
+    const { schema } = requestFor({ item: makeItem(item) });
+    return (schema['properties'] as Record<string, unknown>)['item_type'];
+  }
+
+  const WITH_ARTICLE = {
+    anyOf: [{ enum: ['task', 'code', 'knowledge', 'research', 'article'] }, { type: 'null' }],
+  };
+  const WITHOUT_ARTICLE = {
+    anyOf: [{ enum: ['task', 'code', 'knowledge', 'research'] }, { type: 'null' }],
+  };
+
+  it.each<[string, Partial<SweepItem>]>([
+    ['the title holds a link', { title: `Why ferries are late ${LINK}` }],
+    ['the captured text holds one', { title: 'Why ferries are late', raw_capture: `x ${LINK}` }],
+    ['the scheme is shouted', { title: 'HTTP://example.com/ferries' }],
+  ])('offers it when %s', (_when, item) => {
+    expect(offered(item)).toEqual(WITH_ARTICLE);
+  });
+
+  // An item captured from a Reader post carries that post's own link in both fields, and "do
+  // something about this post" must not become "read it again".
+  it.each<[string, Partial<SweepItem>]>([
+    ['there is no link anywhere', {}],
+    ['only the notes hold one', { notes: LINK }],
+    ['only the source holds one', { source_url: LINK }],
+    ['the address has no scheme', { title: 'example.com/ferries' }],
+  ])('leaves it out when %s', (_when, item) => {
+    expect(offered(item)).toEqual(WITHOUT_ARTICLE);
+  });
+
+  it('pins a row that is already an article, link or no link', () => {
+    expect(offered({ item_type: 'article' })).toEqual({ enum: ['article'] });
+  });
+});
+
 describe('the per-item user message', () => {
   it('always carries the title, and omits notes/raw_capture/source_url when absent', () => {
     const { user } = requestFor({ item: makeItem({ title: 'Water the plants' }) });
@@ -374,7 +432,7 @@ describe('the per-item user message', () => {
     );
   });
 
-  it.each(['task', 'code', 'knowledge', 'research'] as const)(
+  it.each(['task', 'code', 'knowledge', 'research', 'article'] as const)(
     'names a held %s and says it is settled',
     (heldType) => {
       const { user } = requestFor({ item: makeItem({ item_type: heldType }) });

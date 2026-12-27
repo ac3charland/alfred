@@ -125,8 +125,28 @@ export interface BookmarkedPost {
   id: string;
   /** Whether the owner archived it in the Reader — then the tick puts it back on the list. */
   archived: boolean;
+  /**
+   * An article the app wrote when its link was sent to the Reader, still waiting for the tick to
+   * fetch its text: pending, with no words. Nothing else leaves an article in that state — one
+   * Instapaper has no text for is filed failed in its first write.
+   */
+  awaitingText: boolean;
   bookmarkId: number;
 }
+
+/** What the tick writes onto a post that was waiting for its article. */
+export type ReaderArticleFill = Pick<
+  ReaderArticleInsert,
+  | 'canonical_url'
+  | 'site'
+  | 'text'
+  | 'word_count'
+  | 'html_extracted'
+  | 'html'
+  | 'summary_state'
+  | 'last_error'
+  | 'summarizing_since'
+>;
 
 /**
  * How many rows of `table` match `filters`, without reading any of them.
@@ -205,6 +225,9 @@ export async function insertPost(
 /** A bookmarked post as PostgREST returns it — JSON nulls, not `undefined`. */
 interface WireBookmarkedPost {
   id: string;
+  source: string;
+  summary_state: string;
+  word_count: number;
   archived_at: string | null;
   instapaper_bookmark_id: number;
 }
@@ -223,15 +246,35 @@ export async function fetchPostsForBookmarks(
 ): Promise<BookmarkedPost[]> {
   if (bookmarkIds.length === 0) return [];
   const url = restQueryUrl(env, 'reader_posts', {
-    select: 'id,archived_at,instapaper_bookmark_id',
+    select: 'id,source,summary_state,word_count,archived_at,instapaper_bookmark_id',
     instapaper_bookmark_id: `in.(${bookmarkIds.map(String).join(',')})`,
   });
   const rows = await fetchJson<WireBookmarkedPost[]>(env, url, {}, 'GET reader_posts');
   return rows.map((row) => ({
     id: row.id,
     archived: row.archived_at !== null,
+    awaitingText:
+      row.source === 'instapaper' && row.summary_state === 'pending' && row.word_count === 0,
     bookmarkId: row.instapaper_bookmark_id,
   }));
+}
+
+/**
+ * Put an article's text on the post that was waiting for it. The filter is the claim, as the
+ * insert is for a new article: it matches only while the post still waits, so zero rows back
+ * means another tick filled it first.
+ */
+export function fillArticle(
+  env: SupabaseEnv,
+  id: string,
+  fill: ReaderArticleFill,
+): Promise<number> {
+  return patchRows(
+    env,
+    'reader_posts',
+    { id: `eq.${id}`, summary_state: 'eq.pending', word_count: 'eq.0' },
+    { ...fill },
+  );
 }
 
 /**

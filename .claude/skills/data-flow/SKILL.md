@@ -248,6 +248,27 @@ This is the one sanctioned exception to "never refetch per view" below: it fires
 navigation within a module, entry included, never on a component re-render with an unchanged key,
 and the store — seeded once — stays the view's primary read.
 
+## The deployment gate: old code never renders a newer deployment's data (ALF-297)
+
+A returning tab may be running code older than the server. `deploymentGate` (`lib/deployment`)
+asks `GET /api/deployment` on every return and holds server data until it answers: the same id lets
+it land, a new one reloads the page. Every way in goes through it:
+
+- **Reads** — `lib/api-client` holds every GET. A raw `fetch` there must use its `read()` helper.
+- **Realtime** — wrap each new subscription handler in `deploymentGate.land(() => …)`.
+- **Writes pass through**: a reply answers what the owner just did here, and holding it would hang
+  the dialog that awaits it. The reload waits for writes in flight instead.
+
+A due reload also waits for typed text. Edited fields are detected from the DOM, so a new form needs
+nothing, with two exceptions that must state `data-unsaved={isDirty}` themselves:
+
+- a field that **stays open on its saved text** (task notes, the rubric, a habit day's measured
+  value) — without it, the reload is held for as long as the field is on screen;
+- a form that **takes a closed field's text into its own state** (the habit sentence's criteria) —
+  without it, the reload destroys that text. Any element of the form can carry the attribute.
+
+Give a query field `type="search"` or `role="combobox"` so it doesn't count as a draft.
+
 ## A derived status must mirror the query that does the work
 
 Wherever the browser derives "is the Worker keeping up?" from rows it already holds, it is
@@ -381,7 +402,8 @@ ids — single edit or cascade), `upsert` (replace present + add missing), `remo
    server-canonical ones (and `replace` a temp id for the saved id on create).
 5. On failure, **roll back**: `upsert` the captured rows (re-applies the originals, re-adding
    any that were removed), **fire an error toast** (below), and **re-throw** so the caller can
-   still react (keep an edit form open, reset a draft).
+   still react (keep an edit form open, reset a draft). A call site with nothing to add wraps
+   the action as `void settle(action(...))` (`lib/settle`).
 
 Reference: `tasks-store.tsx` (`addTask`/`completeTask`/`updateTask`/`moveTask`/`deleteTask`)
 and `folders-store.tsx`. Views update because the **selector filters the changed list** —

@@ -21,7 +21,6 @@ import {
   todayIn,
 } from '@/lib/habits';
 import type { HabitResults, HabitStats, LoggedDays } from '@/lib/habits';
-import { stableSorted } from '@/lib/sort';
 import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
@@ -419,11 +418,12 @@ export function useArchivedHabits(): Habit[] {
   const state = useStateValue('useArchivedHabits');
   return React.useMemo(
     () =>
-      stableSorted(
-        state.habits.filter((habit) => habit.archived_at !== null),
-        // Most recently archived first; the timestamps are ISO, so a string compare is a date one.
-        (a, b) => (b.archived_at ?? '').localeCompare(a.archived_at ?? ''),
-      ),
+      state.habits
+        .filter((habit) => habit.archived_at !== null)
+        .toSorted(
+          // Most recently archived first; the timestamps are ISO, so a string compare is a date one.
+          (a, b) => (b.archived_at ?? '').localeCompare(a.archived_at ?? ''),
+        ),
     [state],
   );
 }
