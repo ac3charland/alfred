@@ -324,6 +324,38 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const swapStreamResult = await attempt(
+    'swap_code_priority writes each row once, so Realtime never streams a parked rank (ALF-250)',
+    async () => {
+      const a = await createStory(client, 'story C');
+      const b = await createStory(client, 'story D');
+      await client.query(`
+        create table priority_writes (ref text, priority double precision);
+        grant insert on priority_writes to authenticated;
+        create function log_priority_write() returns trigger language plpgsql as
+          $$ begin insert into priority_writes values (new.ref, new.priority); return new; end; $$;
+        create trigger log_priority_write after update of priority on code_items
+          for each row execute function log_priority_write();
+      `);
+      try {
+        await asRole(client, 'authenticated', () =>
+          client.query(`select swap_code_priority($1, $2)`, [a.ref, b.ref]),
+        );
+        const { rows } = await client.query<{ n: string }>(
+          `select count(*)::text as n from priority_writes`,
+        );
+        if (rows[0]?.n !== '2') throw new Error(`${String(rows[0]?.n)} row writes, expected 2`);
+        return `${a.ref}↔${b.ref}: 2 row writes`;
+      } finally {
+        await client.query(`
+          drop trigger log_priority_write on code_items;
+          drop function log_priority_write();
+          drop table priority_writes;
+        `);
+      }
+    },
+  );
+
   const moveResult = await attempt(
     'move_code_priority jumps a story past both extremes (0009)',
     async () => {
@@ -4820,6 +4852,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     createStoryResult,
     enterModuleResult,
     swapResult,
+    swapStreamResult,
     moveResult,
     projectScopedMoveResult,
     projectDefaultResult,
