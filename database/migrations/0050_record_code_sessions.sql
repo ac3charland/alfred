@@ -9,7 +9,8 @@
 --
 --   class 1 · hook-owned   — token totals, served_model, subagent_count, usage_by_model, cost_usd
 --                            (priced here, never sent), recorded_at. The backfill keeps the stored
---                            value once a session has recorded itself.
+--                            value once the hook has recorded usage (usage_by_model not null): a
+--                            session whose every Stop write was lost still gets the backfill's.
 --   class 2 · recorded wins — prompt, prompt_source, skills, base_sha, builder_sha.
 --   class 3 · platform-owned, hook fills — session_created_at, model, effort_level, ref: the hook
 --                            fills them only while null; the backfill's non-null value wins.
@@ -155,10 +156,9 @@ grant execute on function code_session_priced_warnings(text[], jsonb, numeric)
 
 -- ── 4. The daily price write ─────────────────────────────────────────────────
 -- Merges a freshly parsed table over the latest entry and appends a new entry only when some rate
--- changed (a renamed model alone isn't a price change). On an append, every recorded row is
--- re-priced: the cost is a pure function of stored usage and this history, so re-pricing all of
--- them is idempotent and cheap. Backfill-only rows (recorded_at null) keep the session record's
--- cost. `clock_timestamp()`, not now(): two appends in one transaction must not share a key.
+-- changed (a renamed model alone isn't a price change). On an append, every row with recorded
+-- usage is re-priced: the cost is a pure function of stored usage and this history, so re-pricing
+-- all of them is idempotent and cheap. Rows without it keep the session record's cost. `clock_timestamp()`, not now(): two appends in one transaction must not share a key.
 create function append_model_prices(p_rates jsonb, p_source text)
 returns table (appended boolean, changed text[], repriced int)
 language plpgsql security invoker as $$
@@ -186,7 +186,7 @@ begin
   with costed as (
     select s.session_id, code_session_cost(s.usage_by_model, s.session_created_at) as cost
       from code_sessions s
-     where s.recorded_at is not null
+     where s.usage_by_model is not null
   )
   update code_sessions s
      set cost_usd = c.cost,
@@ -228,6 +228,7 @@ declare
   v_take     boolean;   -- does this write's usage group replace the stored one?
   v_regress  boolean := false;
   v_freeze   boolean;   -- does this write record the prompt?
+  v_first_start boolean; -- is this the session's first recorded start?
   v_warnings text[];
   v_usage    jsonb;
   v_created  timestamptz;
@@ -239,11 +240,12 @@ begin
   end if;
 
   insert into code_sessions (session_id, repo, recorded_at, refreshed_at)
-  values (r.session_id, r.repo, now(), now())
+  values (r.session_id, r.repo, null, now())
   on conflict (session_id) do nothing;
   v_inserted := found;
 
   select * into s from code_sessions where session_id = r.session_id for update;
+  v_first_start := v_event = 'session-start' and (s.recorded_at is null or s.base_sha is null);
 
   v_take := v_event = 'stop'
             and r.output_tokens is not null
@@ -258,7 +260,9 @@ begin
 
   v_usage   := case when v_take then r.usage_by_model else s.usage_by_model end;
   v_created := coalesce(s.session_created_at, r.session_created_at);
-  v_cost    := code_session_cost(v_usage, v_created);
+  -- No recorded usage yet: the cost stays whatever the backfill stored.
+  v_cost    := case when v_usage is null then s.cost_usd
+                    else code_session_cost(v_usage, v_created) end;
 
   v_warnings := array(select unnest(s.warnings) except select unnest(v_hook))
                 || array(select unnest(v_incoming) intersect select unnest(v_hook))
@@ -277,10 +281,14 @@ begin
     served_model       = case when v_take then r.served_model       else s.served_model end,
     subagent_count     = case when v_take then r.subagent_count     else s.subagent_count end,
     usage_by_model     = v_usage,
-    base_sha           = case when v_event = 'session-start'
-                              then coalesce(r.base_sha, s.base_sha) else s.base_sha end,
-    builder_sha        = case when v_event = 'session-start'
-                              then coalesce(r.builder_sha, s.builder_sha) else s.builder_sha end,
+    -- Only the first start records the start commit: a re-provisioned container firing startup
+    -- again sees a HEAD that may hold the session's own commits. A backfill's base (recorded_at
+    -- still null) gives way to the observed one.
+    base_sha           = case when v_first_start then coalesce(r.base_sha, s.base_sha)
+                              else s.base_sha end,
+    builder_sha        = case when v_first_start then coalesce(r.builder_sha, s.builder_sha)
+                              else coalesce(s.builder_sha, case when v_event = 'session-start'
+                                                                then r.builder_sha end) end,
     prompt             = case when v_freeze then r.prompt else s.prompt end,
     prompt_source      = case when v_freeze then 'recorded' else s.prompt_source end,
     skills             = case when v_freeze then coalesce(r.skills, s.skills) else s.skills end,
@@ -299,8 +307,9 @@ grant execute on function record_code_session(jsonb) to anon, authenticated, ser
 -- ── 6. The backfill's upsert, respecting recorded rows ───────────────────────
 -- Same signature as 0049, so `create or replace` replaces it in place (no overload) and keeps its
 -- grants. On top of 0049's recorded-prompt rule:
---   class 1 — kept whenever the session has recorded itself (recorded_at not null); the backfill
---             never writes subagent_count, usage_by_model or recorded_at at all.
+--   class 1 — kept once the hook has recorded usage, with the cost re-priced at the start time
+--             the write leaves; the backfill never writes subagent_count, usage_by_model or
+--             recorded_at at all.
 --   class 2 — skills join the recorded prompt's rule, unless the hook lost its start state
 --             (start_unrecorded), when the backfill's skills fill in. A recording session's base
 --             and builder are kept once known; the backfill fills them only while null.
@@ -370,20 +379,24 @@ language sql security invoker as $$
       ref          = case when code_sessions.recorded_at is not null
                           then coalesce(excluded.ref, code_sessions.ref)
                           else excluded.ref end,
-      -- Class 1: what the session counted itself beats the session record's totals.
-      cost_usd           = case when code_sessions.recorded_at is not null
-                                then code_sessions.cost_usd else excluded.cost_usd end,
-      input_tokens       = case when code_sessions.recorded_at is not null
+      -- Class 1: what the session counted itself beats the session record's totals. The cost is
+      -- re-priced at the start time this write leaves, which class 3 may just have moved.
+      cost_usd = case when code_sessions.usage_by_model is not null
+                      then code_session_cost(code_sessions.usage_by_model,
+                                             coalesce(excluded.session_created_at,
+                                                      code_sessions.session_created_at))
+                      else excluded.cost_usd end,
+      input_tokens       = case when code_sessions.usage_by_model is not null
                                 then code_sessions.input_tokens else excluded.input_tokens end,
-      output_tokens      = case when code_sessions.recorded_at is not null
+      output_tokens      = case when code_sessions.usage_by_model is not null
                                 then code_sessions.output_tokens else excluded.output_tokens end,
-      cache_read_tokens  = case when code_sessions.recorded_at is not null
+      cache_read_tokens  = case when code_sessions.usage_by_model is not null
                                 then code_sessions.cache_read_tokens
                                 else excluded.cache_read_tokens end,
-      cache_write_tokens = case when code_sessions.recorded_at is not null
+      cache_write_tokens = case when code_sessions.usage_by_model is not null
                                 then code_sessions.cache_write_tokens
                                 else excluded.cache_write_tokens end,
-      served_model       = case when code_sessions.recorded_at is not null
+      served_model       = case when code_sessions.usage_by_model is not null
                                 then code_sessions.served_model else excluded.served_model end,
       -- Class 2: a reconstructed row never replaces the prompt a session recorded itself.
       prompt = case when code_sessions.prompt_source = 'recorded'
@@ -407,11 +420,15 @@ language sql security invoker as $$
                            or code_sessions.recorded_at is not null
                       then coalesce(code_sessions.base_sha, excluded.base_sha)
                       else excluded.base_sha end,
-      -- The backfill replaces its own codes and keeps recording's.
-      warnings = code_session_sorted_warnings(
+      -- The backfill replaces its own codes and keeps recording's; price_unknown follows the
+      -- re-priced cost.
+      warnings = code_session_priced_warnings(
         coalesce(excluded.warnings, '{}'::text[])
         || array(select unnest(code_sessions.warnings)
-                 intersect select unnest(code_session_hook_warnings())))
+                 intersect select unnest(code_session_hook_warnings())),
+        code_sessions.usage_by_model,
+        code_session_cost(code_sessions.usage_by_model,
+                          coalesce(excluded.session_created_at, code_sessions.session_created_at)))
     returning session_id
   )
   select (select count(*) from written)::int, (select count(*) from prior)::int;

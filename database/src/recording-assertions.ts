@@ -527,5 +527,95 @@ export async function runRecordingAssertions(client: Client): Promise<AssertionR
     },
   );
 
-  return [grants, lookup, appendResult, hookRules, orders];
+  const startOnly = await attempt(
+    "a session whose turns were never recorded keeps the backfill's tokens and cost, and a " +
+      'second session-start never moves the recorded start commit (ALF-310)',
+    async () => {
+      try {
+        await seedPrices(client, '2026-01-01T00:00:00Z', { 'claude-opus-5-5': OPUS_RATES });
+        const start = (id: string, base: string): Row => ({
+          event: 'session-start',
+          session_id: id,
+          repo: 'a/b',
+          base_sha: base,
+          session_created_at: '2026-10-03T09:13:00Z',
+          warnings: [],
+        });
+        const backfill = (id: string): Row => ({
+          session_id: id,
+          repo: 'a/b',
+          session_created_at: '2026-10-03T09:12:40Z',
+          output_tokens: 100,
+          served_model: 'x',
+          cost_usd: 7.5,
+        });
+        // Start recorded, every Stop lost: the backfill's usage fills in, whichever came first.
+        await record(client, start('session_rec_s1', 'base-1'));
+        await upsert(client, [backfill('session_rec_s1')]);
+        await upsert(client, [backfill('session_rec_s2')]);
+        await record(client, start('session_rec_s2', 'base-1'));
+        for (const id of ['session_rec_s1', 'session_rec_s2']) {
+          const row = await read(client, id);
+          expect(
+            row['output_tokens'] === 100 && row['cost_usd'] === 7.5 && row['served_model'] === 'x',
+            () => `${id} lost the backfill's usage: ${JSON.stringify(row)}`,
+          );
+        }
+        // A re-provisioned container firing startup again sees a later HEAD; the first start wins.
+        await record(client, start('session_rec_s1', 'base-2'));
+        const again = await read(client, 'session_rec_s1');
+        expect(again['base_sha'] === 'base-1', () => `base moved: ${String(again['base_sha'])}`);
+        // A price appended later leaves a backfill cost on an unrecorded-usage row alone.
+        await append(client, { 'claude-opus-5-5': { ...OPUS_RATES, out: 30 } });
+        const after = await read(client, 'session_rec_s2');
+        expect(after['cost_usd'] === 7.5, () => `re-priced: ${JSON.stringify(after)}`);
+      } finally {
+        await cleanup(client);
+      }
+      return 'backfill usage kept both orders; base kept on a second start; no re-price without usage';
+    },
+  );
+
+  const repriceOnDate = await attempt(
+    'a backfill that moves session_created_at re-prices the recorded usage at the new date (ALF-310)',
+    async () => {
+      try {
+        await seedPrices(client, '2026-01-01T00:00:00Z', { 'claude-opus-5-5': OPUS_RATES });
+        await seedPrices(client, '2026-10-03T09:12:50Z', {
+          'claude-opus-5-5': { ...OPUS_RATES, out: 40 },
+        });
+        await record(client, {
+          event: 'stop',
+          session_id: 'session_rec_date',
+          repo: 'a/b',
+          session_created_at: '2026-10-03T09:13:00Z',
+          output_tokens: 1_000_000,
+          usage_by_model: {
+            main: { 'claude-opus-5-5': usage({ output: 1_000_000 }) },
+            subagents: {},
+          },
+          warnings: [],
+        });
+        const before = await read(client, 'session_rec_date');
+        expect(before['cost_usd'] === 40, () => `hook cost ${String(before['cost_usd'])}`);
+        await upsert(client, [
+          {
+            session_id: 'session_rec_date',
+            repo: 'a/b',
+            session_created_at: '2026-10-03T09:12:40Z',
+          },
+        ]);
+        const after = await read(client, 'session_rec_date');
+        expect(
+          after['cost_usd'] === 20,
+          () => `after the date moved: ${String(after['cost_usd'])}`,
+        );
+      } finally {
+        await cleanup(client);
+      }
+      return "priced at the backfill's earlier start, under the rates then in effect";
+    },
+  );
+
+  return [grants, lookup, appendResult, hookRules, orders, startOnly, repriceOnDate];
 }
