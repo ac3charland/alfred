@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -1010,7 +1010,14 @@ describe('StoryDetailModal', () => {
       });
     });
 
-    it('coalesces a burst of clicks into ONE network call', async () => {
+    it('folds clicks made while a jump is in flight into the latest one', async () => {
+      let respond!: (rows: []) => void;
+      mockMoveCode.mockReturnValueOnce(
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+      );
+      mockMoveCode.mockResolvedValue([]);
       const user = userEvent.setup();
       const dialog = renderModalWithPeers(makeStory({ priority: 2 }), [
         makeStory({ item_id: 'i2', ref: 'ALF-43', priority: 1 }),
@@ -1019,12 +1026,17 @@ describe('StoryDetailModal', () => {
 
       await user.click(dialog.getByRole('button', { name: TOP_OF_BACKLOG }));
       await user.click(dialog.getByRole('button', { name: BOTTOM_OF_BACKLOG }));
-
-      // The LATEST direction wins; the intermediate jump never reaches the server.
-      await waitFor(() => {
-        expect(mockMoveCode).toHaveBeenCalledWith('ALF-42', false);
+      await user.click(dialog.getByRole('button', { name: TOP_OF_BACKLOG }));
+      await user.click(dialog.getByRole('button', { name: BOTTOM_OF_BACKLOG }));
+      act(() => {
+        respond([]);
       });
-      expect(mockMoveCode).toHaveBeenCalledTimes(1);
+
+      // The first is already on its way; of the other three only the LATEST direction is sent.
+      await waitFor(() => {
+        expect(mockMoveCode).toHaveBeenCalledTimes(2);
+      });
+      expect(mockMoveCode).toHaveBeenLastCalledWith('ALF-42', false);
     });
   });
 
