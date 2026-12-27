@@ -274,3 +274,19 @@ what a reader who wasn't here needs.
   folding comms' `AccountDot` onto the new `StatusDot`.
 - **The paywalled-teaser marker from Story 1's handoff was not built** — nothing detects the cut,
   and `headline` is still stored and unrendered.
+
+## Further reading build notes
+
+- **Unverified: redirect wrappers through Instapaper.** A further-reading link is often a
+  `substack.com/redirect/<uuid>` wrapper, saved with `resolve_final_url` left at its default.
+  Whether Instapaper follows it, and returns the final address as the bookmark's `url`, was not
+  checked: the build had no Instapaper access. If it keeps the wrapper, an article sent to the
+  Reader shows `substack.com` as its eyebrow (`siteOf`, `workers/src/reader/to-reader.ts`). Check by
+  sending one such link to the Reader and reading the new post's `site` and `canonical_url`.
+- **Link numbers, never URLs, come back from the model** — `workers/src/reader/links.ts` numbers
+  the candidates and `normalizeReaderSummary` resolves them, so a stored URL is always one the
+  post links.
+- **"Send to Reader" is a save into the To Reader folder** — no Worker change and no new intake
+  path; the item arrives as an Instapaper post. —
+  `frontend/app/api/reader/posts/[id]/further-reading/route.ts`
+
