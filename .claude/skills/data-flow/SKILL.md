@@ -263,15 +263,15 @@ second ordering source — the board *reflects* priority, it doesn't set it:
 - **The chevron reorder** is an optimistic **swap** (`applyReorderOptimistic` →
   `commitReorderBatch`); the jumps are `applyMove*` → `commitMove*`. The **view** owns the
   filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
+  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
+  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
+  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
 - **Every rank write goes through `createRankSync` (`lib/code/rank-sync.ts`)** (ALF-250). A swap
   is relative ("exchange what these hold now"), so writes must arrive one at a time in click
   order; per-row or overlapping requests leave client and server ranks diverged, and arrows go
   dead. Debounce through `useRankDebounce` (flushes on another control's click and on unmount).
   A response or realtime payload is a snapshot that may be overtaken: never apply its `priority`
   while a write is pending; a realtime rank change triggers a re-read instead.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
