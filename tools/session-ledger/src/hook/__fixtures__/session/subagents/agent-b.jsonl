@@ -1,0 +1,1 @@
+{"type":"assistant","isSidechain":true,"timestamp":"2030-01-02T09:02:00.000Z","effort":"high","requestId":"req_msg_b1","message":{"id":"msg_b1","model":"claude-opus-9","role":"assistant","content":[{"type":"text"}],"usage":{"input_tokens":7,"output_tokens":70,"cache_read_input_tokens":700,"cache_creation_input_tokens":40}}}

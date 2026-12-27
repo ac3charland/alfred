@@ -97,3 +97,56 @@ export interface LedgerInputs {
   stories: LedgerStory[];
   epics: LedgerEpic[];
 }
+
+/** One model's usage within a recorded session, from its transcripts. */
+export interface ModelUsage {
+  requests: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write_5m: number;
+  cache_write_1h: number;
+  web_search: number;
+}
+
+export interface UsageByModel {
+  main: Record<string, ModelUsage>;
+  subagents: Record<string, ModelUsage>;
+}
+
+/** The usage columns a turn records; the token totals are main thread plus subagents. */
+export interface RecordedUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  subagent_count: number;
+  usage_by_model: UsageByModel;
+}
+
+/** What `session-start` captures before the session changes anything. */
+export interface StartState {
+  base_sha: string;
+  builder_sha: string | null;
+  repo: string;
+}
+
+/**
+ * The body of POST /api/code/sessions/record (the recording hook's write). A field the hook
+ * doesn't know is left out, never sent as null. No cost: alfred prices the usage itself.
+ */
+export interface RecordedRow extends Partial<RecordedUsage> {
+  event: 'session-start' | 'stop';
+  session_id: string;
+  repo: string;
+  session_created_at?: string;
+  base_sha?: string;
+  builder_sha?: string;
+  prompt?: string;
+  ref?: string;
+  skills?: SkillRef[];
+  model?: string;
+  served_model?: string;
+  effort_level?: string;
+  warnings: ('start_unrecorded' | 'subagents_unreadable')[];
+}

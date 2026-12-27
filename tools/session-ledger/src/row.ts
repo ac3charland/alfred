@@ -6,7 +6,8 @@ import { linkSessions, prState } from './prs.ts';
 import type { SessionDir } from './records.ts';
 import { sessionFields, touchesRepo } from './records.ts';
 import type { BuilderLoader } from './replay.ts';
-import { launchTimeSubject, skillPathsIn } from './replay.ts';
+import { launchTimeSubject } from './replay.ts';
+import { skillPathsIn } from './skills.ts';
 import { byString, sortedBy } from './sort.ts';
 import type { JsonObject, LedgerInputs, LedgerRow, SkillRef, WarningCode } from './types.ts';
 

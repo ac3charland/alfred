@@ -5,7 +5,8 @@ import path from 'node:path';
 import { buildFixtureRepo } from './fixture-repo.ts';
 import type { FixtureRepo } from './fixture-repo.ts';
 import { GitHistory, gitIn } from './git.ts';
-import { BuilderLoader, launchTimeSubject, promptFromUrl, skillPathsIn } from './replay.ts';
+import { BuilderLoader, launchTimeSubject, promptFromUrl } from './replay.ts';
+import { skillPathsIn } from './skills.ts';
 
 let repo: FixtureRepo;
 let tmp: string;

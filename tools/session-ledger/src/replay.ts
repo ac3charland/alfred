@@ -94,13 +94,6 @@ export function promptFromUrl(url: string): string | null {
   return params.get('q') ?? params.get('prompt');
 }
 
-const SKILL_PATH_RE = /\.claude\/skills\/[a-z0-9-]+\/SKILL\.md/g;
-
-/** Every distinct skill path a prompt names, in order of first appearance. */
-export function skillPathsIn(prompt: string): string[] {
-  return [...new Set(prompt.match(SKILL_PATH_RE))];
-}
-
 /** The spec-path fields a builder may read, on a story or an epic. */
 const SPEC_FIELDS = ['spec_path', 'epic_spec_path'] as const;
 
