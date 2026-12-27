@@ -106,8 +106,8 @@ export async function abandonUnconfirmed(
 
 /**
  * Count a failed attempt and release the claim, so the next tick retries it — only for a ping
- * that certainly did not go out. `attempts` is the
- * count the claim came back with; the RPC stops re-returning a claim once it reaches the ceiling.
+ * that certainly did not go out. `attempts` is the count the claim came back with; the RPC stops
+ * re-returning a claim once it reaches the ceiling.
  */
 export async function recordFailedAttempt(
   env: SupabaseEnv,
