@@ -13,6 +13,9 @@ claude.ai/code/routines — so the prompt and the procedure it names change toge
 | --- | --- | --- |
 | alfred research | `POST /api/reader/research` (Inbox Dispatch) and the Reader's Retry research | [`research/SKILL.md`](research/SKILL.md) |
 
+One Routine covers both kinds of request: the skill decides whether a brief is an open question or a
+shopping request, and a shopping report adds picks and order links.
+
 ## Setting up alfred research
 
 Research stays off until all three `RESEARCH_*` vars are set on the deployment (see

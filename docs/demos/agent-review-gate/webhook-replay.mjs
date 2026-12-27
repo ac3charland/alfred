@@ -60,6 +60,7 @@ async function deliver(refs, phase, action, { draft, merged = false } = {}) {
       merged,
       draft,
       merge_commit_sha: null,
+      head: { repo: { full_name: 'ac3charland/alfred' } },
     },
     repository: { full_name: 'ac3charland/alfred' },
   });
