@@ -30,13 +30,17 @@ After Escape, both items are still there.
 
 ![](delete-confirm-image-2.png)
 
+After the Cancel button, the item is still there.
+
+![](delete-confirm-image-11.png)
+
 ## Subtasks
 
 A parent with a child and a grandchild:
 
 ![](delete-confirm-image-3.png)
 
-Deleting the child of that Inbox item:
+Deleting the child of that Inbox item (focus is on Cancel here too; the browser draws no focus ring after this mouse path):
 
 ![](delete-confirm-image-4.png)
 
@@ -46,7 +50,11 @@ Deleting the child of that Inbox item:
 
 ## Filed and completed rows
 
-A folder view, before and after picking Delete (no dialog):
+Picking Delete in a folder view removes the row with no dialog in between:
+
+![a folder row deletes with no dialog](delete-confirm-video-12.gif)
+
+The same folder view, before and after picking Delete (no dialog):
 
 ![](delete-confirm-image-6.png)
 
