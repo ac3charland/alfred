@@ -292,7 +292,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 
 <section id="alternatives">
   <h2>Alternatives we’re not taking</h2>
-  <aside><h3>Auto-merge as well</h3><p>GitHub would allow it: auto-merge is enabled on the repo, and <code>main</code> requires two checks and zero approvals. But every push to <code>main</code> runs <code>deploy-worker.yml</code> and <code>migrate.yml</code> against production. Your merge is the only human check before that.</p></aside>
+  <aside><h3>Auto-merge as well</h3><p>GitHub would allow it: auto-merge is enabled on the repo, and the rulesets on <code>main</code> require passing checks but no approving review. But every push to <code>main</code> runs <code>deploy-worker.yml</code> and <code>migrate.yml</code> against production. Your merge is the only human check before that.</p></aside>
   <aside><h3>A GitHub trigger instead of the API</h3><p>A routine can start on a merged PR with no alfred code. But dropped events are lost, the caps aren’t published, and alfred wouldn’t know the session exists. It also skips the claim, the budget and the per-project switch.</p></aside>
   <aside><h3>The Agent SDK with an API key</h3><p>This is the clearest route under the terms, and it allows a model choice per run. It bills at API rates. ALF-283’s 82 sessions averaged $53 each in API-equivalent cost (median $22). At that average, your busiest week would cost about $7,900. Max plans now include $100 a month in API credits, which covers about two average sessions.</p></aside>
   <aside><h3>A second account for more headroom</h3><p>Not needed at these volumes, and it undercuts the “ordinary, individual usage” argument.</p></aside>
@@ -321,7 +321,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <li><a href="https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans">Monthly API credits for Max, Ultra, and Team plans</a>.</li>
     <li>Session counts: every page of the Claude Code <code>list_sessions</code> tool (877 rows), read 2026-12-24. Busiest hour, 5 hours and 7 days are rolling windows.</li>
     <li>PR timings: <code>gh api repos/ac3charland/alfred/pulls?state=all</code> (497 PRs), joined on the <code>alfred</code> block and session links.</li>
-    <li>Repo settings: <code>gh api repos/ac3charland/alfred</code> and <code>…/branches/main/protection</code>.</li>
+    <li>Repo settings: <code>gh api repos/ac3charland/alfred</code> and <code>…/rules/branches/main</code>, re-read 2026-12-27.</li>
     <li>Code: <code>routine.ts</code>, <code>fire.ts</code> and <code>config.ts</code> in <code>frontend/lib/research/</code>, <code>frontend/lib/data/reader.ts</code>, <code>routines/</code>, <code>frontend/lib/code/{links,launch,launch-lane}.ts</code>, <code>workers/src/{index,transitions}.ts</code>, <code>tools/session-ledger/src/hook/</code>, <code>.github/workflows/{deploy-worker,migrate}.yml</code>.</li>
     <li>Earlier findings: <a href="./ALF-283-evaluating-coding-sessions.html">ALF-283</a>, for cost per session (82 sessions, August–September).</li>
   </ol>
