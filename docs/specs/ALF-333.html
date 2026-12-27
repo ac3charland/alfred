@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-333 — Send ASAP comms and due times to Telegram</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — a verbatim sample of the message text. It renders inside Telegram, not
+   alfred, so no alfred tokens apply: a neutral dark chat, system font. ═══ */
+.app{--bg:#0e1621;--fg:#f1f3f5;--bubble:#182533;--link:#6ab3f3;--meta:#8b9bab;
+  background:var(--bg);color:var(--fg);overflow:hidden;padding:16px;font:15px/1.45 system-ui,sans-serif}
+.app .msg{max-width:24rem;margin:0 0 10px;padding:9px 12px;border-radius:14px 14px 14px 4px;background:var(--bubble);white-space:pre-line;overflow-wrap:anywhere}
+.app .ln{color:var(--link);text-decoration:underline}
+.app .at{display:block;text-align:right;font-size:11px;color:var(--meta)}
+.app .who{margin:0 0 10px;font-size:12px;color:var(--meta)}
+</style>
+</head>
+<body data-kind="story">
+<main class="page">
+
+<section id="brief" data-fold="above">
+<header class="mast" id="head">
+  <div class="mast-bar"><span class="wordmark">alfred</span><span>alfred · Refinement spec</span><span class="stamp"></span></div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>333</span><span class="sep"> — </span><span class="ttl">Send ASAP comms and due times to Telegram</span></h1>
+  <p class="change" id="change">Your alfred bot messages you when an ASAP comm arrives (sender, one-line ask, link) and when a timed task falls due; date-only tasks stay silent.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>Whose clock is “3 PM”?</h3>
+      <p class="pick">America/Chicago, the classifier’s zone, even when you travel.</p>
+      <p class="why">Due times carry no zone; the server needs one.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>Which ASAP messages ping?</h3>
+      <p class="pick">Model-judged, uncleared; at most one per conversation per 30 minutes.</p>
+      <p class="why">A burst of texts shouldn’t buzz six times.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>Quiet hours?</h3>
+      <p class="pick">None in alfred; use iPhone Focus or mute.</p>
+      <p class="why">No settings screen in v1.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d4">D4</a>What does a due ping say?</h3>
+      <p class="pick">Time, task title, link to Today.</p>
+      <p class="why">You specified only the comms ping.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d5">D5</a>A send fails: then what?</h3>
+      <p class="pick">Up to five tries; a rare duplicate is accepted.</p>
+      <p class="why">Telegram has no way to deduplicate.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d6">D6</a>What new machinery?</h3>
+      <p class="pick">A one-minute Worker cron and a notifications table.</p>
+      <p class="why">Takes the fifth, last free-plan cron slot.</p></li>
+  </ol>
+  <p class="legend"><span class="m-prop">→ proposed</span>: my call, made without you. Please confirm each; merging accepts them.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <div class="mount">
+      <div class="app" role="img" aria-label="Three messages from the alfred bot: an ASAP comm, an ASAP comm with no ask, and a due task">
+        <p class="who">alfred bot</p>
+        <div class="msg">ASAP · Dana Reyes
+Confirm whether Thursday’s 2pm still works.
+<span class="ln">https://your-alfred.example/comms</span><span class="at">10:42</span></div>
+        <div class="msg">ASAP · +13125550142
+Open Comms to see what this needs.
+<span class="ln">https://your-alfred.example/comms</span><span class="at">11:07</span></div>
+        <div class="msg">Due now · 3 PM
+Call the pharmacy
+<span class="ln">https://your-alfred.example/today</span><span class="at">15:00</span></div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>The full text of each ping; the second shows a message with no ask. No buttons, no previews, never the message body.</figcaption>
+  </figure>
+</section>
+
+<section id="diagram" aria-label="How it fits">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 560 110" role="img" aria-label="A one-minute cron in the Worker claims due notifications from Supabase and sends them through Telegram to the phone">
+      <g><rect x="2" y="30" width="120" height="48" rx="6"/><text x="12" y="52">Supabase</text><text class="s" x="12" y="68">items, comms</text></g>
+      <g class="new"><rect x="162" y="30" width="130" height="48" rx="6"/><text x="172" y="52">Notify tick</text><text class="s" x="172" y="68">Worker, every minute</text></g>
+      <g><rect x="332" y="30" width="100" height="48" rx="6"/><text x="342" y="52">Telegram</text><text class="s" x="342" y="68">Bot API</text></g>
+      <g><rect x="472" y="30" width="86" height="48" rx="6"/><text x="482" y="58">iPhone</text></g>
+      <path class="hot" d="M122 54H162M292 54H332M432 54H472"/>
+    </svg>
+    <figcaption><b>Fig. 1.</b>Only the notify tick is new; the classifier is untouched.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>No buttons or replies to the bot. No notification settings or failure indicator in alfred.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul>
+    <li>You must <a href="#after-merge">create the bot and set three secrets</a>; nothing sends until then.</li>
+    <li>Senders and asks leave alfred for Telegram’s cloud; bot chats aren’t end-to-end encrypted.</li>
+    <li>Allow a few minutes’ lag for comms; due pings target the minute.</li>
+  </ul>
+</section>
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>alfred tells the owner nothing unless they open it. The ticket asks for Telegram pings for ASAP comms and due times, plus phone setup steps.</p>
+  <p>Owner’s answers, given in advance: timed tasks ping once at the due minute; date-only tasks don’t; a comms ping carries the sender and alfred’s one-line ask, never the raw body, plus a link to <code>/comms</code>; send-only v1 (no inline buttons, no inbound webhook); no Telegram skill in the refinement session.</p>
+  <p>What exists:</p>
+  <ul>
+    <li><code>items.due_time</code> (<code>0053_due_time.sql</code>) is a zone-less wall-clock time beside <code>due_date</code>, which is UTC midnight used as a calendar date. No server code has ever needed to turn the pair into an instant.</li>
+    <li><code>comm_messages.tier</code>/<code>ask</code>/<code>judged_by</code>/<code>classified_at</code> are written by <code>workers/src/comms/sweep.ts</code>.</li>
+    <li>That sweep already spends up to 49 of 50 subrequests, so it cannot send anything.</li>
+    <li><code>askLine()</code> (<code>frontend/lib/comms/ask.ts</code>) falls back to subject, then the <b>body</b>. The ping must not use it or copy that fallback.</li>
+    <li>Four of the Free plan’s five cron triggers are used (<code>workers/wrangler.toml</code>).</li>
+  </ul>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <p>All were made by the refinement session without the owner; each still needs confirmation.</p>
+  <section class="rec" id="d1"><h3><span class="tag">D1</span>Whose clock? · proposed</h3>
+    <p>Reuse <code>CLASSIFIER_TIMEZONE</code>, already documented as the one var about the owner. Considered: a separate <code>NOTIFY_TIMEZONE</code> (two vars to keep in step); the browser reporting its zone (new storage and frontend work). Consequence: away from Chicago, the app shows 3 PM local but the ping arrives at 3 PM Chicago.</p></section>
+  <section class="rec" id="d2"><h3><span class="tag">D2</span>Which ASAP messages? · proposed</h3>
+    <p><code>judged_by = 'model'</code> excludes a tier the owner set by hand (they are already looking at it). A re-run that lands on ASAP counts. Cooldown key is <code>(account_id, thread_key)</code>. Considered: ping every message (noisy); ping once per thread until cleared (can hide a real escalation for hours).</p></section>
+  <section class="rec" id="d3"><h3><span class="tag">D3</span>Quiet hours? · proposed</h3>
+    <p>An ASAP at 3 AM will send. iOS Focus and Telegram mute already control this per owner taste; alfred-side hours would need a setting and a “deliver later” rule.</p></section>
+  <section class="rec" id="d4"><h3><span class="tag">D4</span>Due ping content · proposed</h3>
+    <p>Title only, no notes; subtasks show their own title without the parent. <code>/today</code> mirrors the comms link. Login returns to <code>/</code>, not the requested page, so a signed-out tap lands on home.</p></section>
+  <section class="rec" id="d5"><h3><span class="tag">D5</span>Failed send · proposed</h3>
+    <p>At-least-once. A timeout after Telegram accepted, or a crash before <code>sent_at</code> is written, resends. Considered: at-most-once (mark sent before sending), which loses an ASAP ping on any blip, the worse failure.</p></section>
+  <section class="rec" id="d6"><h3><span class="tag">D6</span>New machinery · proposed</h3>
+    <p>“At the due minute” rules out the existing 2-minute tick. A DB outbox gives once-only delivery across overlapping invocations. Considered: a <code>notified_at</code> column on <code>items</code> and <code>comm_messages</code> (two mechanisms; a reschedule has to remember to clear it); sending inline from the comms sweep (no subrequest room). If the Cloudflare account’s other Workers already use a cron slot, the deploy fails; the fallback is moving <code>RETENTION_CRON</code>’s work into the minute tick behind a time check.</p></section>
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d7"><h4>D7 · One claim RPC does enqueue, eligibility and lease</h4>
+    <p>One subrequest, and Postgres does the zone and DST arithmetic. Eligibility is rechecked at claim time, so a retry never pings a completed task or an answered message.</p></section>
+  <section class="rec" id="d8"><h4>D8 · Plain text, no <code>parse_mode</code></h4>
+    <p>Nothing to escape, and third-party text cannot inject markup.</p></section>
+  <section class="rec" id="d9"><h4>D9 · Third-party URLs are neutralised</h4>
+    <p>The ask and sender derive from untrusted mail. Replace <code>http(s)://…</code> and <code>www.…</code> runs in them with <code>[link]</code>, so a phishing mail can’t plant a tappable URL in a message that looks like it is from alfred.</p></section>
+  <section class="rec" id="d10"><h4>D10 · <code>APP_ORIGIN</code> is set with <code>wrangler secret put</code></h4>
+    <p>Not sensitive, but it keeps the production URL out of a public repo and needs no code change to move.</p></section>
+  <section class="rec" id="d11"><h4>D11 · Inert until configured</h4>
+    <p>Without all of <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>, <code>APP_ORIGIN</code>, the tick returns before any request, so nothing queues up to flood on first setup.</p></section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <h3>What is enqueued (each tick)</h3>
+  <div class="scroll"><table>
+    <tr><th></th><th>task_due</th><th>comm_asap</th></tr>
+    <tr><th>Eligible</th><td><code>status='active'</code>, <code>due_time</code> set; due instant in <code>(now − 10 min, now]</code></td><td><code>direction='inbound'</code>, <code>tier='asap'</code>, <code>judged_by='model'</code>, <code>cleared_at</code> null; <code>classified_at</code> in <code>(now − 10 min, now]</code></td></tr>
+    <tr><th>Dedupe key</th><td><code>task:&lt;id&gt;:&lt;date&gt;T&lt;HH:MM&gt;</code></td><td><code>comm:&lt;message id&gt;</code></td></tr>
+    <tr><th>Also</th><td></td><td>newest per <code>(account, thread)</code>; none if that thread was enqueued in the last 30 minutes (D2)</td></tr>
+  </table></div>
+  <ul>
+    <li>Due instant: <code>((due_date at time zone 'UTC')::date + due_time) at time zone zone</code>. A wall time skipped or repeated by DST yields one instant, so one ping.</li>
+    <li>Rescheduling makes a new key and pings at the new time. Moving back to an already-pinged time does not ping again.</li>
+    <li>A time set up to 10 minutes in the past pings on the next tick (the same window that absorbs a late cron). Older never pings.</li>
+    <li>A recurring task’s next occurrence is a new row and pings on its own.</li>
+    <li>The 10-minute window is shorter than the cooldown, so a suppressed message never pings later.</li>
+    <li><code>capForBacklog</code> already keeps old mail out of ASAP, so a first poll or re-seed cannot flood.</li>
+  </ul>
+  <h3>Sending</h3>
+  <ul>
+    <li>At most 5 sends per tick, sequential. Budget: 1 claim + 5 × (send + mark) = 11 subrequests. The rest go next minute.</li>
+    <li>A claim increments <code>attempts</code> and leases the row for 2 minutes. A row is given up after 5 attempts or 1 hour.</li>
+    <li>Success: set <code>sent_at</code>. Failure: record <code>last_error</code>; on <code>parameters.retry_after</code> set <code>next_attempt_at</code> that far ahead and stop the tick’s remaining sends.</li>
+    <li>401, 403 and “chat not found” are not special-cased: they use attempts and log Telegram’s <code>description</code>. Don’t branch on undocumented codes.</li>
+    <li>The token is part of the request URL: never log the URL, the request, or a raw fetch error that may embed it.</li>
+  </ul>
+  <h3>Text (Plate I)</h3>
+  <ul>
+    <li>ASAP: <code>ASAP · &lt;sender&gt;</code> / ask / <code>&lt;APP_ORIGIN&gt;/comms</code>. Sender is the roster person’s name, else <code>sender_name</code>, else <code>sender_handle</code>. Ask is <code>comm_messages.ask</code> only; blank gives the fixed line in Plate I. Never subject or body.</li>
+    <li>Due: <code>Due now · &lt;time&gt;</code> / title / <code>&lt;APP_ORIGIN&gt;/today</code>. Time matches the app’s chip in en-US (“3 PM”, “9:30 AM”).</li>
+    <li>Sender, ask and title are collapsed to one line, URL-neutralised (D9; sender and ask only) and cut at 500 characters with “…”. A trailing slash on <code>APP_ORIGIN</code> is dropped.</li>
+  </ul>
+  <h3>Health</h3>
+  <p><code>GET /</code> gains <code>telegram configured|unconfigured</code> (never values). Each tick that claims something logs one line: claimed, sent, failed.</p>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <pre>-- database/migrations/&lt;next&gt;_notifications.sql
+create table notifications (
+  id              uuid primary key default gen_random_uuid(),
+  kind            text not null check (kind in ('comm_asap','task_due')),
+  dedupe_key      text not null unique,
+  message_id      uuid references comm_messages (id) on delete cascade,
+  item_id         uuid references items (id) on delete cascade,
+  attempts        int  not null default 0,
+  next_attempt_at timestamptz,
+  sent_at         timestamptz,
+  last_error      text,
+  created_at      timestamptz not null default now()
+);
+-- RLS + "authenticated full access" + grants to anon, authenticated, service_role,
+-- as in 0034. No realtime. End with: notify pgrst, 'reload schema';
+
+notification_claim(p_now timestamptz, p_zone text, p_limit int default 5)
+  returns table (id uuid, kind text, sender text, body_line text, due_time time)
+  -- security invoker. body_line = the ask, or the task title. In order:
+  --  1. delete rows older than 30 days
+  --  2. enqueue both kinds ("What is enqueued"), on conflict (dedupe_key) do nothing;
+  --     created_at = p_now
+  --  3. pick unsent, attempts &lt; 5, created_at &gt; p_now - 1 hour, next_attempt_at
+  --     null or &lt;= p_now, STILL eligible (task active and its key unchanged;
+  --     message inbound, asap, uncleared), for update skip locked, limit p_limit
+  --  4. attempts + 1, next_attempt_at = p_now + 2 minutes; return joined payload
+  -- sender: comm_handles.handle = comm_canonical_handle(sender_handle) → comm_people.name,
+  --   exact stored handle preferred, else sender_name, else sender_handle.
+
+POST https://api.telegram.org/bot&lt;token&gt;/sendMessage      (Content-Type: application/json)
+{ "chat_id": "&lt;TELEGRAM_CHAT_ID&gt;", "text": "…", "link_preview_options": { "is_disabled": true } }
+→ { "ok": true, "result": … }
+| { "ok": false, "error_code": n, "description": "…", "parameters"?: { "retry_after": s } }
+
+// workers/src/index.ts
+export const NOTIFY_CRON = '* * * * *';
+Env: TELEGRAM_BOT_TOKEN?, TELEGRAM_CHAT_ID?, APP_ORIGIN?</pre>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <p>Red/green, one session, no subagents needed.</p>
+  <ol>
+    <li>Migration, with assertions in <code>database/src/</code> (integration suite) first. Regenerate types (<code>npm run gen-types -w database</code>); add the schema note to <code>database/README.md</code>.</li>
+    <li><code>workers/src/notify/</code>: <code>format.ts</code> (pure), <code>telegram.ts</code> (send, parse result), <code>store.ts</code> (claim RPC, mark), <code>tick.ts</code> (configured check, loop, summary; never throws past itself).</li>
+    <li><code>workers/src/index.ts</code>: dispatch <code>NOTIFY_CRON</code> <em>before</em> the frequent fall-through, which would otherwise run the classifier every minute. Extend <code>GET /</code> and the header comments.</li>
+    <li><code>workers/wrangler.toml</code>: add the fifth cron and document the three secrets. Update the comment that says four schedules.</li>
+    <li>Add a <code>telegram</code> skill (read <code>skill-creator</code> first). Cover: <code>sendMessage</code> over raw fetch; token-in-URL secrecy and runtime-assembled test fixtures; plain text vs <code>parse_mode</code> escaping; error shape and <code>retry_after</code>; about 1 message per second per chat; no idempotency key; getting a chat id; <code>getUpdates</code> and webhooks are mutually exclusive (for a future inbound v2). Update <code>cloudflare-workers</code> if it lists crons.</li>
+  </ol>
+  <p>Migration and Worker deploy run as separate workflows on merge. A Worker that lands first logs RPC errors until the migration applies; with no secrets set it does nothing at all.</p>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="P1 D1">A task with a due time pings once, on the first tick at or after that wall time in the configured zone, in both CST and CDT.</li>
+    <li data-trace="P1">A date-only, completed or undated task never pings.</li>
+    <li data-trace="D2">A newly model-judged ASAP message pings once; a hand-set tier, cleared row, outbound row or other tier never does.</li>
+    <li data-trace="D2">Two ASAP messages in one thread within 30 minutes produce one ping, and none arrives late; different threads each ping.</li>
+    <li data-trace="P1 D4">Message text matches Plate I for both kinds; no body or subject text appears, including when <code>ask</code> is blank.</li>
+    <li data-trace="D5">A failed send is retried no sooner than the lease or <code>retry_after</code>, at most 5 times; a sent row is never claimed again.</li>
+    <li data-trace="D6">Every other cron still runs its own units; the minute cron runs only the notify tick.</li>
+    <li data-trace="impl">With any of the three secrets unset, the tick makes no request and <code>GET /</code> says unconfigured.</li>
+    <li data-trace="impl">The bot token appears in no log line, stored error or response.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D5">Two invocations overlap → each row is claimed by one.</li>
+    <li data-trace="D5">Task completed, rescheduled, or message answered between a failed send and the retry → no send.</li>
+    <li data-trace="D4">A 4,000-character title or multi-line ask → one truncated line, accepted by Telegram.</li>
+    <li data-trace="impl">An ask or sender name containing a URL or <code>&lt;a href&gt;</code> → shown inert.</li>
+    <li data-trace="D1">02:30 on spring-forward day and 01:30 on fall-back day → exactly one ping each.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><b>Database integration</b> (real Postgres, <code>database</code> <code>check:slow</code>): eligibility table, windows, dedupe, cooldown, lease, recheck, DST, sender resolution. Pass <code>p_now</code> explicitly.</li>
+    <li><b>Workers Jest</b>: formatting, truncation, neutralising; send success, <code>retry_after</code>, non-JSON and thrown fetch; token never logged; unconfigured tick; cron dispatch and <code>GET /</code> in <code>index.test.ts</code>.</li>
+    <li>No test calls api.telegram.org.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>showboat</code> skill. Nothing changes in the app’s UI, so no screenshot: record the passing tests and the formatted text of each kind. A live send needs the owner’s token, so it is the owner’s step 7 below; if the session has been given one, never let it enter the demo doc.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><b>Out:</b> buttons and replies need an inbound webhook (owner: send-only). Settings and a failure indicator are UI work; until then a revoked token or blocked bot shows only in <code>wrangler tail</code> and <code>notifications.last_error</code>.</li>
+    <li><b>Risk:</b> cron delivery isn’t guaranteed to the second; an outage over 10 minutes drops the pings it covered.</li>
+    <li><b>Risk:</b> D9 cannot stop Telegram auto-linking a bare domain such as <code>example.com</code>.</li>
+    <li><b>Latency:</b> poll (Gmail, up to 3 min) + judge (up to 2) + notify (up to 1). The Mac daemon must be awake for iMessage and IMAP.</li>
+    <li><b>Confirm while building:</b> <code>link_preview_options.is_disabled</code> and that a plain HTTPS URL is tappable (neither was verified against the docs; the rest of the API shape was, except per-error status codes, which Telegram doesn’t publish).</li>
+    <li><b>Confirm:</b> no other Worker on the Cloudflare account holds a cron slot (D6).</li>
+    <li><b>Note:</b> a session’s proxy credential injection adds headers only, and Telegram takes the token in the URL path, so it can’t supply this token.</li>
+  </ul>
+</section>
+
+<section id="after-merge">
+  <h2>After it ships (for you)</h2>
+  <ol>
+    <li><b>iPhone:</b> install Telegram from the App Store and sign up with your number. In Telegram → Settings → Privacy and Security, turn on Two-Step Verification.</li>
+    <li>Search <code>@BotFather</code> (blue check). Send <code>/newbot</code>, give a name (“alfred”), then a username ending in <code>bot</code> (5–32 letters, digits or underscores; permanent). Copy the token. Treat it as a password; <code>/token</code> issues a new one if it leaks.</li>
+    <li>Send BotFather <code>/setjoingroups</code>, pick your bot, choose Disable.</li>
+    <li>Open your bot’s chat, tap <b>Start</b> and send “hi”.</li>
+    <li><b>Computer, within 24 hours:</b> get your chat id without putting the token in shell history:
+      <pre>read -rs TOKEN
+curl -s "https://api.telegram.org/bot$TOKEN/getUpdates"</pre>
+      Copy the number at <code>result[].message.chat.id</code>.</li>
+    <li>In <code>workers/</code>, run each and paste at the prompt:
+      <pre>npx wrangler secret put TELEGRAM_BOT_TOKEN
+npx wrangler secret put TELEGRAM_CHAT_ID
+npx wrangler secret put APP_ORIGIN      # https://… your alfred address</pre>
+      <code>GET /</code> on the Worker should now say <code>telegram configured</code>.</li>
+    <li>Test: give a task a due time two minutes out and wait.</li>
+    <li><b>iPhone:</b> Settings → Notifications → Telegram: Allow, with Lock Screen, Banners and Sounds. “Show Previews” decides whether sender and ask show while locked. To let pings through a Focus, add Telegram to that Focus’s allowed apps. Don’t mute the bot chat.</li>
+    <li>Tap a link once and sign in to alfred in whatever browser Telegram opens.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+</body>
+</html>
