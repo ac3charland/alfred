@@ -5,6 +5,7 @@ import * as commsScheduled from './comms/scheduled';
 import { spyOnFetch } from './fetch-stub';
 import { hmacSha256Hex } from './hmac';
 import worker, { type Env, POLL_CRON, READER_CRON, RETENTION_CRON, TICK_CRON } from './index';
+import * as priceRefresh from './pricing/refresh';
 import * as readerScheduled from './reader/scheduled';
 import * as wikiSync from './wiki/sync';
 
@@ -762,8 +763,14 @@ describe('worker.scheduled', () => {
   // The sync is its own module with its own suite; here it is only a unit the dispatch must
   // call, in order. Stubbed for every test so no schedule reaches GitHub by accident.
   let sync: jest.SpiedFunction<typeof wikiSync.syncWiki>;
+  // Likewise the price refresh, whose own suite covers what it does.
+  const PRICE_LINE = 'model prices: unchanged · 18 models · repriced 0 sessions';
+  let prices: jest.SpiedFunction<typeof priceRefresh.runPriceRefresh>;
   beforeEach(() => {
     sync = jest.spyOn(wikiSync, 'syncWiki').mockResolvedValue(syncedSummary);
+    prices = jest
+      .spyOn(priceRefresh, 'runPriceRefresh')
+      .mockResolvedValue({ outcome: 'unchanged', models: 18, repriced: 0 });
   });
 
   it('runs a classifier sweep, and resolves only once the sweep has finished', async () => {
@@ -975,6 +982,7 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 4 messages deleted',
       'reader retention: 0 posts swept',
+      PRICE_LINE,
     ]);
     expect(errors).toEqual([
       'wiki sync: failed (recorded in wiki_sync): GitHub GraphQL tree returned errors: rate limit',
@@ -1049,6 +1057,91 @@ describe('worker.scheduled', () => {
       'comms classifier sweep: did not run',
     ]);
     expect(errors).toEqual(['comms: comms sweep: Supabase GET comm_messages failed: 500']);
+  });
+
+  it('refreshes prices after both sweeps and before the wiki sync, on the daily cron only', async () => {
+    const comms = jest
+      .spyOn(commsScheduled, 'runCommsRetention')
+      .mockResolvedValue({ deleted: 0, failures: [] });
+    const reader = jest
+      .spyOn(readerScheduled, 'runReaderRetention')
+      .mockResolvedValue({ swept: 0, failures: [] });
+    jest.spyOn(console, 'log').mockImplementation(discard);
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(prices).toHaveBeenCalledTimes(1);
+    expect(prices.mock.calls[0]?.[0]).toBe(env);
+    const [order = 0] = prices.mock.invocationCallOrder;
+    expect(order).toBeGreaterThan(comms.mock.invocationCallOrder[0] ?? Infinity);
+    expect(order).toBeGreaterThan(reader.mock.invocationCallOrder[0] ?? Infinity);
+    expect(order).toBeLessThan(sync.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it.each([
+    [
+      'console.log',
+      { outcome: 'appended', models: 18, changed: ['claude-opus-5-5'], repriced: 212 },
+      'model prices: appended · 18 models, 1 changed (claude-opus-5-5) · repriced 212 sessions',
+    ],
+    [
+      'console.log',
+      { outcome: 'unchanged', models: 18, repriced: 1 },
+      'model prices: unchanged · 18 models · repriced 1 session',
+    ],
+    [
+      'console.error',
+      { outcome: 'rejected', reason: 'ordering violated: Claude Opus 6', kept: '2026-10-02' },
+      'model prices: rejected (ordering violated: Claude Opus 6) · kept 2026-10-02 table',
+    ],
+    [
+      'console.error',
+      { outcome: 'rejected', reason: 'header not found', kept: undefined },
+      'model prices: rejected (header not found) · no table yet',
+    ],
+    [
+      'console.error',
+      { outcome: 'failed', reason: 'page fetch answered 503' },
+      'model prices: failed (page fetch answered 503)',
+    ],
+  ] as const)('logs the price refresh as one %s line: %j', async (channel, summary, line) => {
+    jest.spyOn(commsScheduled, 'runCommsRetention').mockResolvedValue({ deleted: 0, failures: [] });
+    jest.spyOn(readerScheduled, 'runReaderRetention').mockResolvedValue({ swept: 0, failures: [] });
+    prices.mockResolvedValue({ ...summary } as priceRefresh.PriceRefreshSummary);
+    const lines: [string, string][] = [];
+    jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      lines.push(['console.log', args.map(String).join(' ')]);
+    });
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      lines.push(['console.error', args.map(String).join(' ')]);
+    });
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(lines.filter(([, text]) => text.startsWith('model prices:'))).toEqual([[channel, line]]);
+  });
+
+  it('runs the other three units when the price refresh cannot reach anything', async () => {
+    prices.mockRestore();
+    spyOnFetch().mockRejectedValue(new TypeError('fetch failed'));
+    const comms = jest
+      .spyOn(commsScheduled, 'runCommsRetention')
+      .mockResolvedValue({ deleted: 0, failures: [] });
+    const reader = jest
+      .spyOn(readerScheduled, 'runReaderRetention')
+      .mockResolvedValue({ swept: 0, failures: [] });
+    jest.spyOn(console, 'log').mockImplementation(discard);
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(errors).toEqual(['model prices: failed (fetch failed)']);
+    expect(comms).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledTimes(1);
   });
 
   it('runs only the reader tick on the reader cron, with the tick instant and nothing else', async () => {
@@ -1184,6 +1277,7 @@ describe('worker.scheduled', () => {
       'comms retention: 12 messages deleted',
       // Singular: one post, like the comms gmail-poll line's 'account' / 'accounts' split.
       'reader retention: 1 post swept',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
   });
@@ -1210,6 +1304,7 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 12 messages deleted',
       'reader retention: did not run',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
     expect(errors).toEqual(['reader: reader retention: permission denied']);
@@ -1239,6 +1334,7 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 12 messages deleted',
       'reader retention: 2 posts swept',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
     expect(errors).toEqual(['reader: reader retention: permission denied']);

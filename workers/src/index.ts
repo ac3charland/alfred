@@ -17,8 +17,8 @@
  * `scheduled` is fired by the cron triggers in wrangler.toml, and dispatches on WHICH schedule
  * fired: the frequent one runs the Inbox classifier and then the comms judge pass, the poll one
  * reads Gmail, the reader one runs the newsletter tick, and the daily one runs the comms
- * retention sweep, the reader's own text sweep, and then the wiki sync as the snapshot's safety
- * net. Every handler stays thin and delegates.
+ * retention sweep, the reader's own text sweep, the model price refresh, and then the wiki sync
+ * as the snapshot's safety net. Every handler stays thin and delegates.
  */
 import { handleIngest } from './comms/ingest';
 import {
@@ -32,6 +32,7 @@ import { parseFrontmatter } from './frontmatter';
 import { fetchSpec } from './github';
 import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
+import { type PriceRefreshSummary, runPriceRefresh } from './pricing/refresh';
 import { READER_DEFAULT_DAILY_CAP } from './reader/config';
 import {
   type ReaderRetentionSummary,
@@ -146,17 +147,20 @@ export const POLL_CRON = '*/3 * * * *';
 
 /**
  * The daily housekeeping run — the comms message sweep, then the Reader's 90-day text sweep, then
- * the wiki snapshot's safety-net sync, which repairs whatever a missed push webhook left stale.
- * Housekeeping rather than triage, so it runs alone, overnight, and never drags a model call
- * along with it. Each unit is isolated in its own try/catch (the two sweeps inside their
- * wrappers, the sync in `runWikiSync`), so no unit's failure skips the ones after it; the sync
- * runs last so nothing waits on GitHub.
+ * the model price refresh that prices recorded coding sessions, then the wiki snapshot's
+ * safety-net sync, which repairs whatever a missed push webhook left stale. Housekeeping rather
+ * than triage, so it runs alone, overnight, and never drags a model call along with it. Each unit
+ * is isolated in its own try/catch (the two sweeps inside their wrappers, the refresh inside
+ * `runPriceRefresh`, the sync in `runWikiSync`), so no unit's failure skips the ones after it;
+ * the sync runs last so nothing waits on GitHub.
  *
  * Budget: 50 subrequests per invocation. The comms sweep spends 1, the reader sweep at most 40
- * (its `MAX_BATCHES`), and the wiki sync at most 6 (`WIKI_SYNC_SUBREQUEST_CEILING`) — 47. CPU is
- * dominated by the sync's page parsing, capped at ~6ms by `WIKI_SYNC_PAGE_CAP`; the sweeps are
- * database-side and cost next to none. These strings must match wrangler.toml's `crons`: the
- * runtime hands the handler the expression it fired, and that is all it has to dispatch on.
+ * (its `MAX_BATCHES`), the price refresh 3 (the page, the latest table, the append), and the wiki
+ * sync at most 6 (`WIKI_SYNC_SUBREQUEST_CEILING`) — 50, with nothing to spare on a day the reader
+ * sweep runs all its batches. CPU is dominated by the sync's page parsing, capped at ~6ms by
+ * `WIKI_SYNC_PAGE_CAP`; the sweeps are database-side and the price table is small. These strings
+ * must match wrangler.toml's `crons`: the runtime hands the handler the expression it fired, and
+ * that is all it has to dispatch on.
  */
 export const RETENTION_CRON = '17 9 * * *';
 
@@ -245,10 +249,11 @@ export default {
     const now = new Date();
 
     if (event.cron === RETENTION_CRON) {
-      // Three isolated units on one schedule: each owns its own try/catch, so no failure skips
+      // Four isolated units on one schedule: each owns its own try/catch, so no failure skips
       // the units after it. The wiki sync goes last: it is the only one that waits on GitHub.
       logRetention(await runCommsRetention(env, now));
       logReaderRetention(await runReaderRetention(env, now));
+      logPriceRefresh(await runPriceRefresh(env, now));
       await runWikiSync(env, now);
       return;
     }
@@ -329,6 +334,40 @@ function logReaderRetention(summary: ReaderRetentionSummary): void {
     console.log(`reader retention: ${String(summary.swept)} ${plural} swept`);
   }
   logFailures(summary.failures, 'reader');
+}
+
+function counted(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** The price refresh, as one line whatever happened: a kept-stale table has to be visible. */
+function logPriceRefresh(summary: PriceRefreshSummary): void {
+  switch (summary.outcome) {
+    case 'appended': {
+      console.log(
+        `model prices: appended · ${counted(summary.models, 'model')}, ` +
+          `${String(summary.changed.length)} changed (${summary.changed.join(', ')}) · ` +
+          `repriced ${counted(summary.repriced, 'session')}`,
+      );
+      return;
+    }
+    case 'unchanged': {
+      console.log(
+        `model prices: unchanged · ${counted(summary.models, 'model')} · ` +
+          `repriced ${counted(summary.repriced, 'session')}`,
+      );
+      return;
+    }
+    case 'rejected': {
+      const kept = summary.kept === undefined ? 'no table yet' : `kept ${summary.kept} table`;
+      console.error(`model prices: rejected (${summary.reason}) · ${kept}`);
+      return;
+    }
+    case 'failed': {
+      console.error(`model prices: failed (${summary.reason})`);
+      return;
+    }
+  }
 }
 
 /**
