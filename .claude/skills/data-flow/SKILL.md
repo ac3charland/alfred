@@ -264,10 +264,12 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   the filter/sort and picks the visible neighbour, so `reorderStory(ref, neighbourRef)` just swaps
   the pair it's handed.
 - **Rank writes are relative, so they share one queue** (`lib/stores/priority-write-queue.ts`):
-  sent one at a time in click order, and no server rank (reply *or* Realtime echo) is painted until
-  the queue drains — each describes an order the screen has already moved past. A failed write
-  rolls back itself and everything queued behind it. No per-component debounce: independent timers
-  send clicks out of order, and unmounting drops them.
+  sent one at a time in click order. A failed write rolls back itself and everything queued behind
+  it. No per-component debounce: independent timers send clicks out of order, and unmounting drops
+  them.
+- **A server rank is never painted from a reply or a Realtime payload** — a reply names only the
+  rows it wrote (a respace moves all of them) and an echo can land long after a newer write. Both
+  call the queue's `resync`, which re-reads every rank once no write is outstanding.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -277,8 +279,8 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   (`topOfProjectPriority` / `projectMovePriority`) and SQL (`top_of_project_priority` /
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
-- `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+- A cross-device reorder reaches an open tab through the realtime `code_items` path: a payload
+  whose `priority` differs from the store's triggers that re-read.
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
