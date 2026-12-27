@@ -6,11 +6,25 @@ import * as React from 'react';
 import { AnimatedHeightCollapse } from '@/components/atoms/animated-height-collapse';
 import { Button } from '@/components/atoms/button';
 import { Spinner } from '@/components/atoms/spinner';
-import { checkboxIncompleteClass, checkboxSizeClass } from '@/components/tasks/task-row.styles';
 import { isBullet } from '@/lib/reader/overview';
 import { useReaderActions, useWikiSendInFlight } from '@/lib/stores/reader-store';
 import { SECTION_HEADING_CLASS } from '@/lib/ui/section-heading-class';
 import { cn } from '@/lib/utils';
+
+import {
+  TickBox,
+  barClass,
+  clearClass,
+  counterClass,
+  headingRowClass,
+  ignoreEnter,
+  listClass,
+  rowClass,
+  statusClass,
+  tickRowClass,
+  tickSlotClass,
+  useRefocusAfterSend,
+} from './reader-checklist';
 
 /**
  * A post's Novel ideas and Evidence as two checklists over ONE selection with one dispatch: tick
@@ -69,48 +83,6 @@ const HEADING_ROW_TEST_ID: Readonly<Record<SectionKey, string>> = {
   evidence: 'evidence-heading-row',
 };
 
-/**
- * The heading row, only while the section's controls render: 32px, the Select all button's
- * height, so the heading doesn't jump when the button swaps for "All sent".
- */
-const headingRowClass =
-  'flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-sm ' +
-  'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
-  'focus-visible:ring-offset-2 focus-visible:ring-offset-background';
-const listClass = 'mt-1 flex flex-col gap-0.5';
-/** One bullet's row: the tick slot beside the bullet's own `text-sm` text. */
-const rowClass = 'flex items-start gap-2.5 rounded-md px-1.5 py-1 text-sm text-foreground';
-/**
- * The Button atom's centred, single-line chrome reset into a full-width, wrapping row — the whole
- * row is the hit target, so it works on a phone. A disabled row keeps its text at full strength;
- * only its tick box dims, the atoms' 50%.
- */
-const tickRowClass = cn(
-  rowClass,
-  'h-auto w-full justify-start whitespace-normal text-left font-normal',
-  'disabled:opacity-100',
-);
-const tickSlotClass = cn(checkboxSizeClass, 'mt-0.5 flex shrink-0 items-center justify-center');
-const statusClass = 'inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground';
-const barClass = cn(
-  'mt-2 flex flex-wrap items-center gap-2 border-t border-border/60 px-1.5 pt-1.5',
-);
-/**
- * The counter's and Clear's spacing, even about Send to wiki: with the bar's `gap-2`, the
- * counter's `mr-2` and Clear's own `px-2` (narrowing the sm size's `px-3`) put each 16px from the
- * button. Clear's padding would otherwise add to the gap on its side only.
- */
-const counterClass = 'mr-2 text-sm font-semibold text-accent-teal';
-const clearClass = 'px-2';
-
-/**
- * The ARIA checkbox pattern toggles on Space only. A `<button>` also clicks on Enter, so the
- * keydown's default is stopped there — Enter on a bullet does nothing.
- */
-function ignoreEnter(event: React.KeyboardEvent<HTMLButtonElement>) {
-  if (event.key === 'Enter') event.preventDefault();
-}
-
 /** What one section draws from: its real bullets, its sent marks, and what is left to pick. */
 interface SectionState {
   bullets: string[];
@@ -142,8 +114,7 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
   const [sending, setSending] = React.useState(false);
   const inFlight = useWikiSendInFlight(postId);
   const rootRef = React.useRef<HTMLDivElement>(null);
-  /** Set by a landed send: the bar has folded away, taking focus with it. */
-  const refocusRef = React.useRef(false);
+  const refocusAfterSend = useRefocusAfterSend(rootRef);
 
   const state: Readonly<Record<SectionKey, SectionState>> = {
     ideas: sectionState(ideas, selected.ideas),
@@ -158,26 +129,6 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
   // length of the collapse.
   const [shownCount, setShownCount] = React.useState(count);
   if (count > 0 && count !== shownCount) setShownCount(count);
-
-  // After a send lands, focus follows it rather than dropping to the page: the pressed button has
-  // folded away with the bar. The first bullet still to tick, in either section, takes it, or the
-  // first checklist's heading row once there is none. Runs after every render, and only acts on
-  // the one that follows a landed send — by then the sent bullets are drawn and the controls
-  // re-enabled.
-  React.useEffect(() => {
-    if (!refocusRef.current) return;
-    refocusRef.current = false;
-    // Only focus that was really lost moves: dropped to the page, or left inside the folded bar.
-    // Focus the owner took elsewhere mid-send stays exactly where it is.
-    const active = document.activeElement;
-    const lost =
-      active === null ||
-      active === document.body ||
-      (rootRef.current?.contains(active) === true && active.closest('[inert]') !== null);
-    if (!lost) return;
-    const next = rootRef.current?.querySelector<HTMLElement>('[role="checkbox"]');
-    (next ?? rootRef.current?.querySelector<HTMLElement>('[data-heading-row]'))?.focus();
-  });
 
   const toggle = (key: SectionKey, bullet: string) => {
     setSelected((current) => {
@@ -207,7 +158,7 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
       // Not redundant with the sent filter: the server's row is the truth, and a tick on a
       // bullet it did not mark (a re-summarise reworded it, say) must not survive the send.
       setSelected(EMPTY_SELECTION);
-      refocusRef.current = true;
+      refocusAfterSend();
     } catch {
       // The store has toasted; the ticks stay exactly as they were, so the retry is one press.
     } finally {
@@ -302,25 +253,12 @@ export function WikiPicks({ postId, ideas, evidence }: WikiPicksProperties) {
                   toggle(key, bullet);
                 }}
               >
-                <span
-                  aria-hidden="true"
-                  data-testid="wiki-pick-tick"
-                  className={cn(
-                    checkboxSizeClass,
-                    'mt-0.5 flex shrink-0 items-center justify-center rounded border',
-                    isTicked ? 'border-accent-teal bg-accent-teal' : checkboxIncompleteClass,
-                    busy && 'opacity-50',
-                  )}
-                >
-                  {isTicked && (
-                    <Check
-                      size={10}
-                      className="text-background"
-                      strokeWidth={3}
-                      data-testid="wiki-pick-tick-check"
-                    />
-                  )}
-                </span>
+                <TickBox
+                  ticked={isTicked}
+                  busy={busy}
+                  testId="wiki-pick-tick"
+                  checkTestId="wiki-pick-tick-check"
+                />
                 <span className="min-w-0 flex-1">{bullet}</span>
               </Button>
             </li>

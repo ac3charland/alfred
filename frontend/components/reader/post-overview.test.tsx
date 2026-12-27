@@ -244,4 +244,27 @@ describe('PostOverview — the wiki connected', () => {
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(['Novel ideas', 'Evidence', 'The argument', 'Who should read it']);
   });
+
+  it('draws Further reading last, only when the post has items', () => {
+    const overview = makeReaderOverview({
+      further_reading: [{ url: 'https://example.com/a', title: 'A piece', note: 'Why' }],
+    });
+    const row = post(overview);
+    renderReader(<PostOverview overview={overview} post={row} writable={false} />, [row]);
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings.at(-1)).toBe('Further reading');
+    expect(headings.at(-2)).toBe('Who should read it');
+  });
+
+  it.each([
+    ['an empty list', []],
+    ['no list at all, as before prompt v2', undefined],
+  ])('draws no Further reading for %s', (_label, further) => {
+    const { further_reading: _none, ...base } = makeReaderOverview();
+    renderPlain(further === undefined ? base : { ...base, further_reading: further });
+
+    expect(screen.queryByRole('heading', { name: 'Further reading' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/further reading/i)).not.toBeInTheDocument();
+  });
 });
