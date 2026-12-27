@@ -33,12 +33,34 @@ import type { SupabaseEnv } from '../supabase';
  */
 export type ReaderSummaryState = 'pending' | 'done' | 'refused' | 'failed';
 
+/**
+ * One further-reading item as stored: a link the post really contains, what it is, and what the
+ * post uses it for.
+ */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
 /** The shape `reader_posts.overview` holds for a `done` post — the model's structured take. */
 export interface ReaderOverview {
   novel_ideas: string[];
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Absent on a summary written before the prompt asked for it; empty when nothing qualified. */
+  further_reading?: ReaderFurtherReading[] | undefined;
+}
+
+/**
+ * The model's raw further-reading pick: a link NUMBER from the prompt's links block, never a URL.
+ * Normalisation maps it to the URL that number stands for, or drops it.
+ */
+export interface ReaderFurtherReadingPick {
+  link: number;
+  title: string;
+  note: string;
 }
 
 /** One roster row: a publication the worklist view matches inbound mail against. */
@@ -179,6 +201,10 @@ export interface SummaryInput {
   receivedAt: string; // ISO, for the metadata block
   wordCount: number;
   text: string; // text already capped at READER_TEXT_CHARS; the summariser applies READER_MODEL_INPUT_CHARS
+  /** The stored HTML the text came from, when kept — the only place the post's links survive. */
+  html?: string;
+  /** The post's own address, so a link back to the post itself is never offered as reading. */
+  canonicalUrl?: string;
 }
 
 export interface SummaryConfig {
@@ -186,7 +212,17 @@ export interface SummaryConfig {
   model: string;
 }
 
+/** The model's answer as the schema shapes it: further reading as link numbers. */
 export interface ReaderSummary {
+  headline: string;
+  gist: string;
+  overview: Omit<ReaderOverview, 'further_reading'> & {
+    further_reading: ReaderFurtherReadingPick[];
+  };
+}
+
+/** What is written to the row: the answer normalised, its further reading mapped to URLs. */
+export interface StoredReaderSummary {
   headline: string;
   gist: string;
   overview: ReaderOverview;
@@ -198,7 +234,7 @@ export interface SummaryUsage {
 }
 
 export type SummaryOutcome =
-  | { kind: 'done'; summary: ReaderSummary; usage?: SummaryUsage }
+  | { kind: 'done'; summary: StoredReaderSummary; usage?: SummaryUsage }
   /**
    * `explanation` carries the API's own `stop_details.explanation` when it supplied one — absent
    * when the response carried no explanation for the category, which the SDK types as possible.

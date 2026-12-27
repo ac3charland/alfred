@@ -33,6 +33,7 @@ function validSummary(): ReaderSummary {
       evidence: ['A 12× price drop against a 1.4× latency improvement.'],
       argument: 'Prices fell; latency did not; the hosting decision inverted.',
       who_should_read: 'Anyone choosing between hosted and self-run inference.',
+      further_reading: [],
     },
   };
 }
@@ -120,7 +121,8 @@ describe('summarizePost — the request', () => {
     const content = sentParams(spy).messages[0]?.content;
     expect(typeof content).toBe('string');
     const sent = typeof content === 'string' ? content : '';
-    expect(sent.split('--- post text ---\n', 2)[1]).toHaveLength(READER_MODEL_INPUT_CHARS);
+    const text = sent.split('--- post text ---\n', 2)[1]?.split('\n\n--- links ---\n', 1)[0];
+    expect(text).toHaveLength(READER_MODEL_INPUT_CHARS);
   });
 
   it('builds the client with the reader timeout and one retry', async () => {
@@ -247,6 +249,54 @@ describe('summarizePost — reading a response', () => {
 
   it('maps a bare JSON null body to a counted schema failure rather than throwing', async () => {
     mockCreate().mockResolvedValue(fakeMessage(textContent('null'), 'end_turn'));
+
+    await expect(summarizePost(post, config)).resolves.toEqual({
+      kind: 'counted',
+      error: 'schema',
+    });
+  });
+});
+
+describe('summarizePost — further reading', () => {
+  const withLinks: SummaryInput = {
+    ...post,
+    html:
+      '<p>Built on <a href="https://example.com/paper">the paper</a>, rebutting ' +
+      '<a href="https://example.com/reply">a reply</a>.</p>',
+  };
+
+  it('stores each pick as the URL its number stands for, dropping a bogus number', async () => {
+    const summary = validSummary();
+    summary.overview.further_reading = [
+      { link: 7, title: 'Invented', note: 'Not a link the post has.' },
+      { link: 2, title: 'The reply', note: 'The case the post answers.' },
+    ];
+    mockCreate().mockResolvedValue(fakeMessage(textContent(JSON.stringify(summary)), 'end_turn'));
+
+    const outcome = await summarizePost(withLinks, config);
+
+    if (outcome.kind !== 'done') throw new Error('expected done');
+    expect(outcome.summary.overview.further_reading).toEqual([
+      { url: 'https://example.com/reply', title: 'The reply', note: 'The case the post answers.' },
+    ]);
+  });
+
+  it('sends the numbered links block to the model', async () => {
+    const spy = mockCreate().mockResolvedValue(
+      fakeMessage(textContent(JSON.stringify(validSummary())), 'end_turn'),
+    );
+
+    await summarizePost(withLinks, config);
+
+    expect(sentParams(spy).messages[0]?.content).toContain(
+      '--- links ---\n[1] https://example.com/paper\n[2] https://example.com/reply',
+    );
+  });
+
+  it('files an answer missing further_reading as a counted schema failure', async () => {
+    const { further_reading: _dropped, ...overview } = validSummary().overview;
+    const body = { ...validSummary(), overview };
+    mockCreate().mockResolvedValue(fakeMessage(textContent(JSON.stringify(body)), 'end_turn'));
 
     await expect(summarizePost(post, config)).resolves.toEqual({
       kind: 'counted',

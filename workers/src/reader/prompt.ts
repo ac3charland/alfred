@@ -14,7 +14,8 @@
  * never asks for JSON in prose — the schema is the contract, and repeating it here would be a
  * second copy to drift.
  */
-import { truncateAtCodePointBoundary } from '../comms/email-text';
+import { htmlToText, truncateAtCodePointBoundary } from '../comms/email-text';
+import { type NumberedLink, numberLinks } from './links';
 import { READER_SUMMARY_SCHEMA, type ReaderSummarySchema } from './schema';
 import type { SummaryInput } from './types';
 
@@ -24,11 +25,12 @@ import type { SummaryInput } from './types';
  * Bump it whenever the system prompt's INSTRUCTIONS change in a way that would change an answer.
  * Reformatting the metadata block or fixing a typo is not a bump; changing what "novel" means is.
  */
-export const READER_PROMPT_VERSION = 1;
+export const READER_PROMPT_VERSION = 2;
 
 /**
- * How much of a post's text the model ever sees — about 37 000 tokens, roughly $0.08 of input at
- * Sonnet 5's list price.
+ * How much of a post's text and links block the model ever sees — about 37 000 tokens, roughly
+ * $0.08 of input at Sonnet 5's list price. The text takes it first and the links block gets what
+ * is left, cut at a whole line.
  *
  * This is the pathological case, not the typical one: a normal newsletter is an order of
  * magnitude smaller. It exists because the cost of a call is overwhelmingly its input, and a
@@ -44,6 +46,8 @@ export interface ReaderRequest {
   system: string;
   user: string;
   schema: ReaderSummarySchema;
+  /** The links the user turn's links block lists — the only numbers normalisation may map. */
+  links: NumberedLink[];
 }
 
 /**
@@ -83,7 +87,16 @@ Fields
 - overview.novel_ideas: up to 6 bullets, each one genuinely new idea. Empty is valid and often correct.
 - overview.evidence: up to 6 bullets of the notable evidence, data or examples the post rests on. Empty if it rests on assertion alone — which is itself worth knowing.
 - overview.argument: at most about 300 words, the argument in the order the post makes it. This is the one-page alternative to reading.
-- overview.who_should_read: at most about 40 words. Who the full post is worth the time for, and who can stop at this summary.`;
+- overview.who_should_read: at most about 40 words. Who the full post is worth the time for, and who can stop at this summary.
+- overview.further_reading: up to 10 linked pieces worth reading in full. Most posts warrant none or a few, and an empty list is the common, correct answer.
+
+Further reading
+- It is for the reader who might want to go to the source. The post's links are marked inline as [n], and the links block after the post lists each number with its URL. Refer to a link only by its number; never write a URL.
+- Include a link only if (a) the post's argument rests on it or engages it at length — it builds on, rebuts, or quotes substantially from that piece — or (b) the post is a link roundup and that item looks genuinely worth reading in full.
+- Be selective. In a roundup, pick the few items with real substance, not the list.
+- Leave out passing citations, links that support a single fact or number, definitions and reference pages, homepages and product pages, the author's own earlier posts unless the argument depends on them, and the publication's chrome (subscribe, share, comments, app, author profile, the post itself), sponsors and ads.
+- title names the linked piece itself, not the anchor text, which is often just "this" or "here". note, at most about 20 words, says what the post uses it for.
+- When the links block says "none", further_reading is empty.`;
 
 /**
  * The metadata block that opens the user turn.
@@ -103,18 +116,58 @@ function metadataBlock(post: SummaryInput): string {
 }
 
 /**
- * Build one post's request: the static system prompt, the metadata block plus the post's text,
- * and the schema the answer is constrained to.
+ * The post's text as the model reads it, and the links it may pick from. A post with stored HTML
+ * is read from that HTML with each candidate link numbered inline; one without — plain-text mail,
+ * a row from before the HTML was kept, a body the retention sweep took — is read from its stored
+ * text and offers no links. The stored text itself is never changed.
+ */
+function modelText(post: SummaryInput): { text: string; links: NumberedLink[] } {
+  if (post.html === undefined) return { text: post.text, links: [] };
+  const { markedHtml, links } = numberLinks(post.html, post.canonicalUrl);
+  const text = htmlToText(markedHtml);
+  return text === '' ? { text: post.text, links: [] } : { text, links };
+}
+
+/**
+ * The links block's lines, as many whole lines as fit in `budget` characters, and the links they
+ * list. A block that lists nothing says `none`, which the system prompt answers with an empty list.
+ */
+function linksBlock(
+  links: readonly NumberedLink[],
+  budget: number,
+): { block: string; listed: NumberedLink[] } {
+  const lines: string[] = [];
+  const listed: NumberedLink[] = [];
+  let left = budget;
+  for (const link of links) {
+    const line = `[${String(link.n)}] ${link.url}`;
+    // Every line after the first costs its newline too.
+    const cost = line.length + (lines.length === 0 ? 0 : 1);
+    if (cost > left) break;
+    lines.push(line);
+    listed.push(link);
+    left -= cost;
+  }
+  return { block: lines.length === 0 ? 'none' : lines.join('\n'), listed };
+}
+
+/**
+ * Build one post's request: the static system prompt, the metadata block plus the post's text and
+ * its links block, and the schema the answer is constrained to.
  *
- * The text is capped at `READER_MODEL_INPUT_CHARS` on a code-point boundary — cutting mid-pair
- * would put a lone surrogate on the wire, which serialises to a replacement glyph and can fail
- * JSON encoding outright.
+ * The text and links together are capped at `READER_MODEL_INPUT_CHARS`: the text first, on a
+ * code-point boundary — cutting mid-pair would put a lone surrogate on the wire, which serialises
+ * to a replacement glyph and can fail JSON encoding outright — then the links block, whole lines
+ * only, in what is left.
  */
 export function buildReaderRequest(post: SummaryInput): ReaderRequest {
-  const text = truncateAtCodePointBoundary(post.text, READER_MODEL_INPUT_CHARS);
+  const read = modelText(post);
+  const text = truncateAtCodePointBoundary(read.text, READER_MODEL_INPUT_CHARS);
+  const { block, listed } = linksBlock(read.links, READER_MODEL_INPUT_CHARS - text.length);
   return {
     system: SYSTEM_PROMPT,
-    user: `${metadataBlock(post)}\n\n--- post text ---\n${text}`,
+    user: `${metadataBlock(post)}\n\n--- post text ---\n${text}\n\n--- links ---\n${block}`,
     schema: READER_SUMMARY_SCHEMA,
+    links: listed,
   };
 }
