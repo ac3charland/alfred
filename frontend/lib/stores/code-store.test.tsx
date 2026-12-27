@@ -2214,6 +2214,43 @@ describe('code-store', () => {
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
       });
 
+      it('its own Realtime echoes, arriving after the burst has synced, replay nothing (ALF-250)', async () => {
+        mockReorderCode
+          .mockResolvedValueOnce([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+            makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+          ])
+          .mockResolvedValueOnce([
+            makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 3 }),
+            makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 2 }),
+          ]);
+        const { result } = renderPriorityStore([high, low, third]);
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+        });
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-3');
+        });
+        await syncPriorities();
+        const synced = { i1: 3, i2: 1, i3: 2 };
+        expect(prioritiesById(result.current.backlog)).toEqual(synced);
+
+        for (const [item_id, priority] of [
+          ['i1', 2],
+          ['i2', 1],
+          ['i1', 3],
+          ['i3', 2],
+        ] as const) {
+          emitUpdate(makeSavedSidecar({ item_id, priority }));
+          expect(prioritiesById(result.current.backlog)).toEqual(synced);
+        }
+
+        // Its echoes are spent, so the same value from elsewhere is news again.
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 0 }));
+        emitUpdate(makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }));
+        expect(prioritiesById(result.current.backlog)['i1']).toBe(2);
+      });
+
       it('applies a Realtime priority held during a sync once nothing is owed', async () => {
         const held: ((rows: CodeItem[]) => void)[] = [];
         mockReorderCode.mockReturnValue(

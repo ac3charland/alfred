@@ -448,16 +448,20 @@ export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
   });
 }
 
+// The priority outbox sends these one at a time, so a hung write would hold every later one.
+const PRIORITY_WRITE_TIMEOUT_MS = 15_000;
+
 /**
  * Reorder the Backlog: swap two stories' global `priority` (the chevron move). POSTs both refs
- * to the atomic `swap_code_priority` RPC behind `/api/code/reorder` — one statement so the
- * `unique(priority)` index never sees a transient duplicate — and returns the two updated
+ * to the atomic `swap_code_priority` RPC behind `/api/code/reorder` — one row write each, so
+ * Realtime never streams an in-between rank — and returns the two updated
  * `code_items` rows, which the store reconciles via `codeItemToStoryPatch`.
  */
 export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
     method: 'POST',
     body: JSON.stringify({ a, b }),
+    signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
   });
   return rows;
 }
@@ -472,6 +476,7 @@ export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]>
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move', {
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
+    signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
   });
   return rows;
 }
@@ -487,6 +492,7 @@ export async function moveCodeInProject(ref: string, toTop: boolean): Promise<Co
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move-project', {
     method: 'POST',
     body: JSON.stringify({ ref, to_top: toTop }),
+    signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
   });
   return rows;
 }

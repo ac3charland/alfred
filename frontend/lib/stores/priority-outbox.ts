@@ -21,8 +21,9 @@ export interface PriorityWrite {
 export interface PriorityOutbox {
   enqueue: (write: PriorityWrite) => void;
   /**
-   * Offer a priority the server reported out of band (Realtime). While writes are owed it is held
-   * back, so it can't overwrite a newer click, and this returns true; otherwise the caller applies it.
+   * Offer a priority the server reported out of band (Realtime). True means the caller must not
+   * apply it: it echoes one of our own writes, or writes are still owed and it is held back so it
+   * can't overwrite a newer click.
    */
   hold: (value: PriorityValue) => boolean;
 }
@@ -45,6 +46,9 @@ export function createPriorityOutbox({
   let sending = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const confirmed = new Map<string, number | null>();
+  // Each row's answered writes whose Realtime echo hasn't arrived, oldest first. An echo can land
+  // after the queue is idle, and applying it would replay a rank the row has since left.
+  const echoes = new Map<string, (number | null)[]>();
 
   async function drain(): Promise<void> {
     if (sending) return;
@@ -56,6 +60,7 @@ export function createPriorityOutbox({
       try {
         for (const row of await write.send()) {
           confirmed.set(row.item_id, row.priority);
+          echoes.set(row.item_id, [...(echoes.get(row.item_id) ?? []), row.priority]);
           onRow(row);
         }
       } catch {
@@ -92,6 +97,15 @@ export function createPriorityOutbox({
       }, PRIORITY_SYNC_DEBOUNCE_MS);
     },
     hold({ itemId, priority }) {
+      const owed = echoes.get(itemId) ?? [];
+      const index = owed.indexOf(priority);
+      if (index !== -1) {
+        // Echoes arrive in commit order, so any older one still listed was missed.
+        owed.splice(0, index + 1);
+        return true;
+      }
+      // Someone else's change, committed after whatever we were still listening for.
+      echoes.delete(itemId);
       if (!sending && queue.length === 0) return false;
       confirmed.set(itemId, priority);
       return true;

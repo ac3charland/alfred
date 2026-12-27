@@ -13,6 +13,9 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  moveCode,
+  moveCodeInProject,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -258,4 +261,33 @@ describe('fetchCommsSnapshot', () => {
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
   });
+});
+
+describe('priority writes', () => {
+  it.each([
+    ['reorderCode', () => reorderCode('ALF-1', 'ALF-2')],
+    ['moveCode', () => moveCode('ALF-1', true)],
+    ['moveCodeInProject', () => moveCodeInProject('ALF-1', true)],
+  ])(
+    '%s gives up after 15s, so a hung write fails rather than blocking every later one (ALF-250)',
+    async (_name, write) => {
+      const timeout = new AbortController();
+      const timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      globalThis.fetch = jest.fn(
+        (_path: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('The operation timed out.', 'TimeoutError'));
+            });
+          }),
+      ) as unknown as typeof fetch;
+
+      const sent = write();
+      timeout.abort();
+
+      await expect(sent).rejects.toThrow('timed out');
+      expect(timeoutSpy).toHaveBeenCalledWith(15_000);
+      timeoutSpy.mockRestore();
+    },
+  );
 });
