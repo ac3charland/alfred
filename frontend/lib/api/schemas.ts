@@ -764,6 +764,9 @@ export const LEDGER_ROWS_MAX = 100;
 const ledgerTimestamp = z.iso.datetime({ offset: true }).nullable();
 const ledgerCount = z.number().int().nonnegative().nullable();
 const ledgerText = z.string().nullable();
+const repoNameSchema = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
+/** A skill a launch prompt names, with its blob at the starting commit. */
+const skillRefSchema = z.strictObject({ path: z.string().min(1), blob_sha: ledgerText });
 
 /**
  * One `code_sessions` row as the backfill sends it: every column except `refreshed_at`, which
@@ -773,7 +776,7 @@ const ledgerText = z.string().nullable();
  */
 export const ledgerRowSchema = z.strictObject({
   session_id: z.string().min(1),
-  repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  repo: repoNameSchema,
   title: ledgerText,
   session_created_at: ledgerTimestamp,
   status: ledgerText,
@@ -810,7 +813,7 @@ export const ledgerRowSchema = z.strictObject({
   prompt_source: z.enum(['reconstructed', 'recorded']).nullable(),
   spec_path: ledgerText,
   spec_blob_sha: ledgerText,
-  skills: z.array(z.strictObject({ path: z.string().min(1), blob_sha: ledgerText })),
+  skills: z.array(skillRefSchema),
   warnings: z.array(z.string().regex(/^[a-z_]+$/)),
   session_record: z.record(z.string(), z.json()).nullable(),
 });
@@ -827,6 +830,51 @@ export const ledgerRowsSchema = z
   .refine((rows) => new Set(rows.map((row) => row.session_id)).size === rows.length, {
     message: 'a batch may name each session_id once',
   });
+
+const recordedCount = z.number().int().nonnegative();
+
+/** One model's token use — the keys `code_session_cost` prices in the database. */
+const usageSchema = z.strictObject({
+  requests: recordedCount,
+  input: recordedCount,
+  output: recordedCount,
+  cache_read: recordedCount,
+  cache_write_5m: recordedCount,
+  cache_write_1h: recordedCount,
+  web_search: recordedCount,
+});
+const usageByModel = z.record(z.string().min(1), usageSchema);
+
+/**
+ * The body of POST /api/code/sessions/record: what a session's own recording hook observed
+ * (`RecordedRow` in tools/session-ledger/src/hook/types.ts). Strict, and there is deliberately no
+ * cost: alfred prices the usage. A session-start carries the starting commit; a stop carries the
+ * usage; a key the hook could not read is absent.
+ */
+export const recordedRowSchema = z.strictObject({
+  event: z.enum(['session-start', 'stop']),
+  session_id: z.string().regex(/^session_[A-Za-z0-9]+$/),
+  repo: repoNameSchema,
+  session_created_at: z.iso.datetime({ offset: true }).optional(),
+  base_sha: z.string().min(1).optional(),
+  builder_sha: z.string().min(1).nullable().optional(),
+  prompt: z.string().min(1).optional(),
+  skills: z.array(skillRefSchema).optional(),
+  ref: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
+  served_model: z.string().min(1).optional(),
+  effort_level: z.string().min(1).optional(),
+  input_tokens: recordedCount.optional(),
+  output_tokens: recordedCount.optional(),
+  cache_read_tokens: recordedCount.optional(),
+  cache_write_tokens: recordedCount.optional(),
+  subagent_count: recordedCount.optional(),
+  usage_by_model: z.strictObject({ main: usageByModel, subagents: usageByModel }).optional(),
+  // Only the codes a hook can observe; the database sets the rest itself.
+  warnings: z.array(z.enum(['start_unrecorded', 'subagents_unreadable'])),
+});
+
+export type RecordedRow = z.infer<typeof recordedRowSchema>;
 
 // ---------------------------------------------------------------------------
 // Comms (the communication firewall)
