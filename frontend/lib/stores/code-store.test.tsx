@@ -41,6 +41,12 @@ const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
 const mockListCode = jest.mocked(api.listCode);
 
+/** Let every already-resolved reply and the work chained on it run. */
+const settled = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
 /** A server reply that never comes, for asserting what is on screen before it does. */
 const unanswered = () => new Promise<CodeItem[]>(() => {});
 
@@ -97,6 +103,8 @@ jest.mock('@/lib/clipboard', () => ({
 beforeEach(() => {
   mockRealtimeHandler = undefined;
   mockEpicRealtimeHandler = undefined;
+  // Every rank write is followed by a re-read; each test says what that read returns.
+  jest.mocked(api.listCode).mockReset();
   // Default the paste-fallback copy to success; a test that exercises the no-clipboard path
   // overrides this with `mockResolvedValue(false)`.
   mockCopyToClipboard.mockResolvedValue(true);
@@ -2150,16 +2158,17 @@ describe('code-store', () => {
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 1 });
       });
 
-      it('reconciles the ranks the server answers with', async () => {
-        mockReorderCode.mockResolvedValue([
-          makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2.5 }),
-          makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 1 }),
+      it('takes the ranks the server holds once the write lands', async () => {
+        mockReorderCode.mockResolvedValue([]);
+        mockListCode.mockResolvedValue([
+          { ...high, priority: 2.5 },
+          { ...low, priority: 1 },
         ]);
         const { result } = renderRanks([high, low]);
 
         await act(async () => {
           result.current.actions.reorderStory('ALF-1', 'ALF-2');
-          await Promise.resolve();
+          await settled();
         });
 
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2.5, i2: 1 });
@@ -2204,73 +2213,133 @@ describe('code-store', () => {
         expect(mockShowToast).toHaveBeenCalledWith("Couldn't reorder story");
       });
 
-      it('holds a broadcast rank back while writes are queued, then paints it (ALF-250)', async () => {
-        let reply!: (rows: CodeItem[]) => void;
-        mockReorderCode
-          .mockReturnValueOnce(
-            new Promise<CodeItem[]>((resolve) => {
-              reply = resolve;
-            }),
-          )
-          .mockReturnValue(unanswered());
-        const { result } = renderRanks([high, low, third]);
-
-        act(() => {
-          result.current.actions.reorderStory('ALF-1', 'ALF-2');
-        });
-        act(() => {
-          result.current.actions.reorderStory('ALF-1', 'ALF-3');
-        });
-
-        // The echo of the FIRST swap arrives: it describes a screen one click ago.
-        act(() => {
-          mockRealtimeHandler?.({
-            new: makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
-          });
-        });
-        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
-
-        // Another writer re-ranked ALF-2 meanwhile: held too, and not lost.
-        act(() => {
-          mockRealtimeHandler?.({
-            new: makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 9 }),
-          });
-        });
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
-
-        await act(async () => {
-          reply([makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 })]);
-          await Promise.resolve();
-        });
-        // The second write is still out, so nothing is painted yet.
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
-      });
-
-      it('paints the held ranks once the queue drains', async () => {
+      it('reads nothing back, and paints no broadcast, while a write is outstanding (ALF-250)', async () => {
         let reply!: (rows: CodeItem[]) => void;
         mockReorderCode.mockReturnValue(
           new Promise<CodeItem[]>((resolve) => {
             reply = resolve;
           }),
         );
+        mockListCode.mockResolvedValue([{ ...third, priority: 0.5 }]);
         const { result } = renderRanks([high, low, third]);
 
-        act(() => {
+        await act(async () => {
           result.current.actions.reorderStory('ALF-1', 'ALF-2');
-        });
-        act(() => {
           mockRealtimeHandler?.({
             new: makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 0.5 }),
           });
+          await settled();
         });
+        expect(mockListCode).not.toHaveBeenCalled();
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 3 });
 
         await act(async () => {
           reply([]);
-          await Promise.resolve();
+          await settled();
+        });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 0.5 });
+      });
+
+      it('picks up a rank moved elsewhere by re-reading, not by trusting the broadcast', async () => {
+        mockListCode.mockResolvedValue([{ ...high, priority: 7 }]);
+        const { result } = renderRanks([high, low]);
+
+        await act(async () => {
+          // Same rank as on screen: nothing moved, so nothing to read.
+          mockRealtimeHandler?.({
+            new: makeSavedSidecar({ item_id: 'i2', ref: 'ALF-2', priority: 2 }),
+          });
+          await settled();
+        });
+        expect(mockListCode).not.toHaveBeenCalled();
+
+        await act(async () => {
+          mockRealtimeHandler?.({
+            new: makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 7 }),
+          });
+          await settled();
+        });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 7, i2: 2 });
+      });
+
+      it('drops a read that a later click has overtaken (ALF-250)', async () => {
+        let answer!: (stories: CodeStory[]) => void;
+        mockListCode.mockReturnValueOnce(
+          new Promise<CodeStory[]>((resolve) => {
+            answer = resolve;
+          }),
+        );
+        mockReorderCode.mockReturnValue(unanswered());
+        const { result } = renderRanks([high, low]);
+
+        act(() => {
+          mockRealtimeHandler?.({
+            new: makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 7 }),
+          });
+        });
+        act(() => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+        });
+        await act(async () => {
+          answer([high, low]);
+          await settled();
         });
 
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1, i3: 0.5 });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 2, i2: 1 });
+      });
+
+      it('never paints a late echo of an earlier write over the latest rank (ALF-250)', async () => {
+        mockReorderCode.mockResolvedValue([]);
+        const { result } = renderRanks([high, low, third]);
+        // What the database holds once both clicks have landed.
+        mockListCode.mockResolvedValue([
+          { ...low, priority: 1 },
+          { ...third, priority: 2 },
+          { ...high, priority: 3 },
+        ]);
+
+        await act(async () => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-2');
+          await settled();
+        });
+        await act(async () => {
+          result.current.actions.reorderStory('ALF-1', 'ALF-3');
+          await settled();
+        });
+
+        // The FIRST swap's broadcast only arrives now, after both replies.
+        await act(async () => {
+          mockRealtimeHandler?.({
+            new: makeSavedSidecar({ item_id: 'i1', ref: 'ALF-1', priority: 2 }),
+          });
+          await settled();
+        });
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
+      });
+
+      it('re-reads every rank once its writes land — a respace moves rows no reply names (ALF-250)', async () => {
+        // The server respaced to whole ranks, then put ALF-3 on top; its reply names only ALF-3.
+        mockMoveCodeInProject.mockResolvedValue([
+          makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: 0.5 }),
+        ]);
+        const { result } = renderRanks([
+          { ...high, priority: -200 },
+          { ...low, priority: -199 },
+          { ...third, priority: -198 },
+        ]);
+        mockListCode.mockResolvedValue([
+          { ...third, priority: 0.5 },
+          { ...high, priority: 1 },
+          { ...low, priority: 2 },
+        ]);
+
+        await act(async () => {
+          result.current.actions.moveStoryInProject('ALF-3', true);
+          await settled();
+        });
+
+        expect(result.current.backlog.map((s) => s.ref)).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
       });
     });
 
@@ -2331,10 +2400,9 @@ describe('code-store', () => {
         expect(mockMoveCode).not.toHaveBeenCalled();
       });
 
-      it('reconciles from the returned row', async () => {
-        mockMoveCode.mockResolvedValue([
-          makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: -1 }),
-        ]);
+      it('takes the rank the server holds once the write lands', async () => {
+        mockMoveCode.mockResolvedValue([]);
+        mockListCode.mockResolvedValue([{ ...c, priority: -1 }]);
         const { result } = renderHook(
           () => ({
             actions: useCodeActions(),
@@ -2347,7 +2415,7 @@ describe('code-store', () => {
 
         await act(async () => {
           result.current.actions.moveStory('ALF-3', true);
-          await Promise.resolve();
+          await settled();
         });
 
         expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
@@ -2368,7 +2436,7 @@ describe('code-store', () => {
 
         await act(async () => {
           result.current.actions.moveStory('ALF-3', true);
-          await Promise.resolve();
+          await settled();
         });
 
         // Restored to the original ranking.
@@ -2498,10 +2566,9 @@ describe('code-store', () => {
         expect(mockMoveCodeInProject).not.toHaveBeenCalled();
       });
 
-      it('reconciles from the returned row', async () => {
-        mockMoveCodeInProject.mockResolvedValue([
-          makeSavedSidecar({ item_id: 'i2', project_id: 'p1', ref: 'ALF-2', priority: 7.5 }),
-        ]);
+      it('takes the rank the server holds once the write lands', async () => {
+        mockMoveCodeInProject.mockResolvedValue([]);
+        mockListCode.mockResolvedValue([{ ...b, priority: 6 }]);
         const { result } = renderHook(
           () => ({
             actions: useCodeActions(),
@@ -2518,11 +2585,11 @@ describe('code-store', () => {
 
         await act(async () => {
           result.current.actions.moveStoryInProject('ALF-2', true);
-          await Promise.resolve();
+          await settled();
         });
 
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-2', true);
-        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 7.5, i3: 5, i4: 40 });
+        expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 6, i3: 5, i4: 40 });
       });
 
       it('rolls the priority back on API failure', async () => {
@@ -2543,7 +2610,7 @@ describe('code-store', () => {
 
         await act(async () => {
           result.current.actions.moveStoryInProject('ALF-2', true);
-          await Promise.resolve();
+          await settled();
         });
 
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 10, i2: 30, i3: 5, i4: 40 });

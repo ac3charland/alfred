@@ -520,11 +520,19 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
-  // Every rank write goes through one queue, which also decides when a rank the server reports
-  // may be painted (ALF-250). Created once; `dispatch` is stable.
+  // Every rank write goes through one queue, which is also how ranks come back from the server
+  // (ALF-250). Created once; `dispatch` is stable.
   const [rankWrites] = React.useState(() =>
-    createRankWriteQueue(({ itemId, priority }) => {
-      dispatch({ type: 'patchStory', itemId, patch: { priority } });
+    createRankWriteQueue({
+      read: async () => {
+        const stories = await api.listCode();
+        return stories.flatMap(({ item_id: itemId, priority }) =>
+          itemId === null ? [] : [{ itemId, priority }],
+        );
+      },
+      paint: ({ itemId, priority }) => {
+        dispatch({ type: 'patchStory', itemId, patch: { priority } });
+      },
     }),
   );
 
@@ -562,14 +570,11 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      const patch = deliveredColumns(codeItemToStoryPatch(row));
-      // While this tab's own rank writes are queued, a broadcast rank is older than the screen.
-      const { priority: _rank, ...rest } = patch;
-      dispatch({
-        type: 'patchStory',
-        itemId: row.item_id,
-        patch: rankWrites.hold(row.item_id, row.priority) ? rest : patch,
-      });
+      // A broadcast rank may be older than what is on screen, so it is never painted: a rank that
+      // differs only asks for the ranks to be re-read.
+      const { priority, ...patch } = deliveredColumns(codeItemToStoryPatch(row));
+      dispatch({ type: 'patchStory', itemId: row.item_id, patch });
+      if (previous !== undefined && priority !== previous.priority) rankWrites.resync();
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];

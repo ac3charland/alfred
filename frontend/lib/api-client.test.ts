@@ -13,6 +13,10 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  listCode,
+  moveCode,
+  moveCodeInProject,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -255,6 +259,27 @@ describe('fetchCommsSnapshot', () => {
     timeout.abort();
 
     await expect(read).rejects.toThrow('timed out');
+    expect(timeoutSpy).toHaveBeenCalledWith(15_000);
+    timeoutSpy.mockRestore();
+  });
+});
+
+describe('Backlog rank calls', () => {
+  // The writes go out one at a time, so one that never settles would hold back all the rest.
+  it.each([
+    ['reorderCode', () => reorderCode('ALF-1', 'ALF-2')],
+    ['moveCode', () => moveCode('ALF-1', true)],
+    ['moveCodeInProject', () => moveCodeInProject('ALF-1', true)],
+    ['listCode', () => listCode()],
+  ])('%s gives up after 15 seconds', async (_name, call) => {
+    const timeout = new AbortController();
+    const timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const spy = stubFetch({ rows: [] });
+
+    await call();
+
+    const [, init] = spy.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBe(timeout.signal);
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
   });

@@ -124,6 +124,12 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+/**
+ * Backlog rank writes go out one at a time, so a request that never settles would hold back every
+ * one behind it (ALF-250). These give up instead.
+ */
+const rankTimeout = () => AbortSignal.timeout(15_000);
+
 // ---------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------
@@ -326,7 +332,7 @@ export function updateEpic(id: string, input: UpdateEpicInput): Promise<Epic> {
 }
 
 export function listCode(): Promise<CodeStory[]> {
-  return apiRequest<CodeStory[]>('/api/code');
+  return apiRequest<CodeStory[]>('/api/code', { signal: rankTimeout() });
 }
 
 /**
@@ -457,6 +463,7 @@ export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
 export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
     method: 'POST',
+    signal: rankTimeout(),
     body: JSON.stringify({ a, b }),
   });
   return rows;
@@ -471,6 +478,7 @@ export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
 export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move', {
     method: 'POST',
+    signal: rankTimeout(),
     body: JSON.stringify({ ref, to_top: toTop }),
   });
   return rows;
@@ -486,6 +494,7 @@ export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]>
 export async function moveCodeInProject(ref: string, toTop: boolean): Promise<CodeItem[]> {
   const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move-project', {
     method: 'POST',
+    signal: rankTimeout(),
     body: JSON.stringify({ ref, to_top: toTop }),
   });
   return rows;

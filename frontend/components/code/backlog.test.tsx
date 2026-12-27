@@ -13,6 +13,8 @@ jest.mock('@/lib/api-client');
 const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
+// What the store reads back once its rank writes land.
+const mockListCode = jest.mocked(api.listCode);
 // The PR-ratio card fetches through the same seam. It now lives on the Dashboard, but the mock
 // stays: answering it here proves the card is gone from this view because it was REMOVED, not
 // because an unstubbed fetch happened to leave it unrendered.
@@ -195,6 +197,7 @@ describe('Backlog', () => {
     mockReorderCode.mockReset();
     mockMoveCode.mockReset();
     mockMoveCodeInProject.mockReset();
+    mockListCode.mockReset();
     mockGetPrRatio.mockResolvedValue(undefined);
   });
 
@@ -532,6 +535,7 @@ describe('Backlog', () => {
           reply = resolve;
         }),
       );
+      mockListCode.mockResolvedValue([makeStory('a', { priority: 25 })]);
       seedTwoProjects();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-a to bottom of project' }));
@@ -541,10 +545,10 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['RLP-1', 'ALF-c', 'ALF-a']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Once the reply lands, the reconciled priority (25) corrects the order — a moves back ahead
-      // of c, still behind the other project's story, which never moved.
+      // Once the write lands, the rank read back (25) corrects the order — a moves back ahead of
+      // c, still behind the other project's story, which never moved.
       expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
-      reply([makeSidecar('a', 25)]);
+      reply([]);
       await waitFor(() => {
         expect(rowOrder()).toEqual(['RLP-1', 'ALF-a', 'ALF-c']);
       });
