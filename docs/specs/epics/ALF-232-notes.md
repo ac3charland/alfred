@@ -274,3 +274,17 @@ what a reader who wasn't here needs.
   folding comms' `AccountDot` onto the new `StatusDot`.
 - **The paywalled-teaser marker from Story 1's handoff was not built** — nothing detects the cut,
   and `headline` is still stored and unrendered.
+
+## Further reading build notes (ALF-289)
+
+- **Open: does Instapaper resolve a Substack redirect wrapper?** Further reading stores body links
+  as the post has them — opaque `substack.com/redirect/<uuid>` wrappers, never unwrapped in the
+  Worker — and `bookmarks/add` leaves `resolve_final_url` at Instapaper's default. Whether that
+  default follows the wrapper and returns the final URL could not be checked at build time (no
+  Instapaper credentials in the build sandbox). If it keeps the wrapper, a link sent to the Reader
+  arrives with `substack.com` as its eyebrow (the To Reader leg's `siteOf` reads the bookmark's
+  URL). Check on the first real Send to Reader.
+- **A partial send answers a `reason` beside `{ post, unsent }`** — the first failure's sentence up
+  to its advice ("Instapaper didn't answer") — so the toast can say why the rest didn't go.
+- **An article's stored HTML is never uploaded.** `restoreOrResave` drops `html` on every resave
+  path, by URL or (with no URL) as the stored text, as before the To Reader leg kept the HTML.
