@@ -17,6 +17,7 @@ import {
 jest.mock('@/lib/api-client', () => ({
   ...jest.requireActual<typeof import('@/lib/api-client')>('@/lib/api-client'),
   fetchReaderDocs: jest.fn(),
+  listCode: jest.fn(),
   patchReaderDoc: jest.fn(),
   sendDocActionItems: jest.fn(),
   updateCodeState: jest.fn(),
@@ -64,6 +65,7 @@ function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockApi.listCode.mockResolvedValue([]);
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
 });
 
@@ -239,6 +241,35 @@ describe('refresh', () => {
       ]);
     });
     expect(mockApi.fetchReaderDocs).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a spec listed when its PR merged while the tab was asleep', async () => {
+    const story = makeDocStory({ item_id: 'item-1', factory_state: 'in_refinement' });
+    const doc = { kind: 'spec', item_id: 'item-1' } as const;
+    const docs = deferred<ProjectDocListItem[]>();
+    const stories = deferred<CodeStory[]>();
+    mockApi.fetchReaderDocs.mockReturnValue(docs.promise);
+    mockApi.listCode.mockReturnValue(stories.promise);
+    const { result } = setup([listed({ ...doc, state: 'in_review' })], [story]);
+
+    act(() => {
+      globalThis.dispatchEvent(new Event('focus'));
+    });
+    // The documents answer first: the row must not blink out while its story is still the old one.
+    await act(async () => {
+      docs.settle([listed({ ...doc, state: 'merged' })]);
+      await docs.promise;
+    });
+    expect(result.current.unread).toBe(1);
+
+    await act(async () => {
+      stories.settle([{ ...story, factory_state: 'ready_for_dev' }]);
+      await stories.promise;
+    });
+    await waitFor(() => {
+      expect(result.current.docs[0]?.state).toBe('merged');
+    });
+    expect(result.current.unread).toBe(1);
   });
 
   it('does not undo a Mark read made while the read was in the air', async () => {

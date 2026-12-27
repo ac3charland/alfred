@@ -5,7 +5,7 @@ import * as React from 'react';
 import * as api from '@/lib/api-client';
 import { type DocEntry, isUnread, joinDocs } from '@/lib/reader/docs';
 import { assertNever } from '@/lib/stores/assert-never';
-import { useCodeStories, useProjects } from '@/lib/stores/code-store';
+import { useCodeActions, useCodeStories, useProjects } from '@/lib/stores/code-store';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { type SimpleAction, capturedFields, simpleReducer } from '@/lib/stores/reducer-actions';
@@ -47,7 +47,10 @@ export interface ReaderDocsActions {
    * keeps its ticks. One send per document at a time.
    */
   sendActionItems: (id: string, titles: readonly string[]) => Promise<DocActionItemsResult>;
-  /** Re-read every document, holding back the rows this tab wrote too late for the read to know. */
+  /**
+   * Re-read every document and every story's status, holding back the rows this tab wrote too late
+   * for the read to know.
+   */
   refresh: () => void;
 }
 
@@ -119,15 +122,17 @@ export function ReaderDocsProvider({
   }, [showToast]);
 
   const { beginWrite, endWrite, beginRead } = useWriteGuard();
+  const { refreshStatuses } = useCodeActions();
 
   const refreshingRef = React.useRef(false);
   const refresh = React.useCallback(() => {
     if (refreshingRef.current || document.hidden) return;
     refreshingRef.current = true;
     const read = beginRead();
-    void api
-      .fetchReaderDocs()
-      .then((docs) => {
+    // A merge moves a spec and its story together, and the join needs both: a merged spec whose
+    // story still reads as in refinement is in neither tab. So the documents wait for the statuses.
+    void Promise.all([api.fetchReaderDocs(), refreshStatuses()])
+      .then(([docs]) => {
         dispatch({ type: 'replaceAll', docs, keep: read.keep() });
       })
       .catch(() => {
@@ -138,7 +143,7 @@ export function ReaderDocsProvider({
         read.close();
         refreshingRef.current = false;
       });
-  }, [beginRead]);
+  }, [beginRead, refreshStatuses]);
 
   React.useEffect(() => {
     document.addEventListener('visibilitychange', refresh);
