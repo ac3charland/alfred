@@ -20,6 +20,7 @@ other places the same check reached. The documents shot are Bookmark Express's o
 | Same cause · the Code module's story modal | [Story modal](#story-modal) |
 | Same cause · the phone story sheet titles the spec from its `<title>` | [Phone spec row](#phone-spec-row) |
 | Same cause · the epic spec modal | [Epic spec modal](#epic-spec-modal) |
+| Same cause · the full-screen reader the phone row opens | [Phone full-screen reader](#phone-full-screen-reader) |
 
 ## Reader: spike
 
@@ -70,3 +71,13 @@ The same document seeded as an epic's spec. Before:
 After:
 
 ![](html-renders-image-10.png)
+
+## Phone full-screen reader
+
+Tapping the phone spec row. Before:
+
+![](html-renders-image-11.png)
+
+After:
+
+![](html-renders-image-12.png)
