@@ -272,6 +272,26 @@ export interface ReaderOverview {
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Linked pieces worth reading in full. Optional: rows summarised under prompt v1 lack it. */
+  further_reading?: ReaderFurtherReading[];
+}
+
+/** One Further reading item: a URL the post links, what it is, and why to open it. */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
+/** Where a Further reading send goes: the "To Reader" folder, or straight to Unread. */
+export type FurtherReadingDestination = 'reader' | 'instapaper';
+
+/** What a Further reading send answers: the row, and the links that didn't go. */
+export interface FurtherReadingSendResult {
+  post: ReaderPostListItem;
+  unsent: string[];
+  /** Why they didn't, as a clause for the toast. Absent when everything went. */
+  detail?: string;
 }
 
 // ── Wiki (the read-only snapshot of the knowledge repo's compiled pages) — ──

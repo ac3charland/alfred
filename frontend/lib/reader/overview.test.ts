@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/database.types';
 import { makeReaderOverview } from '@/lib/reader/fixtures';
 
-import { isReaderOverview } from './overview';
+import { furtherReadingOf, isReaderOverview } from './overview';
 
 /**
  * `ReaderOverview` (a plain interface) is not structurally `Json` (see `overview.ts`'s own
@@ -46,5 +46,33 @@ describe('isReaderOverview', () => {
   it('rejects a string where a paragraph field is required to be one but is a number', () => {
     const overview = { ...makeReaderOverview(), who_should_read: 7 };
     expect(isReaderOverview(asJson(overview))).toBe(false);
+  });
+});
+
+/** A stored overview with whatever is given where its Further reading list goes. */
+function withFurtherReading(further: unknown): Json {
+  return { ...makeReaderOverview(), further_reading: further } as unknown as Json;
+}
+
+describe('furtherReadingOf', () => {
+  const item = { url: 'https://example.com/a', title: 'A piece', note: 'Why' };
+  it('reads a well-formed list', () => {
+    expect(furtherReadingOf(withFurtherReading([item]))).toEqual([item]);
+  });
+
+  it('is empty for a post summarised before there was one', () => {
+    const { further_reading: _none, ...older } = makeReaderOverview();
+    expect(furtherReadingOf(older as unknown as Json)).toEqual([]);
+    expect(furtherReadingOf(null)).toEqual([]);
+  });
+
+  it.each([
+    ['not a list', 'https://example.com'],
+    ['a list with a bare string', [item, 'x']],
+    ['a missing title', [{ url: item.url, note: '' }]],
+    ['a script URL', [{ ...item, url: 'javascript:alert(1)' }]],
+  ])('is empty for %s, leaving the rest of the overview valid', (_label, further) => {
+    expect(furtherReadingOf(withFurtherReading(further))).toEqual([]);
+    expect(isReaderOverview(withFurtherReading(further))).toBe(true);
   });
 });

@@ -23,6 +23,7 @@ import type {
   PatchReaderPostInput,
   PurgeInput,
   ReaderPostsQuery,
+  SendFurtherReadingInput,
   SendItemsToWikiInput,
   SendReaderPicksInput,
   UpdateEpicInput,
@@ -46,6 +47,7 @@ import type {
   CommsSeed,
   Epic,
   Folder,
+  FurtherReadingSendResult,
   Habit,
   HabitEntry,
   Item,
@@ -873,6 +875,21 @@ export function sendReaderPicksToWiki(
   body: SendReaderPicksInput,
 ): Promise<ReaderPostListItem> {
   return apiRequest<ReaderPostListItem>(`/api/reader/posts/${postId}/wiki`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * Save ticked Further reading links into Instapaper's "To Reader" folder or its Unread list.
+ * Resolves with the row and the links that didn't go; a send where nothing landed throws an
+ * `ApiError` whose `detail` is the route's sentence for the owner.
+ */
+export function sendFurtherReading(
+  postId: string,
+  body: SendFurtherReadingInput,
+): Promise<FurtherReadingSendResult> {
+  return apiRequest<FurtherReadingSendResult>(`/api/reader/posts/${postId}/further-reading`, {
     method: 'POST',
     body: JSON.stringify(body),
   });

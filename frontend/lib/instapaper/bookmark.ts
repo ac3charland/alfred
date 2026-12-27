@@ -74,6 +74,21 @@ export function buildBookmarkParams(post: BookmarkSource): Record<string, string
   return params;
 }
 
+/**
+ * The form parameters for one link a post recommends: the URL, what it is and why — no content, so
+ * Instapaper fetches the page, and no tags. With a folder it is saved there instead of Unread.
+ */
+export function buildLinkBookmarkParams(
+  link: { url: string; title: string; note: string },
+  folderId?: number,
+): Record<string, string> {
+  const params: Record<string, string> = { url: link.url, title: link.title };
+  const note = link.note.trim();
+  if (note !== '') params['description'] = note;
+  if (folderId !== undefined) params['folder_id'] = String(folderId);
+  return params;
+}
+
 /** Why Instapaper said no, for the refusals the owner can be told something useful about. */
 export type InstapaperRefusal =
   | 'opted-out'
@@ -118,22 +133,61 @@ function answerItems(raw: string): Record<string, unknown>[] {
   );
 }
 
-/** Read Instapaper's answer into an outcome. */
-function readAnswer(status: number, raw: string): AddBookmarkOutcome {
-  const items = answerItems(raw);
+/** An answer that saved or listed nothing. */
+export type FailedOutcome = Exclude<AddBookmarkOutcome, { kind: 'saved' }>;
 
+/** The failure an answer reports, if it reports one. */
+function readFailure(
+  status: number,
+  items: readonly Record<string, unknown>[],
+): FailedOutcome | undefined {
   const error = items.find((item) => item['type'] === 'error');
   const code = typeof error?.['error_code'] === 'number' ? error['error_code'] : undefined;
   const refusal = code === undefined ? undefined : REFUSAL_BY_CODE.get(code);
   if (refusal !== undefined) return { kind: 'refused', refusal, code };
   if (status === 401 || status === 403) return { kind: 'refused', refusal: 'credentials', code };
   if (error !== undefined || status < 200 || status >= 300) return { kind: 'unavailable', code };
+  return undefined;
+}
+
+/** Read Instapaper's answer into an outcome. */
+function readAnswer(status: number, raw: string): AddBookmarkOutcome {
+  const items = answerItems(raw);
+  const failure = readFailure(status, items);
+  if (failure !== undefined) return failure;
 
   const bookmark = items.find((item) => item['type'] === 'bookmark');
   const bookmarkId = bookmark?.['bookmark_id'];
   return typeof bookmarkId === 'number'
     ? { kind: 'saved', bookmarkId }
     : { kind: 'unavailable', code: undefined };
+}
+
+/** One of the owner's Instapaper folders. */
+export interface InstapaperFolder {
+  folderId: number;
+  title: string;
+}
+
+/** The owner's folders, or why they couldn't be read. Never throws. */
+export async function listFolders(
+  config: InstapaperConfig,
+): Promise<{ kind: 'listed'; folders: InstapaperFolder[] } | FailedOutcome> {
+  const answer = await signedPost(config, '/api/1.1/folders/list', {});
+  if (answer === undefined) return { kind: 'unavailable', code: undefined };
+  const items = answerItems(answer.raw);
+  const failure = readFailure(answer.status, items);
+  if (failure !== undefined) return failure;
+
+  const folders: InstapaperFolder[] = [];
+  for (const item of items) {
+    const folderId = Number(item['folder_id']);
+    const title = item['title'];
+    if (item['type'] === 'folder' && Number.isFinite(folderId) && typeof title === 'string') {
+      folders.push({ folderId, title });
+    }
+  }
+  return { kind: 'listed', folders };
 }
 
 /**
@@ -186,12 +240,12 @@ export async function restoreOrResave(
   return params === null ? null : addBookmark(config, params);
 }
 
-/** One signed form POST to Instapaper, read into an outcome. Never throws. */
-async function postForm(
+/** One signed form POST to Instapaper. Undefined when it never answered. Never throws. */
+async function signedPost(
   config: InstapaperConfig,
   path: string,
   params: Readonly<Record<string, string>>,
-): Promise<AddBookmarkOutcome> {
+): Promise<{ status: number; raw: string } | undefined> {
   const url = `${config.apiUrl}${path}`;
   try {
     const response = await fetch(url, {
@@ -203,10 +257,22 @@ async function postForm(
       body: new URLSearchParams(params).toString(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    return readAnswer(response.status, await response.text());
+    return { status: response.status, raw: await response.text() };
   } catch {
-    return { kind: 'unavailable', code: undefined };
+    return undefined;
   }
+}
+
+/** A signed POST that answers with a bookmark, read into an outcome. Never throws. */
+async function postForm(
+  config: InstapaperConfig,
+  path: string,
+  params: Readonly<Record<string, string>>,
+): Promise<AddBookmarkOutcome> {
+  const answer = await signedPost(config, path, params);
+  return answer === undefined
+    ? { kind: 'unavailable', code: undefined }
+    : readAnswer(answer.status, answer.raw);
 }
 
 /** A failed send, as the route answers it: the status, and the sentence the owner's toast says. */
@@ -233,8 +299,6 @@ const SEND_FAILURES: Record<InstapaperRefusal | 'unavailable', SendFailure> = {
  * 502 about Instapaper or alfred's standing with it — and every one says, in the owner's terms,
  * what happened, because the owner is watching and a bare "failed" would leave them guessing.
  */
-export function sendFailureResponse(
-  outcome: Exclude<AddBookmarkOutcome, { kind: 'saved' }>,
-): SendFailure {
+export function sendFailureResponse(outcome: FailedOutcome): SendFailure {
   return SEND_FAILURES[outcome.kind === 'refused' ? outcome.refusal : 'unavailable'];
 }

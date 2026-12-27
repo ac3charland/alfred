@@ -4,6 +4,8 @@ import {
   type BookmarkSource,
   addBookmark,
   buildBookmarkParams,
+  buildLinkBookmarkParams,
+  listFolders,
   restoreOrResave,
   sendFailureResponse,
   unarchiveBookmark,
@@ -407,5 +409,47 @@ describe('restoreOrResave', () => {
       code: undefined,
     });
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('buildLinkBookmarkParams', () => {
+  const link = { url: 'https://example.com/a', title: 'A piece', note: 'Why it matters' };
+
+  it('sends the link, its title and note — no body, no tags, no folder', () => {
+    expect(buildLinkBookmarkParams(link)).toEqual({
+      url: 'https://example.com/a',
+      title: 'A piece',
+      description: 'Why it matters',
+    });
+  });
+
+  it('names the folder when given one', () => {
+    expect(buildLinkBookmarkParams(link, 42)['folder_id']).toBe('42');
+  });
+
+  it('leaves out a blank note', () => {
+    expect(buildLinkBookmarkParams({ ...link, note: ' ' })).not.toHaveProperty('description');
+  });
+});
+
+describe('listFolders', () => {
+  it('reads the folders from API 1.1', async () => {
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json([{ type: 'folder', folder_id: '12', title: 'To Reader' }, { type: 'meta' }]),
+      );
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({
+      kind: 'listed',
+      folders: [{ folderId: 12, title: 'To Reader' }],
+    });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('https://www.instapaper.com/api/1.1/folders/list');
+  });
+
+  it('answers a failure as an outcome rather than throwing', async () => {
+    jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'unavailable', code: undefined });
   });
 });

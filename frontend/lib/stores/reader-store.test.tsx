@@ -9,7 +9,12 @@ import {
   makeReaderPublication,
   resetReaderFixtureClock,
 } from '@/lib/reader/fixtures';
-import type { ReaderHealthSnapshot, ReaderOverview, ReaderPostListItem } from '@/lib/types';
+import type {
+  FurtherReadingSendResult,
+  ReaderHealthSnapshot,
+  ReaderOverview,
+  ReaderPostListItem,
+} from '@/lib/types';
 
 import {
   ARCHIVE_READ_LIMIT,
@@ -19,6 +24,7 @@ import {
   useActiveCount,
   useArchiveStatus,
   useArchivedPosts,
+  useFurtherReadingSendInFlight,
   useInstapaperConfigured,
   useReaderActions,
   useReaderHealth,
@@ -35,6 +41,7 @@ jest.mock('@/lib/api-client', () => ({
   fetchReaderHealth: jest.fn(),
   patchReaderPost: jest.fn(),
   sendReaderPicksToWiki: jest.fn(),
+  sendFurtherReading: jest.fn(),
   sendReaderPostToInstapaper: jest.fn(),
 }));
 const mockApi = jest.mocked(api);
@@ -94,6 +101,7 @@ function state(posts: ReaderPostListItem[], health: ReaderHealthSnapshot = NO_HE
     archiveFull: false,
     healthReconcileStartedAt: null,
     wikiSendsInFlight: [],
+    furtherSendsInFlight: [],
     instapaperConfigured: true,
   };
 }
@@ -1590,5 +1598,104 @@ describe('useInstapaperConfigured', () => {
       wrapper: makeWrapper([], NO_HEALTH, configured),
     });
     expect(result.current).toBe(configured);
+  });
+});
+
+function renderWithInstapaper(seed: ReaderPostListItem) {
+  return renderHook(() => ({ ...useStore(), busy: useFurtherReadingSendInFlight(seed.id) }), {
+    wrapper: ({ children }) => (
+      <ReaderProvider
+        initialPosts={[seed]}
+        initialHealth={{ health: undefined, account: undefined }}
+        instapaperConfigured
+      >
+        {children}
+      </ReaderProvider>
+    ),
+  });
+}
+
+/** A Further reading send the test settles by hand. */
+function heldSend(): {
+  promise: Promise<FurtherReadingSendResult>;
+  settle: (value: FurtherReadingSendResult) => void;
+} {
+  let settle!: (value: FurtherReadingSendResult) => void;
+  const promise = new Promise<FurtherReadingSendResult>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
+
+describe('sendFurtherReading', () => {
+  const URLS = ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'];
+  const [A = '', B = ''] = URLS;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('holds the post in flight, refuses a second send, and takes the server’s row', async () => {
+    const seed = post({ summary_state: 'done' });
+    const saved = { ...seed, further_sent_reader: [A] };
+    const { promise, settle } = heldSend();
+    mockApi.sendFurtherReading.mockReturnValue(promise);
+    const { result } = renderWithInstapaper(seed);
+
+    let sending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      sending = result.current.actions.sendFurtherReading(seed.id, 'reader', [A]);
+    });
+    expect(result.current.busy).toBe(true);
+    await expect(result.current.actions.sendFurtherReading(seed.id, 'reader', [A])).rejects.toThrow(
+      'already in flight',
+    );
+
+    await act(async () => {
+      settle({ post: saved, unsent: [] });
+      await sending;
+    });
+
+    expect(result.current.busy).toBe(false);
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([A]);
+    expect(mockApi.sendFurtherReading).toHaveBeenCalledTimes(1);
+    expect(mockShowToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[B], "Sent 1 of 2 to Reader — Instapaper didn't answer for the other"],
+    [[B, URLS[2] ?? ''], "Sent 1 of 3 to Reader — Instapaper didn't answer for the rest"],
+  ])('says how much of a partial send landed', async (unsent, message) => {
+    const seed = post({ summary_state: 'done' });
+    mockApi.sendFurtherReading.mockResolvedValue({
+      post: { ...seed, further_sent_reader: [A] },
+      unsent,
+      detail: "Instapaper didn't answer",
+    });
+    const { result } = renderWithInstapaper(seed);
+
+    await act(async () => {
+      await result.current.actions.sendFurtherReading(seed.id, 'reader', [A, ...unsent]);
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith(message);
+  });
+
+  it('toasts the route’s sentence and leaves the row alone when nothing landed', async () => {
+    const seed = post({ summary_state: 'done' });
+    mockApi.sendFurtherReading.mockRejectedValue(
+      new api.ApiError('Request failed', 409, 'There is no “To Reader” folder in Instapaper'),
+    );
+    const { result } = renderWithInstapaper(seed);
+
+    await act(async () => {
+      await expect(
+        result.current.actions.sendFurtherReading(seed.id, 'reader', [A]),
+      ).rejects.toThrow();
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith('There is no “To Reader” folder in Instapaper');
+    expect(result.current.posts[0]?.further_sent_reader).toEqual([]);
+    expect(result.current.busy).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 import type { Json } from '@/lib/database.types';
-import type { ReaderOverview } from '@/lib/types';
+import type { ReaderFurtherReading, ReaderOverview } from '@/lib/types';
+
+import { isWebUrl } from './web-url';
 
 /**
  * The type guard over `reader_posts.overview`'s jsonb — the generated row type is `Json | null`,
@@ -41,4 +43,29 @@ export function isReaderOverview(value: Json | null): value is JsonReaderOvervie
  */
 export function isBullet(bullet: string): boolean {
   return bullet.trim() !== '';
+}
+
+function isFurtherReadingItem(
+  value: unknown,
+): value is ReaderFurtherReading & Record<string, Json | undefined> {
+  if (typeof value !== 'object' || value === null) return false;
+  const { url, title, note } = value as Record<string, unknown>;
+  return (
+    typeof url === 'string' &&
+    isWebUrl(url) &&
+    typeof title === 'string' &&
+    typeof note === 'string'
+  );
+}
+
+/**
+ * The overview's Further reading list, or nothing. It is not part of {@link isReaderOverview}: a
+ * missing list (a post summarised before there was one) or a malformed one hides its own section
+ * and leaves the rest of the overview rendering. Only `http(s)` URLs pass, because each is drawn as
+ * a link.
+ */
+export function furtherReadingOf(overview: Json | ReaderOverview | null): ReaderFurtherReading[] {
+  if (typeof overview !== 'object' || overview === null || Array.isArray(overview)) return [];
+  const list: unknown = overview.further_reading;
+  return Array.isArray(list) && list.every((item) => isFurtherReadingItem(item)) ? list : [];
 }

@@ -115,6 +115,8 @@ export function makeReaderPost(
     instapaper_bookmark_id: overrides.instapaper_bookmark_id ?? null,
     wiki_sent_ideas: overrides.wiki_sent_ideas ?? [],
     wiki_sent_evidence: overrides.wiki_sent_evidence ?? [],
+    further_sent_reader: overrides.further_sent_reader ?? [],
+    further_sent_instapaper: overrides.further_sent_instapaper ?? [],
     created_at: overrides.created_at ?? receivedAt,
   };
 }
@@ -338,6 +340,10 @@ export function makeReaderOverview(overrides: Partial<ReaderOverview> = {}): Rea
     who_should_read:
       overrides.who_should_read ??
       'Anyone tracking robotics benchmarks. Everyone else has the gist.',
+    // Absent unless a caller asks, as on a post summarised before there was a list.
+    ...(overrides.further_reading === undefined
+      ? {}
+      : { further_reading: overrides.further_reading }),
   };
 }
 
