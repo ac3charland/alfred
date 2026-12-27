@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
@@ -175,6 +175,21 @@ function seedTwoProjects() {
   );
 }
 
+/** A `reorderCode` reply the test answers by hand. */
+function deferredReply() {
+  let resolve!: (rows: CodeItem[]) => void;
+  const promise = new Promise<CodeItem[]>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+}
+
 describe('Backlog', () => {
   beforeEach(() => {
     mockReorderCode.mockReset();
@@ -340,7 +355,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledWith('ALF-b', 'ALF-a');
     });
@@ -348,7 +362,9 @@ describe('Backlog', () => {
 
   it('a rapid Up+Down burst on the middle row reorders instantly on every click, using the LIVE neighbour each time', async () => {
     const user = userEvent.setup();
-    mockReorderCode.mockResolvedValue([makeSidecar('a', 1), makeSidecar('b', 2)]);
+    mockReorderCode
+      .mockResolvedValueOnce([makeSidecar('a', 2), makeSidecar('b', 1)])
+      .mockResolvedValueOnce([makeSidecar('a', 1), makeSidecar('b', 2)]);
     renderBacklog([
       makeStory('a', { priority: 1 }),
       makeStory('b', { priority: 2 }),
@@ -366,8 +382,7 @@ describe('Backlog', () => {
     // the CURRENT on-screen order, not a stale snapshot from before the burst.
     expect(rowOrder()).toEqual(['ALF-a', 'ALF-b', 'ALF-c']);
 
-    // The network sync still debounces and flushes BOTH queued swaps, in order, once the burst
-    // settles — even though their net visual effect cancelled out.
+    // BOTH swaps reach the server, in order, even though their net visual effect cancelled out.
     await waitFor(() => {
       expect(mockReorderCode).toHaveBeenCalledTimes(2);
     });
@@ -398,7 +413,6 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'ALF-b']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-c', true);
     });
@@ -418,9 +432,66 @@ describe('Backlog', () => {
     // The row re-sorts on screen instantly — no waiting on the network for this.
     expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
 
-    // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a short delay.
     await waitFor(() => {
       expect(mockMoveCode).toHaveBeenCalledWith('ALF-a', false);
+    });
+  });
+
+  describe('ranking writes in flight (ALF-250)', () => {
+    const threeStories = [
+      makeStory('a', { priority: 1 }),
+      makeStory('b', { priority: 2 }),
+      makeStory('c', { priority: 3 }),
+    ];
+
+    it("never moves a row back to where an earlier click's reply left it", async () => {
+      const user = userEvent.setup();
+      const second = deferredReply();
+      mockReorderCode
+        .mockResolvedValueOnce([makeSidecar('a', 2), makeSidecar('b', 1)])
+        .mockReturnValueOnce(second.promise);
+      renderBacklog(threeStories);
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+      expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+
+      // The first reply is in, the second is not: the screen must keep showing both clicks.
+      await settle();
+      expect(mockReorderCode).toHaveBeenCalledTimes(2);
+      expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+
+      await act(async () => {
+        second.resolve([makeSidecar('a', 3), makeSidecar('c', 2)]);
+        await second.promise;
+      });
+      expect(rowOrder()).toEqual(['ALF-b', 'ALF-c', 'ALF-a']);
+    });
+
+    it('sends clicks on different rows one at a time, in the order they were made', async () => {
+      const user = userEvent.setup();
+      const first = deferredReply();
+      mockReorderCode.mockReturnValueOnce(first.promise).mockResolvedValue([]);
+      renderBacklog(threeStories);
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-a down' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-c up' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-a up' }));
+
+      // Each swap is computed over the one before it, so none may overtake another.
+      await settle();
+      expect(mockReorderCode.mock.calls).toEqual([['ALF-a', 'ALF-b']]);
+
+      await act(async () => {
+        first.resolve([]);
+        await first.promise;
+      });
+      await settle();
+      expect(mockReorderCode.mock.calls).toEqual([
+        ['ALF-a', 'ALF-b'],
+        ['ALF-c', 'ALF-a'],
+        ['ALF-a', 'ALF-c'],
+      ]);
     });
   });
 
@@ -448,7 +519,6 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['ALF-c', 'ALF-a', 'RLP-1']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx), so the call lands after a delay.
       await waitFor(() => {
         expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-c', true);
       });
@@ -456,7 +526,12 @@ describe('Backlog', () => {
 
     it('jumps to the bottom of its project via the double-down chevron, INSTANTLY, calling moveCodeInProject', async () => {
       const user = userEvent.setup();
-      mockMoveCodeInProject.mockResolvedValue([makeSidecar('a', 25)]);
+      let reply!: (rows: CodeItem[]) => void;
+      mockMoveCodeInProject.mockReturnValue(
+        new Promise<CodeItem[]>((resolve) => {
+          reply = resolve;
+        }),
+      );
       seedTwoProjects();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-a to bottom of project' }));
@@ -466,12 +541,10 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['RLP-1', 'ALF-c', 'ALF-a']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx). Once it lands, the reconciled
-      // priority (25) corrects the order — a moves back ahead of c, still behind the other
-      // project's story, which never moved.
-      await waitFor(() => {
-        expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
-      });
+      // Once the reply lands, the reconciled priority (25) corrects the order — a moves back ahead
+      // of c, still behind the other project's story, which never moved.
+      expect(mockMoveCodeInProject).toHaveBeenCalledWith('ALF-a', false);
+      reply([makeSidecar('a', 25)]);
       await waitFor(() => {
         expect(rowOrder()).toEqual(['RLP-1', 'ALF-a', 'ALF-c']);
       });
