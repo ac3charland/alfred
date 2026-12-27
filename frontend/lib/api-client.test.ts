@@ -13,6 +13,9 @@ import {
   fetchReaderPublications,
   fetchWikiPageBody,
   fetchWikiPages,
+  moveCode,
+  moveCodeInProject,
+  reorderCode,
   searchWikiBodies,
   sendItemsToWiki,
   sendReaderPicksToWiki,
@@ -257,5 +260,25 @@ describe('fetchCommsSnapshot', () => {
     await expect(read).rejects.toThrow('timed out');
     expect(timeoutSpy).toHaveBeenCalledWith(15_000);
     timeoutSpy.mockRestore();
+  });
+});
+
+describe('rank writes (ALF-250)', () => {
+  it.each([
+    ['reorderCode', () => reorderCode('ALF-1', 'ALF-2')],
+    ['moveCode', () => moveCode('ALF-1', true)],
+    ['moveCodeInProject', () => moveCodeInProject('ALF-1', true)],
+  ])('%s gives up on a server that never answers', async (_name, call) => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    const fetchMock = stubFetch({ rows: [] });
+
+    await call();
+
+    expect(timeout).toHaveBeenCalledWith(15_000);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ signal: timeout.mock.results[0]?.value as AbortSignal }),
+    );
+    timeout.mockRestore();
   });
 });
