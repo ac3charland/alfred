@@ -332,7 +332,8 @@ describe('restoreOrResave', () => {
     title: 'Cities Are Getting Quieter',
     canonical_url: 'https://worksinprogress.co/issue/quiet-cities',
     gist: 'Street noise tracks foot traffic, not ordinances.',
-    html: null,
+    // Instapaper's text view, kept for its links — never to be uploaded back.
+    html: '<div>The article, as Instapaper marked it up.</div>',
     text: 'The article, as Instapaper had it.',
   };
 
@@ -449,6 +450,14 @@ describe('listFolders', () => {
 
   it('answers a failure as an outcome rather than throwing', async () => {
     jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+
+    await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'unavailable', code: undefined });
+  });
+});
+
+describe('listFolders — an answer that isn’t JSON', () => {
+  it('is Instapaper not answering, not an owner with no folders', async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>oops</html>'));
 
     await expect(listFolders(CONFIG)).resolves.toEqual({ kind: 'unavailable', code: undefined });
   });

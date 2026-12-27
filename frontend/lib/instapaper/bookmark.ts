@@ -118,6 +118,16 @@ const REFUSAL_BY_CODE: ReadonlyMap<number, InstapaperRefusal> = new Map([
   [1041, 'premium'],
 ]);
 
+/** Whether a body is JSON at all — an empty list and an unreadable answer are different things. */
+function isJson(raw: string): boolean {
+  try {
+    JSON.parse(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Instapaper answers with an array of typed objects: a bookmark, or an error, among others. */
 function answerItems(raw: string): Record<string, unknown>[] {
   let parsed: unknown;
@@ -178,6 +188,7 @@ export async function listFolders(
   const items = answerItems(answer.raw);
   const failure = readFailure(answer.status, items);
   if (failure !== undefined) return failure;
+  if (!isJson(answer.raw)) return { kind: 'unavailable', code: undefined };
 
   const folders: InstapaperFolder[] = [];
   for (const item of items) {
@@ -236,7 +247,7 @@ export async function restoreOrResave(
   if (restored.kind !== 'gone') return restored;
 
   const byUrl = postWebUrl(post) !== undefined;
-  const params = buildBookmarkParams(byUrl ? { ...post, html: null, text: null } : post);
+  const params = buildBookmarkParams({ ...post, html: null, text: byUrl ? null : post.text });
   return params === null ? null : addBookmark(config, params);
 }
 
