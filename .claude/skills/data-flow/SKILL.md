@@ -263,6 +263,11 @@ evidence of **progress** (a completion timestamp inside the window) and date it 
 completed — never from when the oldest item arrived, which for anything backfilled is a much older
 and unrelated moment.
 
+## Ranking tasks by priority / due date
+
+Any view that orders tasks by priority or due date calls `sortByRank` (`lib/priority.ts`), which
+ranks a task by the best of its active subtree. Never compare `ownKey`s directly.
+
 ## Priority: the code module's one global ordering column (ALF-35)
 
 The Backlog, the project board's epic order, and within-lane order all derive from **one**
