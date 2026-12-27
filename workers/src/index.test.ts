@@ -5,6 +5,7 @@ import * as commsScheduled from './comms/scheduled';
 import { spyOnFetch } from './fetch-stub';
 import { hmacSha256Hex } from './hmac';
 import worker, { type Env, POLL_CRON, READER_CRON, RETENTION_CRON, TICK_CRON } from './index';
+import * as pricingRefresh from './pricing/refresh';
 import * as readerScheduled from './reader/scheduled';
 import * as wikiSync from './wiki/sync';
 
@@ -758,12 +759,17 @@ describe('worker.scheduled', () => {
     pending: 0,
   };
   const WIKI_LINE = 'wiki sync: 3 changed, 1 removed, 0 pending at abcdef1';
+  const PRICE_LINE = 'model prices: unchanged · 23 models · repriced 0 sessions';
 
   // The sync is its own module with its own suite; here it is only a unit the dispatch must
   // call, in order. Stubbed for every test so no schedule reaches GitHub by accident.
   let sync: jest.SpiedFunction<typeof wikiSync.syncWiki>;
+  let priceRefresh: jest.SpiedFunction<typeof pricingRefresh.runPriceRefresh>;
   beforeEach(() => {
     sync = jest.spyOn(wikiSync, 'syncWiki').mockResolvedValue(syncedSummary);
+    priceRefresh = jest
+      .spyOn(pricingRefresh, 'runPriceRefresh')
+      .mockResolvedValue({ outcome: 'unchanged', models: 23 });
   });
 
   it('runs a classifier sweep, and resolves only once the sweep has finished', async () => {
@@ -975,10 +981,113 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 4 messages deleted',
       'reader retention: 0 posts swept',
+      'model prices: unchanged · 23 models · repriced 0 sessions',
     ]);
     expect(errors).toEqual([
       'wiki sync: failed (recorded in wiki_sync): GitHub GraphQL tree returned errors: rate limit',
     ]);
+  });
+
+  it('refreshes prices once on the daily cron, after both retention sweeps and before the wiki sync', async () => {
+    const retention = jest
+      .spyOn(commsScheduled, 'runCommsRetention')
+      .mockResolvedValue({ deleted: 0, failures: [] });
+    const readerRetention = jest
+      .spyOn(readerScheduled, 'runReaderRetention')
+      .mockResolvedValue({ swept: 0, failures: [] });
+    jest.spyOn(console, 'log').mockImplementation(discard);
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(priceRefresh).toHaveBeenCalledTimes(1);
+    expect(priceRefresh.mock.calls[0]?.[0]).toBe(env);
+    const [priceOrder = 0] = priceRefresh.mock.invocationCallOrder;
+    expect(priceOrder).toBeGreaterThan(retention.mock.invocationCallOrder[0] ?? Infinity);
+    expect(priceOrder).toBeGreaterThan(readerRetention.mock.invocationCallOrder[0] ?? Infinity);
+    expect(sync.mock.invocationCallOrder[0] ?? 0).toBeGreaterThan(priceOrder);
+  });
+
+  it.each<[string, () => void, string]>([
+    [
+      'appended',
+      () => {
+        priceRefresh.mockResolvedValue({
+          outcome: 'appended',
+          models: 18,
+          changed: ['claude-opus-5-5'],
+          repriced: 212,
+        });
+      },
+      'model prices: appended · 18 models, 1 changed (claude-opus-5-5) · repriced 212 sessions',
+    ],
+    [
+      'unchanged',
+      () => {
+        priceRefresh.mockResolvedValue({ outcome: 'unchanged', models: 23 });
+      },
+      'model prices: unchanged · 23 models · repriced 0 sessions',
+    ],
+    [
+      'rejected',
+      () => {
+        priceRefresh.mockResolvedValue({
+          outcome: 'rejected',
+          reason: 'ordering violated: Claude Opus 6',
+          keptFrom: '2026-10-02',
+        });
+      },
+      'model prices: rejected (ordering violated: Claude Opus 6) · kept 2026-10-02 table',
+    ],
+  ])('logs exactly one model prices line when %s', async (_label, arrange, line) => {
+    arrange();
+    jest.spyOn(commsScheduled, 'runCommsRetention').mockResolvedValue({ deleted: 0, failures: [] });
+    jest.spyOn(readerScheduled, 'runReaderRetention').mockResolvedValue({ swept: 0, failures: [] });
+    const logged: string[] = [];
+    jest.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+      logged.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(logged.filter((entry) => entry.startsWith('model prices:'))).toEqual([line]);
+  });
+
+  it('logs a price refresh that throws and still runs the other three units', async () => {
+    priceRefresh.mockRejectedValue(new Error('boom'));
+    const retention = jest
+      .spyOn(commsScheduled, 'runCommsRetention')
+      .mockResolvedValue({ deleted: 0, failures: [] });
+    const readerRetention = jest
+      .spyOn(readerScheduled, 'runReaderRetention')
+      .mockResolvedValue({ swept: 0, failures: [] });
+    jest.spyOn(console, 'log').mockImplementation(discard);
+    const errors: string[] = [];
+    jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+      errors.push(args.map(String).join(' '));
+    });
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(errors).toEqual(['model prices: failed (boom)']);
+    expect(retention).toHaveBeenCalledTimes(1);
+    expect(readerRetention).toHaveBeenCalledTimes(1);
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('still refreshes prices when every other daily unit failed', async () => {
+    jest
+      .spyOn(commsScheduled, 'runCommsRetention')
+      .mockResolvedValue({ deleted: undefined, failures: ['comms retention: 500 upstream'] });
+    jest
+      .spyOn(readerScheduled, 'runReaderRetention')
+      .mockResolvedValue({ swept: undefined, failures: ['reader retention: permission denied'] });
+    sync.mockRejectedValue(new Error('503'));
+    jest.spyOn(console, 'log').mockImplementation(discard);
+    jest.spyOn(console, 'error').mockImplementation(discard);
+
+    await worker.scheduled(controllerFor(RETENTION_CRON), env, ctx);
+
+    expect(priceRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('never syncs the wiki on the frequent, poll or reader schedules', async () => {
@@ -1184,6 +1293,7 @@ describe('worker.scheduled', () => {
       'comms retention: 12 messages deleted',
       // Singular: one post, like the comms gmail-poll line's 'account' / 'accounts' split.
       'reader retention: 1 post swept',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
   });
@@ -1210,6 +1320,7 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 12 messages deleted',
       'reader retention: did not run',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
     expect(errors).toEqual(['reader: reader retention: permission denied']);
@@ -1239,6 +1350,7 @@ describe('worker.scheduled', () => {
     expect(logged).toEqual([
       'comms retention: 12 messages deleted',
       'reader retention: 2 posts swept',
+      PRICE_LINE,
       WIKI_LINE,
     ]);
     expect(errors).toEqual(['reader: reader retention: permission denied']);

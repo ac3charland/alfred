@@ -15,3 +15,7 @@ reports/mutation/
 # (Mirrors the ESLint global ignores; see CLAUDE.md.)
 *.gen.ts
 worker-configuration.d.ts
+
+# Verbatim captures of a third-party page (the parser's fixtures): reformatting them would change
+# the very markdown the parser is tested against.
+src/pricing/__fixtures__/

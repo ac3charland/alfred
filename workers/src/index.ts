@@ -32,6 +32,7 @@ import { parseFrontmatter } from './frontmatter';
 import { fetchSpec } from './github';
 import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
+import { priceRefreshLine, runPriceRefresh } from './pricing/refresh';
 import { READER_DEFAULT_DAILY_CAP } from './reader/config';
 import {
   type ReaderRetentionSummary,
@@ -245,10 +246,12 @@ export default {
     const now = new Date();
 
     if (event.cron === RETENTION_CRON) {
-      // Three isolated units on one schedule: each owns its own try/catch, so no failure skips
-      // the units after it. The wiki sync goes last: it is the only one that waits on GitHub.
+      // Four isolated units on one schedule: each owns its own try/catch, so no failure skips
+      // the units after it. The price refresh re-prices recorded coding sessions when Anthropic's
+      // rates change. The wiki sync goes last: it is the only one that waits on GitHub.
       logRetention(await runCommsRetention(env, now));
       logReaderRetention(await runReaderRetention(env, now));
+      await runPriceRefreshUnit(env, now);
       await runWikiSync(env, now);
       return;
     }
@@ -359,6 +362,24 @@ function logReaderTick(summary: ReaderTickSummary): void {
       `${String(leg.archived)} archived, ${String(leg.restored)} restored`,
   );
   for (const failure of leg.failures) console.error(`reader: instapaper: ${failure}`);
+}
+
+/**
+ * Refresh the model price history and log it as exactly one line. `runPriceRefresh` resolves every
+ * outcome itself; the catch is the guard for a throw it didn't anticipate, so the wiki sync after
+ * it still runs.
+ */
+async function runPriceRefreshUnit(env: Env, now: Date): Promise<void> {
+  try {
+    const summary = await runPriceRefresh(env, now);
+    const line = priceRefreshLine(summary);
+    if (summary.outcome === 'failed') console.error(line);
+    else console.log(line);
+  } catch (error) {
+    console.error(
+      `model prices: failed (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
 }
 
 /**
