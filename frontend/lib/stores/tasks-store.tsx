@@ -1324,16 +1324,9 @@ export function useFolderBadgeCounts(): Record<string, FolderBadgeCounts> {
  * expandable subtasks (ALF-101), not a flat read-only index. Derived entirely from the seeded
  * store — no extra fetch — exactly as `useBacklog` derives the Code backlog.
  *
- * Each top-level task is ranked by its **effective key**: the best (most important, then most
- * urgent) of the task itself AND its *active* descendants (a completed subtask's urgency is
- * moot). So a Low-priority parent hiding a High/overdue active subtask floats up. The badge on
- * a row still shows the task's OWN priority — the rollup affects ordering only.
- *
- * Order: rank ascending (High → Medium → Low → unprioritised), then due ascending (earliest /
- * most overdue first; no due date sorts last), then `created_at` as the stable final tiebreak.
- * Completed top-level tasks are hidden unless `showCompleted`; a task's own subtree (built from
- * the whole list) always travels with it, so a completed subtask still renders in context when its
- * parent is expanded.
+ * Ordering is `rankByPriority`'s. The badge on a row still shows the task's OWN priority — the
+ * subtree rollup affects ordering only. A task's own subtree always travels with it, so a
+ * completed subtask still renders in context when its parent is expanded.
  */
 export function useTasksByPriority({ showCompleted }: { showCompleted: boolean }): ItemNode[] {
   const items = useTasks();

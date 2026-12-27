@@ -171,6 +171,11 @@ describe('rankByPriority', () => {
     expect(ranked.map((t) => t.id)).toStrictEqual(['medium', 'lowParent']);
   });
 
+  it('leaves out a subtask whose parent is not in the list', () => {
+    const items = [task('top'), task('orphan', { priority: 'high', parent_id: 'gone' })];
+    expect(rankByPriority(buildTree(items), false).map((t) => t.id)).toStrictEqual(['top']);
+  });
+
   it('hides completed top-level tasks unless showCompleted is set', () => {
     const items = [
       task('active', { priority: 'high' }),
