@@ -449,9 +449,10 @@ grant, an RLS gap, or a non-deferrable-unique 409 (the `0007` swap bug) is a red
 shipped 500. Add a regression there for any new DB-semantics bug. See the `migration-lint` and
 `backpressure` skills. When an assertion reads a `timestamptz` as text to check a date, render it
 in UTC (`(col at time zone 'utc')::text`): `::text` alone uses the session zone, so a check that
-passes on CI (UTC) fails on a laptop in another zone with no other symptom. Assertions share one database, so before counting what a global
-sweep removed, drain the rows earlier assertions seeded with fixed dates — they age into the window
-and the count breaks on some later day.
+passes on CI (UTC) fails on a laptop in another zone with no other symptom.
+Assertions share one database, so before counting what a global sweep removed, drain the rows
+earlier assertions seeded with fixed dates — they age into the window and the count breaks on some
+later day.
 
 ### `supabase db dump` and restoring the dump
 

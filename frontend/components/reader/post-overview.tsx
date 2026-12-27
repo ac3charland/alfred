@@ -8,18 +8,18 @@ import { FurtherReading } from './further-reading';
 import { WikiPicks } from './wiki-picks';
 
 /**
- * The sections of a `done` post's structured take, in the order the list draws them. An empty list is a valid, and honest, answer in both sections that have
- * one — the post restates what a well-read reader already knows, or argues with nothing to
- * point at — so each renders as a stated line rather than a blank section, which would read as
- * a bug rather than a verdict.
+ * The sections of a `done` post's structured take, in the order the list draws them. An empty
+ * list is a valid, and honest, answer in both sections that have one — the post restates what a
+ * well-read reader already knows, or argues with nothing to point at — so each renders as a
+ * stated line rather than a blank section, which would read as a bug rather than a verdict.
  *
  * Where this deployment can write into the wiki, Novel ideas and Evidence become checklists over
  * one selection that sends picked bullets there ({@link WikiPicks}); each section is a checklist
  * only when it has a bullet to pick, and the pair is handed over when either is. Everywhere
- * else — a deployment with no wiki token, or a post with neither — both sections, like the other
- * two, are exactly the plain lists they always were. A bullet that is empty or only whitespace is
- * no bullet, so neither view draws it: a list of nothing else reads as the honest empty line, never as a checklist with
- * nothing to tick ("All sent to wiki").
+ * else — a deployment with no wiki token, or a post with neither — both sections, like the two
+ * after them, are plain text and lists. A bullet that is empty or only whitespace is no bullet,
+ * so neither view draws it: a list of nothing else reads as the honest empty line, never as a
+ * checklist with nothing to tick ("All sent to wiki").
  *
  * Further reading comes last and only when the post has items: an empty list there is no verdict,
  * just a post that links nothing worth reading ({@link FurtherReading}).
