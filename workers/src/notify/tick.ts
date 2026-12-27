@@ -11,10 +11,11 @@
  *   rate_limited   stop the tick; the claim stays unsent with no attempt counted, so the next tick
  *                  retries it. Telegram's per-chat rate is handled here, not by sleeping.
  *   transient      a 5xx: count the attempt and carry on; the RPC re-returns the claim next tick.
- *   unconfirmed    no answer (a timeout or a dropped connection): Telegram may have delivered it,
- *                  so abandon the claim on the spot — never resend it — and stop the tick, since
- *                  a Telegram that isn't answering would leave every later send unconfirmed too.
  *   rejected       the same — a 400 that survived the plain-text resend.
+ *   unconfirmed    no usable answer (a timeout, a dropped connection, a 504, an unreadable 2xx):
+ *                  Telegram may have delivered it, so abandon the claim on the spot — never
+ *                  resend it — and stop the tick, since a Telegram that isn't answering would
+ *                  leave every later send unconfirmed too.
  *   systemic       a bad token or chat id, or a chat the bot cannot write to: every later send
  *                  would fail the same way, so stop with a banner and count nothing. Each tick
  *                  until it is fixed still spends one send (and logs the banner) finding that out;
@@ -98,7 +99,10 @@ export interface NotifyTickSummary {
   claimed: number;
   sent: number;
   failed: number;
-  /** Failed sends that used a claim's last attempt; the next tick's RPC abandons them. */
+  /**
+   * Failed sends that used a claim's last attempt (the next tick's RPC abandons them), plus
+   * unconfirmed sends, which this tick abandons itself.
+   */
   abandoned: number;
   aborted: boolean;
   failures: string[];

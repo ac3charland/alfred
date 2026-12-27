@@ -114,6 +114,17 @@ const timeout = (): Response => {
   throw timeoutError();
 };
 
+/** A 200 whose body is cut off mid-read, so Telegram's message id never arrives. */
+const unreadable = (): Response =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('Network connection lost.'));
+      },
+    }),
+    { status: 200 },
+  );
+
 const sends = (calls: Call[]): Call[] => calls.filter((call) => call.url.includes('telegram'));
 const patches = (calls: Call[]): Call[] => calls.filter((call) => call.method === 'PATCH');
 
@@ -307,6 +318,22 @@ describe('runNotifyTick — failures', () => {
       `comms_asap n1: unconfirmed: ${TIMEOUT_ERROR}`,
       'unconfirmed send — the rest wait for the next tick',
     ]);
+  });
+
+  it('never resends a ping Telegram accepted but whose answer could not be read', async () => {
+    const { calls } = mockWorld([asap('n1')], [unreadable]);
+
+    const result = await runNotifyTick(env, NOW);
+
+    expect(patches(calls).map((call) => call.body)).toEqual([
+      {
+        attempts: 1,
+        last_error: 'unconfirmed: HTTP 200',
+        abandoned_at: expect.any(String) as unknown,
+        leased_at: WIRE_NULL,
+      },
+    ]);
+    expect(result).toMatchObject({ sent: 0, failed: 1, abandoned: 1 });
   });
 
   it('never releases a timed-out ping whose abandonment failed to record', async () => {

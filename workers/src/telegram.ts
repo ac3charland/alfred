@@ -20,11 +20,12 @@ export interface TelegramEnv {
 export type TelegramOutcome =
   | { kind: 'sent'; messageId: number }
   | { kind: 'rate_limited'; retryAfter?: number }
-  /** A 5xx: Telegram answered that it failed, so another try on a later tick is safe. */
+  /** A 5xx but 504: Telegram answered that it failed, so another try on a later tick is safe. */
   | { kind: 'transient'; error: string }
   /**
-   * No answer at all — a timeout or a dropped connection. The request may still have reached
-   * Telegram and been delivered, so the send must not be retried: a retry risks a duplicate.
+   * No usable answer — a timeout, a dropped connection, a 504, or a 2xx whose body can't be read.
+   * The message may still have been delivered, so the send must not be retried: a retry risks a
+   * duplicate.
    */
   | { kind: 'unconfirmed'; error: string }
   /** 400 even as plain text, or another 4xx this chat cannot fix by waiting. */
@@ -132,8 +133,10 @@ function toOutcome(reply: Reply): TelegramOutcome {
       ? { kind: 'rate_limited' }
       : { kind: 'rate_limited', retryAfter };
   }
+  // A 2xx Telegram accepted, but whose message id can't be read (a body cut off mid-read), or a
+  // gateway that gave up waiting on Telegram: either may have delivered, so neither is retried.
+  if ((status >= 200 && status < 300) || status === 504) return { kind: 'unconfirmed', error };
   if (SYSTEMIC_STATUSES.has(status) || isWrongChat(reply)) return { kind: 'systemic', error };
   if (status >= 500) return { kind: 'transient', error };
-  // A 2xx without a message id is a reply nobody can act on; count it like any other rejection.
   return { kind: 'rejected', error };
 }

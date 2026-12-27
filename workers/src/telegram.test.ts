@@ -86,6 +86,10 @@ describe('sendTelegram', () => {
       { kind: 'transient', error: 'HTTP 500: Internal' },
     ],
     [502, {}, { kind: 'transient', error: 'HTTP 502' }],
+    // A gateway that timed out waiting on Telegram, or a 2xx that can't be read: the message may
+    // have gone out, so neither may be retried.
+    [504, {}, { kind: 'unconfirmed', error: 'HTTP 504' }],
+    [200, { ok: true, result: {} }, { kind: 'unconfirmed', error: 'HTTP 200' }],
     [
       401,
       { ok: false, description: 'Unauthorized' },
@@ -106,7 +110,6 @@ describe('sendTelegram', () => {
       { ok: false, description: 'Conflict' },
       { kind: 'rejected', error: 'HTTP 409: Conflict' },
     ],
-    [200, { ok: true }, { kind: 'rejected', error: 'HTTP 200' }],
   ])('maps HTTP %i to its outcome without a resend', async (status, body, outcome) => {
     const spy = spyOnFetch().mockResolvedValue(reply(status, body));
 
