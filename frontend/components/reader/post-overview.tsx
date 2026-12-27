@@ -1,9 +1,10 @@
 import * as React from 'react';
 
-import { isBullet } from '@/lib/reader/overview';
+import { furtherReadingOf, isBullet } from '@/lib/reader/overview';
 import type { ReaderOverview, ReaderPostListItem } from '@/lib/types';
 import { SECTION_HEADING_CLASS } from '@/lib/ui/section-heading-class';
 
+import { FurtherReading } from './further-reading';
 import { WikiPicks } from './wiki-picks';
 
 /**
@@ -20,6 +21,10 @@ import { WikiPicks } from './wiki-picks';
  * two, are exactly the plain lists they always were. A bullet that is empty or only whitespace is
  * no bullet, so neither view draws it: a list of nothing else reads as the honest empty line, never as a checklist with
  * nothing to tick ("All sent to wiki").
+ *
+ * Further reading comes last, and only when the summariser picked something: unlike the two
+ * bulleted sections, an empty list there is no verdict — most posts simply link nothing worth
+ * reading — so it draws nothing at all, as on every post summarised before it existed.
  */
 
 const BULLET_LIST_CLASS = 'mt-1 list-disc space-y-1 pl-5 text-sm text-foreground';
@@ -36,6 +41,8 @@ export interface PostOverviewProperties {
   post: ReaderPostListItem;
   /** Whether this deployment can write into the wiki. */
   writable: boolean;
+  /** Whether this deployment can send to Instapaper — Further reading's checklist or plain list. */
+  instapaperConfigured: boolean;
 }
 
 /** A bulleted section as the plain list: its real bullets, or its honest empty line. */
@@ -64,7 +71,12 @@ function PlainSection({
   );
 }
 
-export function PostOverview({ overview, post, writable }: PostOverviewProperties) {
+export function PostOverview({
+  overview,
+  post,
+  writable,
+  instapaperConfigured,
+}: PostOverviewProperties) {
   const ideas = overview.novel_ideas.filter((idea) => isBullet(idea));
   const evidence = overview.evidence.filter((item) => isBullet(item));
   const checklist = writable && (ideas.length > 0 || evidence.length > 0);
@@ -102,6 +114,14 @@ export function PostOverview({ overview, post, writable }: PostOverviewPropertie
         <h3 className={SECTION_HEADING_CLASS}>Who should read it</h3>
         <p className={PARAGRAPH_CLASS}>{overview.who_should_read}</p>
       </section>
+
+      <FurtherReading
+        postId={post.id}
+        items={furtherReadingOf(overview)}
+        sentReader={post.further_sent_reader}
+        sentInstapaper={post.further_sent_instapaper}
+        configured={instapaperConfigured}
+      />
     </div>
   );
 }

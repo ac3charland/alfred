@@ -1,7 +1,7 @@
 import type { Json } from '@/lib/database.types';
-import { makeReaderOverview } from '@/lib/reader/fixtures';
+import { FURTHER_READING_FIXTURE, makeReaderOverview } from '@/lib/reader/fixtures';
 
-import { isReaderOverview } from './overview';
+import { furtherReadingOf, isReaderOverview } from './overview';
 
 /**
  * `ReaderOverview` (a plain interface) is not structurally `Json` (see `overview.ts`'s own
@@ -46,5 +46,40 @@ describe('isReaderOverview', () => {
   it('rejects a string where a paragraph field is required to be one but is a number', () => {
     const overview = { ...makeReaderOverview(), who_should_read: 7 };
     expect(isReaderOverview(asJson(overview))).toBe(false);
+  });
+});
+
+describe('isReaderOverview — further_reading is optional', () => {
+  it('accepts an overview with or without it', () => {
+    expect(isReaderOverview(asJson(makeReaderOverview()))).toBe(true);
+    expect(
+      isReaderOverview(asJson(makeReaderOverview({ further_reading: FURTHER_READING_FIXTURE }))),
+    ).toBe(true);
+  });
+});
+
+describe('furtherReadingOf', () => {
+  it('is the list when every item is well formed', () => {
+    expect(
+      furtherReadingOf(makeReaderOverview({ further_reading: FURTHER_READING_FIXTURE })),
+    ).toEqual(FURTHER_READING_FIXTURE);
+  });
+
+  it('is empty for a v1 overview with no list', () => {
+    expect(furtherReadingOf(makeReaderOverview())).toEqual([]);
+  });
+
+  it.each([
+    ['not an array', 'a list'],
+    ['an item with a non-web URL', [{ url: 'javascript:alert(1)', title: 't', note: 'n' }]],
+    ['an item with an unparseable URL', [{ url: 'not a url', title: 't', note: 'n' }]],
+    ['an item with a blank title', [{ url: 'https://example.com', title: '  ', note: 'n' }]],
+    ['an item missing its note', [{ url: 'https://example.com', title: 't' }]],
+    ['a null item', [null]],
+  ])('is empty when the list is malformed: %s', (_label, list) => {
+    const overview = { ...makeReaderOverview(), further_reading: list } as unknown as ReturnType<
+      typeof makeReaderOverview
+    >;
+    expect(furtherReadingOf(overview)).toEqual([]);
   });
 });

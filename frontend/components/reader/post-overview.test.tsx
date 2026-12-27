@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import * as React from 'react';
 
-import { makeReaderOverview, makeReaderPost } from '@/lib/reader/fixtures';
+import { FURTHER_READING_FIXTURE, makeReaderOverview, makeReaderPost } from '@/lib/reader/fixtures';
 import type { ReaderOverview, ReaderPostListItem } from '@/lib/types';
 
 import { PostOverview } from './post-overview';
@@ -25,7 +25,14 @@ function post(
 
 /** Not writable — no wiki token configured. No provider needed: nothing here reads a store. */
 function renderPlain(overview: ReaderOverview) {
-  return render(<PostOverview overview={overview} post={post(overview)} writable={false} />);
+  return render(
+    <PostOverview
+      overview={overview}
+      post={post(overview)}
+      writable={false}
+      instapaperConfigured={false}
+    />,
+  );
 }
 
 function renderWritable(
@@ -34,9 +41,12 @@ function renderWritable(
   wikiSentEvidence: string[] = [],
 ) {
   const row = post(overview, wikiSentIdeas, wikiSentEvidence);
-  return renderReader(<PostOverview overview={overview} post={row} writable />, [row], undefined, {
-    wikiWritable: true,
-  });
+  return renderReader(
+    <PostOverview overview={overview} post={row} writable instapaperConfigured />,
+    [row],
+    undefined,
+    { wikiWritable: true },
+  );
 }
 
 describe('PostOverview', () => {
@@ -243,5 +253,49 @@ describe('PostOverview — the wiki connected', () => {
     expect(screen.getByText('Everyone.')).toBeInTheDocument();
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(['Novel ideas', 'Evidence', 'The argument', 'Who should read it']);
+  });
+});
+
+describe('PostOverview — Further reading', () => {
+  it('renders last, after Who should read it, when the summariser picked links', () => {
+    renderPlain(makeReaderOverview({ further_reading: FURTHER_READING_FIXTURE }));
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Novel ideas',
+      'Evidence',
+      'The argument',
+      'Who should read it',
+      'Further reading',
+    ]);
+  });
+
+  it('draws nothing for an empty list — no heading and no empty line', () => {
+    renderPlain(makeReaderOverview({ further_reading: [] }));
+    expect(screen.queryByRole('heading', { name: 'Further reading' })).not.toBeInTheDocument();
+  });
+
+  it('draws nothing for a prompt-v1 overview with no further_reading key', () => {
+    renderPlain(makeReaderOverview());
+    expect(screen.queryByRole('heading', { name: 'Further reading' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Who should read it' })).toBeInTheDocument();
+  });
+
+  it('hides only Further reading when its list is malformed', () => {
+    const malformed = [
+      ...FURTHER_READING_FIXTURE,
+      { url: 'javascript:alert(1)', title: 'x', note: 'y' },
+    ];
+    renderPlain(makeReaderOverview({ further_reading: malformed }));
+    expect(screen.queryByRole('heading', { name: 'Further reading' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The argument' })).toBeInTheDocument();
+  });
+
+  it('is its own checklist, apart from the wiki picks, when Instapaper is configured', () => {
+    renderWritable(makeReaderOverview({ further_reading: FURTHER_READING_FIXTURE }));
+
+    const section = screen.getByTestId('further-reading');
+    expect(within(section).getAllByRole('checkbox')).toHaveLength(FURTHER_READING_FIXTURE.length);
+    expect(within(section).queryByText(/Send to wiki/)).not.toBeInTheDocument();
   });
 });

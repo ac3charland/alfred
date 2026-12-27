@@ -52,6 +52,7 @@ export {
 
 /** Likewise the Reader seed builders — the same ones the unit tests and stories use. */
 export {
+  FURTHER_READING_FIXTURE,
   makeInstapaperHealth,
   makeReaderArticle,
   makeReaderHealth,

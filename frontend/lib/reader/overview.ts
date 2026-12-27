@@ -1,5 +1,5 @@
 import type { Json } from '@/lib/database.types';
-import type { ReaderOverview } from '@/lib/types';
+import type { ReaderFurtherReading, ReaderOverview } from '@/lib/types';
 
 /**
  * The type guard over `reader_posts.overview`'s jsonb — the generated row type is `Json | null`,
@@ -41,4 +41,31 @@ export function isReaderOverview(value: Json | null): value is JsonReaderOvervie
  */
 export function isBullet(bullet: string): boolean {
   return bullet.trim() !== '';
+}
+
+/** One well-formed Further reading item: an http(s) URL, a non-blank title, a string note. */
+function isFurtherReadingItem(value: unknown): value is ReaderFurtherReading {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { url, title, note } = value as Record<string, unknown>;
+  if (typeof url !== 'string' || typeof title !== 'string' || typeof note !== 'string')
+    return false;
+  if (title.trim() === '') return false;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The overview's Further reading, or an empty list — which renders no section at all. Absent on
+ * every post summarised before the prompt asked for it, so it is optional here even though the
+ * Worker always writes it now; a list with any malformed item is treated as absent, hiding only
+ * this section while the rest of the overview renders.
+ */
+export function furtherReadingOf(overview: ReaderOverview): ReaderFurtherReading[] {
+  const list: unknown = overview.further_reading;
+  if (!Array.isArray(list) || !list.every((item) => isFurtherReadingItem(item))) return [];
+  return list;
 }

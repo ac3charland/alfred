@@ -1,6 +1,7 @@
 import type { Json } from '@/lib/database.types';
 import type {
   ReaderCandidate,
+  ReaderFurtherReading,
   ReaderHealth,
   ReaderHealthSnapshot,
   ReaderOverview,
@@ -115,6 +116,8 @@ export function makeReaderPost(
     instapaper_bookmark_id: overrides.instapaper_bookmark_id ?? null,
     wiki_sent_ideas: overrides.wiki_sent_ideas ?? [],
     wiki_sent_evidence: overrides.wiki_sent_evidence ?? [],
+    further_sent_reader: overrides.further_sent_reader ?? [],
+    further_sent_instapaper: overrides.further_sent_instapaper ?? [],
     created_at: overrides.created_at ?? receivedAt,
   };
 }
@@ -338,8 +341,36 @@ export function makeReaderOverview(overrides: Partial<ReaderOverview> = {}): Rea
     who_should_read:
       overrides.who_should_read ??
       'Anyone tracking robotics benchmarks. Everyone else has the gist.',
+    // Absent unless asked for, as on every prompt-v1 summary.
+    ...(overrides.further_reading === undefined
+      ? {}
+      : { further_reading: overrides.further_reading }),
   };
 }
+
+/** The Import AI mockup's Further reading: the four linked pieces the summariser picked. */
+export const FURTHER_READING_FIXTURE: ReaderFurtherReading[] = [
+  {
+    url: 'https://example.org/papers/sim-to-real-dexterous-manipulation',
+    title: 'The sim-to-real gap in dexterous manipulation',
+    note: 'The paper behind the lead item — per-task numbers for the folding benchmark.',
+  },
+  {
+    url: 'https://example.net/essays/why-robotics-evals-dont-transfer',
+    title: 'Why most robotics evals don’t transfer',
+    note: 'An essay arguing the suite measures the simulator, not the policy.',
+  },
+  {
+    url: 'https://example.com/foldbench/v2-release-notes',
+    title: 'FoldBench v2 release notes',
+    note: 'The eval itself; skim it for the task list.',
+  },
+  {
+    url: 'https://example.org/replies/scale-the-simulator',
+    title: 'A sceptic’s reply to “scale the simulator”',
+    note: 'The counter-argument the author calls the best case against his own view.',
+  },
+];
 
 /**
  * One publication and one post per state the reading list renders: done with a canonical URL,
