@@ -260,13 +260,9 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **`reorderStory(ref, neighbourRef)`** is the only writer: an optimistic **swap** — `patchStory`
-  each of the two stories with the other's `priority` (capture the prior pair for rollback) →
-  `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
-  the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+- **`reorderStory` (neighbour swap), `moveStory`, `moveStoryInProject`** re-rank on screen at once,
+  then send through the store's **rank queue** (`lib/stores/rank-queue.ts`). The **view** picks the
+  visible neighbour for a swap.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -276,8 +272,11 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   (`topOfProjectPriority` / `projectMovePriority`) and SQL (`top_of_project_priority` /
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
-- `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
+- **A priority from the server reaches the store only via the queue** — responses and realtime
+  echoes alike (strip it from any other patch). Swaps are relative, so writes go one at a time in
+  click order; while any is outstanding the screen is ahead and incoming ranks are held; an older
+  `updated_at` is dropped. No per-row debounce: it reorders sends and loses them on unmount
+  (ALF-250).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
