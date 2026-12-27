@@ -34,6 +34,8 @@ printf "{\"transcript_path\":\"%s\"}" $D/projects/transcript.jsonl | node --no-w
   "session_id": "session_01FixtureRecorded",
   "repo": "ac3charland/alfred",
   "session_created_at": "2026-10-03T09:12:40.123Z",
+  "base_sha": "1a53004ba5c3d4b21793ec7d3956dcd84f559061",
+  "builder_sha": "529a3346a3b28fb2fea39c50132b4f450f34cd90",
   "prompt": "ALF-310: a fixture story\n\nImplement it, following `.claude/skills/implement-spec/SKILL.md`.",
   "skills": [
     {
