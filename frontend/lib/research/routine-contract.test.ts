@@ -16,6 +16,7 @@ jest.mock('server-only', () => ({}));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 const PROMPT = readFileSync(path.join(REPO_ROOT, 'routines/research/PROMPT.md'), 'utf8');
 const SKILL = readFileSync(path.join(REPO_ROOT, 'routines/research/SKILL.md'), 'utf8');
+const SUMMARY_PROMPT = readFileSync(path.join(REPO_ROOT, 'workers/src/reader/prompt.ts'), 'utf8');
 
 /** The post-id pattern the saved prompt tells the session to validate against. */
 function promptIdPattern(): RegExp {
@@ -70,5 +71,42 @@ describe('the research Routine contract', () => {
     expect(existsSync(path.join(REPO_ROOT, 'frontend/app/api/reader/research/[id]/route.ts'))).toBe(
       true,
     );
+  });
+
+  // A shopping request and an open question share one Routine and one delivery; only the skill
+  // tells them apart, so its branch and what an order link must be are pinned here.
+  it('has the skill tell a shopping request from an open question, falling back to a question', () => {
+    expect(SKILL).toContain('## Which kind of request');
+    expect(SKILL).toContain('**Shopping**');
+    expect(SKILL).toContain('**Question**');
+    expect(SKILL).toContain("If you can't tell, treat it as a question");
+  });
+
+  it('gives a shopping report its picks and its order links', () => {
+    const shape = SKILL.slice(
+      SKILL.indexOf('### A shopping request'),
+      SKILL.indexOf('## Delivery'),
+    );
+    for (const heading of ['## Bottom line', '## The picks', '## Where to order', '## Sources']) {
+      expect(shape).toContain(`\n${heading}\n`);
+    }
+  });
+
+  // The Worker's summariser finds the order links by this heading, in another package.
+  it('writes the order links under the heading the summariser looks for', () => {
+    expect(SUMMARY_PROMPT).toContain('has a "Where to order" section');
+    expect(SKILL).toContain('\n## Where to order\n');
+  });
+
+  // The summary's links are kept in the order the report first uses them, so a shop linked early
+  // would jump ahead of the first choice.
+  it('keeps shop links out of the report until the order section', () => {
+    expect(SKILL).toMatch(/Link a product's\s+order page only there/);
+  });
+
+  it('never lets an order link be guessed, disguised, or acted on', () => {
+    expect(SKILL).toMatch(/Never write an order URL\s+you haven't opened/);
+    expect(SKILL).toContain('no affiliate, shortened or redirect links');
+    expect(SKILL).toContain('Never buy, reserve, or add anything to a cart');
   });
 });
