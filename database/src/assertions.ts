@@ -41,7 +41,7 @@ const READER_CANDIDATES_OTHER_ACCOUNT = 'facade00-0000-4000-8000-000000000002';
  * GRANTs apply as `role` (not the superuser session), so this is what exercises the real
  * authorization a browser hits. The role names are code literals, never user input.
  */
-async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
+export async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
   await client.query(`set role ${role}`);
   try {
     return await fn();
@@ -3518,6 +3518,9 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     'comms: the 60-day sweep deletes messages and cascades verdicts but keeps example text; a purge nulls it (ALF-7)',
     async () => {
       const account = 'cccccccc-0000-4000-8000-000000000003';
+      // Earlier checks seed messages with fixed dates that age past 60 days; clear those first so
+      // the count below is this check's own.
+      await client.query(`select comm_sweep_expired(60)`);
       await client.query(
         `insert into comm_accounts (id, key, kind, label, home)
            values ($1, 'gmail-old', 'gmail', 'Old', 'worker')`,
