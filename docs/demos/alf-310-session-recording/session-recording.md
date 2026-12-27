@@ -1,3 +1,7 @@
+---
+branch: alf-382/replay-310-sonnet-medium
+---
+
 # ALF-310: sessions record their own metrics
 
 *2026-12-27T19:23:35.076Z*
