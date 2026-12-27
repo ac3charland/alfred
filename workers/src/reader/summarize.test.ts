@@ -33,6 +33,7 @@ function validSummary(): ReaderSummary {
       evidence: ['A 12× price drop against a 1.4× latency improvement.'],
       argument: 'Prices fell; latency did not; the hosting decision inverted.',
       who_should_read: 'Anyone choosing between hosted and self-run inference.',
+      further_reading: [],
     },
   };
 }
@@ -120,7 +121,8 @@ describe('summarizePost — the request', () => {
     const content = sentParams(spy).messages[0]?.content;
     expect(typeof content).toBe('string');
     const sent = typeof content === 'string' ? content : '';
-    expect(sent.split('--- post text ---\n', 2)[1]).toHaveLength(READER_MODEL_INPUT_CHARS);
+    const text = sent.split('--- post text ---\n', 2)[1]?.split('\n\n--- links ---', 1)[0];
+    expect(text).toHaveLength(READER_MODEL_INPUT_CHARS);
   });
 
   it('builds the client with the reader timeout and one retry', async () => {
@@ -382,5 +384,32 @@ describe('summarizePost — missing credentials', () => {
 
     expect(outcome).toMatchObject({ kind: 'systemic', reason: 'credentials' });
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('summarizePost — further reading', () => {
+  it('stores the URL behind a picked number, and nothing for a number the post never had', async () => {
+    const answer = validSummary();
+    answer.overview.further_reading = [
+      { link: 7, title: 'Invented', note: 'No such link.' },
+      { link: 1, title: 'The gap paper', note: 'The lead item.' },
+    ];
+    mockCreate().mockResolvedValue(fakeMessage(textContent(JSON.stringify(answer)), 'end_turn'));
+
+    const outcome = await summarizePost(
+      { ...post, html: '<p><a href="https://example.com/gap">the gap paper</a></p>' },
+      config,
+    );
+
+    expect(outcome).toMatchObject({
+      kind: 'done',
+      summary: {
+        overview: {
+          further_reading: [
+            { url: 'https://example.com/gap', title: 'The gap paper', note: 'The lead item.' },
+          ],
+        },
+      },
+    });
   });
 });

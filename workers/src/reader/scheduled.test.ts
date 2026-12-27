@@ -5,7 +5,7 @@ import { ESSAY_MESSAGE, PLAIN_TEXT_ONLY_MESSAGE, READ_IN_APP_MESSAGE } from './f
 import * as retention from './retention';
 import { READER_TICK_BUDGET_MS, runReaderRetention, runReaderTick } from './scheduled';
 import * as summarize from './summarize';
-import type { ReaderEnv, ReaderSummary, SummaryInput, SummaryOutcome } from './types';
+import type { ReaderEnv, StoredReaderSummary, SummaryInput, SummaryOutcome } from './types';
 
 const SUPABASE_URL = 'https://proj.supabase.co';
 const OAUTH_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -42,7 +42,7 @@ function without(
   return Object.fromEntries(entries) as unknown as ReaderEnv;
 }
 
-const SUMMARY: ReaderSummary = {
+const SUMMARY: StoredReaderSummary = {
   headline: 'Open port telemetry narrowed the routing spread',
   gist: 'Three ports published berth telemetry and the spread fell from $4.10 to $1.30 a tonne.',
   overview: {
@@ -731,7 +731,7 @@ describe('runReaderTick — the terminal patch', () => {
       gist: SUMMARY.gist,
       overview: SUMMARY.overview,
       model: 'claude-sonnet-5',
-      prompt_version: 1,
+      prompt_version: 2,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1387,6 +1387,8 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
       text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
       word_count: 10,
       html_extracted: true,
+      // Kept for its links, so the model and Re-summarise can read them.
+      html: ARTICLE_HTML,
       summary_state: 'pending',
       summarizing_since: NOW_ISO,
     });
@@ -1413,13 +1415,15 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
         receivedAt: NOW_ISO,
         wordCount: 10,
         text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+        html: ARTICLE_HTML,
+        canonicalUrl: 'https://www.worksinprogress.co/issue/quiet-cities',
       },
     ]);
     // The same terminal patch a newsletter gets, `model_called_at` included — which is what makes
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 1,
+      prompt_version: 2,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });
@@ -1775,6 +1779,46 @@ describe('runReaderTick — an Instapaper post retried', () => {
     await runReaderTick(env, NOW);
 
     expect(summarizedInputs(summarized)[0]).toMatchObject({ publication: 'Instapaper' });
+  });
+});
+
+describe('runReaderTick — the links a post is summarised with', () => {
+  it('hands the summariser a fresh newsletter’s HTML and address', async () => {
+    harness({ fresh: [worklistRow()], messages: [ESSAY_MESSAGE] });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    const [input] = summarizedInputs(summarized);
+    expect(input?.html).toContain('Every port keeps two sets');
+    expect(input?.canonicalUrl).toBe('https://open.substack.com/pub/harborline/p/the-grain-ledger');
+  });
+
+  it('reads a retried post’s HTML and address in the retry read it already makes', async () => {
+    const calls = harness({ retries: [retryRow({ html: '<p>kept</p>' })] });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(env, NOW);
+
+    const read = restCalls(calls, 'reader_posts', 'GET').find((call) =>
+      decodeURIComponent(call.url).includes('summarize_attempts'),
+    );
+    expect(decodeURIComponent(read?.url ?? '')).toContain(',html,');
+    expect(summarizedInputs(summarized)[0]).toMatchObject({
+      html: '<p>kept</p>',
+      canonicalUrl: 'https://harborline.substack.com/p/earlier',
+    });
+  });
+
+  it('keeps no HTML for an article past the ceiling, and sends the model none', async () => {
+    const huge = `<p>${'word '.repeat(210_000)}</p>`;
+    const calls = harness({ instapaper: { bookmarks: [bookmarkRow()], texts: { 11: huge } } });
+    const summarized = mockSummarize(DONE);
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'POST')[0])).not.toHaveProperty('html');
+    expect(summarizedInputs(summarized)[0]).not.toHaveProperty('html');
   });
 });
 

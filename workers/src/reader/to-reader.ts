@@ -24,7 +24,7 @@ import { htmlToText, truncateAtCodePointBoundary } from '../comms/email-text';
 import { InstapaperError } from '../instapaper/client';
 import type { InstapaperApi, InstapaperBookmark } from '../instapaper/types';
 import type { SupabaseEnv } from '../supabase';
-import { READER_TEXT_CHARS } from './extract';
+import { READER_HTML_CHARS, READER_TEXT_CHARS } from './extract';
 import { NO_READABLE_BODY } from './intake';
 import { type BookmarkedPost, insertPost } from './store';
 
@@ -217,6 +217,9 @@ export type BookmarkIntake =
       site: string | undefined;
       text: string;
       wordCount: number;
+      /** The text view's HTML, where it was small enough to keep. */
+      html: string | undefined;
+      url: string | undefined;
       archive: { ok: true } | { ok: false; error: unknown };
     }
   /** Stored as failed — Instapaper could make no text of it — and the archive attempted. */
@@ -254,17 +257,23 @@ export async function intakeBookmark(
     html === undefined ? { text: '', word_count: 0 } : articleText(html);
   const nowIso = now.toISOString();
   const readable = text !== '';
+  const url = articleUrl(bookmark.url);
+  // Kept for its links, under the same ceiling as a newsletter's markup. Never uploaded back: an
+  // article's send moves its bookmark, or saves it again by URL only.
+  const kept =
+    readable && html !== undefined && html.length <= READER_HTML_CHARS ? html : undefined;
 
   const inserted = await insertPost(env, {
     source: 'instapaper',
     instapaper_bookmark_id: bookmark.bookmarkId,
     title,
-    canonical_url: articleUrl(bookmark.url),
+    canonical_url: url,
     site,
     received_at: nowIso,
     text,
     word_count: wordCount,
     html_extracted: readable,
+    html: kept,
     // An article Instapaper had no text for is filed in the same insert, as the newsletter floor
     // is: its title and link stay in the list, and no model call is spent reaching the same end.
     ...(readable
@@ -275,5 +284,5 @@ export async function intakeBookmark(
 
   const archive = await archiveBookmark(api, bookmark.bookmarkId);
   if (!readable) return { kind: 'filed', archive };
-  return { kind: 'ready', id: inserted.id, title, site, text, wordCount, archive };
+  return { kind: 'ready', id: inserted.id, title, site, text, wordCount, html: kept, url, archive };
 }

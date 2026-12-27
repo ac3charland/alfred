@@ -39,6 +39,22 @@ export interface ReaderOverview {
   evidence: string[];
   argument: string;
   who_should_read: string;
+  /** Linked pieces worth reading in full. Optional: rows summarised under prompt v1 lack it. */
+  further_reading?: ReaderFurtherReading[] | undefined;
+}
+
+/** One stored Further reading item: a URL the post really contains, and why to open it. */
+export interface ReaderFurtherReading {
+  url: string;
+  title: string;
+  note: string;
+}
+
+/** The model's raw pick: a link by its number, never by its URL. */
+export interface ReaderFurtherReadingPick {
+  link: number;
+  title: string;
+  note: string;
 }
 
 /** One roster row: a publication the worklist view matches inbound mail against. */
@@ -179,6 +195,10 @@ export interface SummaryInput {
   receivedAt: string; // ISO, for the metadata block
   wordCount: number;
   text: string; // text already capped at READER_TEXT_CHARS; the summariser applies READER_MODEL_INPUT_CHARS
+  /** The post's HTML, where one is held: the only place its links can be read from. */
+  html?: string;
+  /** The post's own address, so it is never offered back as further reading. */
+  canonicalUrl?: string;
 }
 
 export interface SummaryConfig {
@@ -186,7 +206,17 @@ export interface SummaryConfig {
   model: string;
 }
 
+/** The model's answer, as parsed. */
 export interface ReaderSummary {
+  headline: string;
+  gist: string;
+  overview: Omit<ReaderOverview, 'further_reading'> & {
+    further_reading: ReaderFurtherReadingPick[];
+  };
+}
+
+/** The answer once normalised: what `reader_posts` holds. */
+export interface StoredReaderSummary {
   headline: string;
   gist: string;
   overview: ReaderOverview;
@@ -198,7 +228,7 @@ export interface SummaryUsage {
 }
 
 export type SummaryOutcome =
-  | { kind: 'done'; summary: ReaderSummary; usage?: SummaryUsage }
+  | { kind: 'done'; summary: StoredReaderSummary; usage?: SummaryUsage }
   /**
    * `explanation` carries the API's own `stop_details.explanation` when it supplied one — absent
    * when the response carried no explanation for the category, which the SDK types as possible.

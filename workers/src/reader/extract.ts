@@ -84,7 +84,8 @@ export interface ExtractedPost {
 }
 
 /** `<a … href="…" …>text</a>`, href quoted either way or bare, text non-greedy across newlines. */
-const ANCHOR = /<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))[^>]*>([\S\s]*?)<\/a>/gi;
+export const ANCHOR =
+  /<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))[^>]*>([\S\s]*?)<\/a>/gi;
 
 /** `<title>…</title>`, the fallback source for a post whose subject line was empty. */
 const HTML_TITLE = /<title[^>]*>([\S\s]*?)<\/title>/i;
@@ -180,25 +181,31 @@ interface Anchor {
 }
 
 /**
- * Every anchor whose href is a URL the owner can safely be sent to, in document order.
+ * One {@link ANCHOR} match's href, when it is a URL the owner can safely be sent to.
  *
  * `new URL` both parses and rejects: a relative path, a malformed href and a `javascript:` or
  * `mailto:` scheme all drop out here rather than downstream, so nothing past this function has to
  * remember that the value ends up in an `href`.
  */
+export function anchorUrl(match: readonly (string | undefined)[]): URL | undefined {
+  const href = decodeEntities(match[1] ?? match[2] ?? match[3] ?? '').trim();
+  if (href === '') return undefined;
+
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url : undefined;
+}
+
+/** Every anchor with such a URL, in document order. */
 function anchors(html: string): Anchor[] {
   const found: Anchor[] = [];
   for (const match of html.matchAll(ANCHOR)) {
-    const href = decodeEntities(match[1] ?? match[2] ?? match[3] ?? '').trim();
-    if (href === '') continue;
-
-    let url: URL;
-    try {
-      url = new URL(href);
-    } catch {
-      continue;
-    }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    const url = anchorUrl(match);
+    if (url === undefined) continue;
 
     found.push({
       url,

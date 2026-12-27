@@ -1,5 +1,6 @@
 import {
   READER_MAX_BULLETS,
+  READER_MAX_FURTHER_READING,
   READER_SUMMARY_SCHEMA,
   isReaderSummary,
   normalizeReaderSummary,
@@ -16,6 +17,7 @@ function validSummary(): ReaderSummary {
       evidence: ['Cites a 12× price drop against a 1.4× latency improvement over eighteen months.'],
       argument: 'Prices fell; latency did not; therefore the hosting decision inverted.',
       who_should_read: 'Anyone choosing between hosted and self-run inference this quarter.',
+      further_reading: [],
     },
   };
 }
@@ -37,7 +39,15 @@ describe('READER_SUMMARY_SCHEMA', () => {
 
     const overview = READER_SUMMARY_SCHEMA.properties.overview;
     expect(overview.additionalProperties).toBe(false);
-    expect(overview.required).toEqual(['novel_ideas', 'evidence', 'argument', 'who_should_read']);
+    expect(overview.required).toEqual([
+      'novel_ideas',
+      'evidence',
+      'argument',
+      'who_should_read',
+      'further_reading',
+    ]);
+    expect(overview.properties.further_reading.items.additionalProperties).toBe(false);
+    expect(overview.properties.further_reading.items.required).toEqual(['link', 'title', 'note']);
   });
 
   it('carries no maxItems or maxLength anywhere — a rejected keyword would be a 400 on every post', () => {
@@ -77,7 +87,7 @@ describe('isReaderSummary', () => {
     expect(isReaderSummary(without({ ...validSummary() }, key))).toBe(false);
   });
 
-  it.each(['novel_ideas', 'evidence', 'argument', 'who_should_read'])(
+  it.each(['novel_ideas', 'evidence', 'argument', 'who_should_read', 'further_reading'])(
     'rejects an overview missing %s',
     (key) => {
       const summary = validSummary();
@@ -137,7 +147,7 @@ describe('normalizeReaderSummary', () => {
     summary.overview.novel_ideas = Array.from({ length: 9 }, (_, index) => `idea ${String(index)}`);
     summary.overview.evidence = Array.from({ length: 7 }, (_, index) => `fact ${String(index)}`);
 
-    const trimmed = normalizeReaderSummary(summary);
+    const trimmed = normalizeReaderSummary(summary, []);
 
     expect(trimmed.overview.novel_ideas).toHaveLength(READER_MAX_BULLETS);
     expect(trimmed.overview.evidence).toHaveLength(READER_MAX_BULLETS);
@@ -147,15 +157,74 @@ describe('normalizeReaderSummary', () => {
 
   it('leaves a short list, the strings and the headline untouched', () => {
     const summary = validSummary();
-    expect(normalizeReaderSummary(summary)).toEqual(summary);
+    expect(normalizeReaderSummary(summary, [])).toEqual(summary);
   });
 
   it('returns a fresh object rather than mutating the parsed body', () => {
     const summary = validSummary();
     summary.overview.evidence = Array.from({ length: 8 }, () => 'fact');
 
-    normalizeReaderSummary(summary);
+    normalizeReaderSummary(summary, []);
 
     expect(summary.overview.evidence).toHaveLength(8);
+  });
+});
+
+function pick(link: number, title = `Piece ${String(link)}`) {
+  return { link, title, note: ' why ' };
+}
+
+describe('further_reading', () => {
+  const links = Array.from({ length: 14 }, (_, index) => ({
+    n: index + 1,
+    url: `https://example.com/${String(index + 1)}`,
+  }));
+
+  function stored(picks: ReturnType<typeof pick>[]) {
+    const summary = validSummary();
+    summary.overview.further_reading = picks;
+    return normalizeReaderSummary(summary, links).overview.further_reading;
+  }
+
+  it.each([
+    ['a link that is not an integer', { link: 1.5, title: 'a', note: 'b' }],
+    ['a link written as a string', { link: '1', title: 'a', note: 'b' }],
+    ['a URL in place of a number', { url: 'https://example.com', title: 'a', note: 'b' }],
+    ['a missing note', { link: 1, title: 'a' }],
+    ['a bare string', 'https://example.com'],
+  ])('rejects %s', (_label, item) => {
+    const summary = validSummary();
+    expect(
+      isReaderSummary({
+        ...summary,
+        overview: { ...summary.overview, further_reading: [item] },
+      }),
+    ).toBe(false);
+  });
+
+  it('accepts a well-formed pick', () => {
+    const summary = validSummary();
+    summary.overview.further_reading = [pick(1)];
+    expect(isReaderSummary(summary)).toBe(true);
+  });
+
+  it('turns numbers into the post’s own URLs, trimmed, in link order', () => {
+    expect(stored([pick(3, '  Third  '), pick(1)])).toEqual([
+      { url: 'https://example.com/1', title: 'Piece 1', note: 'why' },
+      { url: 'https://example.com/3', title: 'Third', note: 'why' },
+    ]);
+  });
+
+  it('drops unknown numbers, blank titles and repeats', () => {
+    expect(stored([pick(99), pick(0), pick(2, '  '), pick(2), pick(2, 'Again')])).toEqual([
+      { url: 'https://example.com/2', title: 'Piece 2', note: 'why' },
+    ]);
+  });
+
+  it('caps at ten after sorting, so the ten are the first the post links', () => {
+    const items = stored(Array.from({ length: 14 }, (_, index) => pick(14 - index)));
+
+    expect(READER_MAX_FURTHER_READING).toBe(10);
+    expect(items?.map((item) => item.url)).toEqual(links.slice(0, 10).map((link) => link.url));
   });
 });

@@ -80,6 +80,8 @@ export interface ReaderArticleInsert {
   text: string;
   word_count: number;
   html_extracted: boolean;
+  /** Instapaper's text-view HTML, kept for the links in it. */
+  html?: string | undefined;
   /**
    * `pending` with the lease taken, for an article with text to summarise; `failed` with its
    * reason, filed in the same insert, for one Instapaper could make no text of.

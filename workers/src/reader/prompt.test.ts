@@ -15,8 +15,8 @@ function post(overrides: Partial<SummaryInput> = {}): SummaryInput {
 }
 
 describe('READER_PROMPT_VERSION', () => {
-  it('is 1 — the wording this module ships with', () => {
-    expect(READER_PROMPT_VERSION).toBe(1);
+  it('is 2 — the wording that asks for further reading', () => {
+    expect(READER_PROMPT_VERSION).toBe(2);
   });
 });
 
@@ -117,7 +117,7 @@ describe('buildReaderRequest — the user turn', () => {
     const { user } = buildReaderRequest(post({ text: body }));
 
     const marker = '--- post text ---\n';
-    const sent = user.slice(user.indexOf(marker) + marker.length);
+    const sent = user.slice(user.indexOf(marker) + marker.length, user.indexOf('\n\n--- links'));
     expect(sent).toHaveLength(READER_MODEL_INPUT_CHARS);
   });
 
@@ -128,10 +128,82 @@ describe('buildReaderRequest — the user turn', () => {
     const { user } = buildReaderRequest(post({ text: body }));
 
     const marker = '--- post text ---\n';
-    const sent = user.slice(user.indexOf(marker) + marker.length);
+    const sent = user.slice(user.indexOf(marker) + marker.length, user.indexOf('\n\n--- links'));
     expect(sent).toHaveLength(READER_MODEL_INPUT_CHARS - 1);
     expect(sent).not.toContain('\uD83D');
     expect(/^a+$/u.test(sent)).toBe(true);
+  });
+});
+
+describe('buildReaderRequest — further reading', () => {
+  const HTML =
+    '<p>Start with <a href="https://example.com/gap">the gap paper</a>, then ' +
+    '<a href="https://example.com/reply">this reply</a>.</p>';
+
+  it('states both inclusion tests and the exclusions, and calls empty the common answer', () => {
+    const { system } = buildReaderRequest(post());
+
+    for (const phrase of [
+      'rests on it or engages it at length',
+      'link roundup and that item looks genuinely worth reading in full',
+      'pick the few items with real substance, not the list',
+      'passing citations',
+      'a single fact or number',
+      'definitions and reference pages',
+      'homepages and product pages',
+      'earlier posts',
+      'chrome',
+      'sponsors and ads',
+      'most posts warrant none or a few',
+      'An empty list is the right answer',
+      'Refer to links only by their numbers',
+    ]) {
+      expect(system).toContain(phrase);
+    }
+  });
+
+  it('never lets a roundup count wholesale', () => {
+    const lower = buildReaderRequest(post()).system.toLowerCase();
+
+    expect(lower).not.toContain('every item');
+    expect(lower).not.toContain('every link');
+    expect(lower).not.toContain('all the links');
+  });
+
+  it('marks each link where it sits and lists the URLs after the text', () => {
+    const { user, links } = buildReaderRequest(post({ html: HTML }));
+
+    expect(user).toContain(
+      '--- post text ---\nStart with the gap paper [1] , then this reply [2] .\n\n' +
+        '--- links ---\n[1] https://example.com/gap\n[2] https://example.com/reply',
+    );
+    expect(links.map((link) => link.n)).toEqual([1, 2]);
+  });
+
+  it('leaves the post’s own address out of the list', () => {
+    const { links } = buildReaderRequest(
+      post({ html: HTML, canonicalUrl: 'https://example.com/gap' }),
+    );
+
+    expect(links).toEqual([{ n: 1, url: 'https://example.com/reply' }]);
+  });
+
+  it('sends the stored text and “none” for a post with no HTML', () => {
+    const { user, links } = buildReaderRequest(post());
+
+    expect(user).toContain('Latency barely moved.\n\n--- links ---\nnone');
+    expect(links).toEqual([]);
+  });
+
+  it('gives the text the cap first, then whole link lines while they fit', () => {
+    const first = '[1] https://example.com/gap\n';
+    const padding = 'a'.repeat(READER_MODEL_INPUT_CHARS - first.length - 40);
+    const html = `<p>${padding} <a href="https://example.com/gap">x</a> <a href="https://example.com/reply">y</a></p>`;
+
+    const { user, links } = buildReaderRequest(post({ html }));
+
+    expect(user.endsWith('--- links ---\n[1] https://example.com/gap')).toBe(true);
+    expect(links).toEqual([{ n: 1, url: 'https://example.com/gap' }]);
   });
 });
 

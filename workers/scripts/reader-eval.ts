@@ -39,6 +39,7 @@ import { fetchAccessToken } from '../src/comms/gmail-oauth.ts';
 import { instapaperClient, instapaperCredentials } from '../src/instapaper/client.ts';
 import { type ExtractedPost, extractPost } from '../src/reader/extract.ts';
 import { READER_FIXTURES } from '../src/reader/fixtures/index.ts';
+import { numberLinks } from '../src/reader/links.ts';
 import { summarizePost } from '../src/reader/summarize.ts';
 import {
   NO_FOLDER_ERROR,
@@ -226,6 +227,8 @@ function toSummaryInput(post: ExtractedPost, publication: string): SummaryInput 
     receivedAt: post.received_at,
     wordCount: post.word_count,
     text: post.text,
+    ...(post.html === undefined ? {} : { html: post.html }),
+    ...(post.canonical_url === undefined ? {} : { canonicalUrl: post.canonical_url }),
   };
 }
 
@@ -242,6 +245,14 @@ function printExtraction(label: string, publication: string, post: ExtractedPost
   console.log(`  ${pad('canonical URL')}${post.canonical_url ?? 'none → mailbox'}`);
   console.log(`  ${pad('word count')}${String(post.word_count)}`);
   console.log(`  ${pad('html_extracted')}${String(post.html_extracted)}`);
+  printLinks(post.html, post.canonical_url);
+}
+
+/** The links Further reading is picked from, as the model is given them. */
+function printLinks(html: string | undefined, canonicalUrl: string | undefined): void {
+  const links = html === undefined ? [] : numberLinks(html, canonicalUrl).links;
+  console.log(`  ${pad('links')}${links.length === 0 ? 'none' : String(links.length)}`);
+  for (const { n, url } of links) console.log(`    [${String(n)}] ${url}`);
 }
 
 /** The dollars one call cost at list price, or undefined for a model this file has no price for. */
@@ -270,6 +281,12 @@ function printSummary(model: string, outcome: SummaryOutcome): void {
       if (overview.evidence.length === 0) console.log('    (none)');
       console.log(`  ${pad('argument')}${overview.argument}`);
       console.log(`  ${pad('who should read')}${overview.who_should_read}`);
+      console.log('  further reading');
+      for (const { title, note, url } of overview.further_reading ?? []) {
+        console.log(`    - ${title} — ${note}`);
+        console.log(`      ${url}`);
+      }
+      if ((overview.further_reading ?? []).length === 0) console.log('    (none)');
 
       break;
     }
@@ -413,6 +430,8 @@ async function runInstapaper(options: Options, apiKey: string): Promise<boolean>
     console.log(`  ${pad('site')}${site ?? '(none)'}`);
     console.log(`  ${pad('URL')}${articleUrl(bookmark.url) ?? '(none)'}`);
     console.log(`  ${pad('word count')}${String(wordCount)}`);
+    const url = articleUrl(bookmark.url);
+    printLinks(html, url);
 
     if (text === '') {
       console.log(
@@ -420,7 +439,15 @@ async function runInstapaper(options: Options, apiKey: string): Promise<boolean>
       );
     } else if (!options.dryRun) {
       const outcome = await summarizePost(
-        { publication, title, receivedAt, wordCount, text },
+        {
+          publication,
+          title,
+          receivedAt,
+          wordCount,
+          text,
+          ...(html === undefined ? {} : { html }),
+          ...(url === undefined ? {} : { canonicalUrl: url }),
+        },
         { apiKey, model: options.model },
       );
       printSummary(options.model, outcome);

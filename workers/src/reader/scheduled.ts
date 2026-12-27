@@ -293,6 +293,8 @@ function toSummaryInput(
     received_at: string;
     word_count: number;
     text: string;
+    html?: string | undefined;
+    canonical_url?: string | undefined;
   },
   publication: string,
 ): SummaryInput {
@@ -305,6 +307,8 @@ function toSummaryInput(
     receivedAt: post.received_at,
     wordCount: post.word_count,
     text: post.text,
+    ...(post.html === undefined ? {} : { html: post.html }),
+    ...(post.canonical_url === undefined ? {} : { canonicalUrl: post.canonical_url }),
   };
 }
 
@@ -490,6 +494,8 @@ async function prepareBookmark(
           receivedAt: context.now.toISOString(),
           wordCount: taken.wordCount,
           text: taken.text,
+          ...(taken.html === undefined ? {} : { html: taken.html }),
+          ...(taken.url === undefined ? {} : { canonicalUrl: taken.url }),
         },
         attempts: 0,
       };
