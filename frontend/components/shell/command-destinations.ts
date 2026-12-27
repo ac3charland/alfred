@@ -37,6 +37,7 @@ export type DestinationIcon =
   | 'rubric'
   | 'examples'
   | 'reader'
+  | 'docs'
   | 'wiki'
   | 'concepts'
   | 'entities'
@@ -122,12 +123,19 @@ const COMMS_DESTINATIONS: readonly Destination[] = [
 /**
  * The Reader module's three destinations, in the sidebar's own order — the reading list first
  * (the module's default view), then the archive and the publications roster. Their own group
- * for the same reason Comms gets one: a coherent set of module surfaces, not three more rows
- * bolted onto "Go to". All three share the `reader` icon token — the module has no per-surface
- * iconography yet.
+ * for the same reason Comms gets one: a coherent set of module surfaces, not more rows
+ * bolted onto "Go to". They share the `reader` icon token — the module has little per-surface
+ * iconography — except Specs & spikes, which wears its nav entry's.
  */
 const READER_DESTINATIONS: readonly Destination[] = [
   { id: 'reader-list', group: 'reader', label: 'Reading list', href: '/reader', icon: 'reader' },
+  {
+    id: 'reader-docs',
+    group: 'reader',
+    label: 'Specs & spikes',
+    href: '/reader/docs',
+    icon: 'docs',
+  },
   {
     id: 'reader-archive',
     group: 'reader',

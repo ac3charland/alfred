@@ -3,9 +3,8 @@ import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
-import { makeReaderPost } from '@/lib/reader/fixtures';
 import { useTasks } from '@/lib/stores/tasks-store';
-import type { Item, ReaderPostListItem } from '@/lib/types';
+import type { Item } from '@/lib/types';
 
 import { ReaderInboxCapture } from './inbox-capture';
 import { renderReader } from './test-helpers';
@@ -16,22 +15,8 @@ jest.mock('@/lib/api-client', () => ({
 }));
 const mockApi = jest.mocked(api);
 
-const PUBLICATION_ID = '00000000-0000-4000-8000-000000000001';
 const URL = 'https://importai.substack.com/p/import-ai-412';
-
-function post(overrides: Partial<Omit<ReaderPostListItem, 'overview'>> = {}): ReaderPostListItem {
-  const {
-    text: _text,
-    html: _html,
-    ...listItem
-  } = makeReaderPost(PUBLICATION_ID, {
-    title: 'Import AI 412: the eval that wouldn’t transfer',
-    author: 'Import AI',
-    canonical_url: URL,
-    ...overrides,
-  });
-  return listItem;
-}
+const NOTES = `From the Reader: “Import AI 412” — Import AI\n${URL}`;
 
 /** What the server answers a create with: the row it was sent, under a real id. */
 function echoCreate(): void {
@@ -52,13 +37,17 @@ function TaskTitles() {
   );
 }
 
-function renderCapture(row: ReaderPostListItem = post(), onClose: () => void = jest.fn()) {
+function renderCapture({ onClose = jest.fn() }: { onClose?: () => void } = {}) {
   return renderReader(
     <>
-      <ReaderInboxCapture post={row} onClose={onClose} />
+      <ReaderInboxCapture
+        sourceUrl={URL}
+        notes={NOTES}
+        placeholder="Something to do about this…"
+        onClose={onClose}
+      />
       <TaskTitles />
     </>,
-    [row],
   );
 }
 
@@ -87,7 +76,7 @@ describe('ReaderInboxCapture', () => {
     expect(mockApi.createItem).not.toHaveBeenCalled();
   });
 
-  it('adds the trimmed text as an unclassified item linked back to the post', async () => {
+  it('adds the trimmed text as an unclassified item with the link and notes it was given', async () => {
     echoCreate();
     const user = userEvent.setup();
     renderCapture();
@@ -102,22 +91,8 @@ describe('ReaderInboxCapture', () => {
         title: 'Ask Ana about sim-to-real',
         item_type: 'unclassified',
         source_url: URL,
-        notes: `From the Reader: “Import AI 412: the eval that wouldn’t transfer” — Import AI\n${URL}`,
+        notes: NOTES,
       }),
-    );
-  });
-
-  it('sends no source_url and a one-line note for a post with nowhere to link', async () => {
-    echoCreate();
-    const user = userEvent.setup();
-    renderCapture(post({ canonical_url: null, rfc822_message_id: null }));
-
-    await user.type(field(), 'Follow up{Enter}');
-
-    const sent = mockApi.createItem.mock.calls[0]?.[0];
-    expect(sent).not.toHaveProperty('source_url');
-    expect(sent?.notes).toBe(
-      'From the Reader: “Import AI 412: the eval that wouldn’t transfer” — Import AI',
     );
   });
 
@@ -176,7 +151,7 @@ describe('ReaderInboxCapture', () => {
   it('closes on Escape', async () => {
     const onClose = jest.fn();
     const user = userEvent.setup();
-    renderCapture(post(), onClose);
+    renderCapture({ onClose });
 
     await user.type(field(), 'never mind{Escape}');
 

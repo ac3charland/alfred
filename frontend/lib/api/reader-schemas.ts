@@ -207,3 +207,23 @@ export const sendFurtherReadingSchema = z
   .strict();
 
 export type SendFurtherReadingInput = z.infer<typeof sendFurtherReadingSchema>;
+
+/**
+ * Body for PATCH /api/reader/docs/[id] — a document's three marks, one per request for the reason
+ * {@link patchReaderPostSchema}'s are. `seen` is an open, which clears the Updated badge and marks
+ * nothing read.
+ */
+export const patchReaderDocSchema = z.union([
+  z.object({ read: z.boolean() }).strict(),
+  z.object({ seen: z.literal(true) }).strict(),
+  z.object({ resummarize: z.literal(true) }).strict(),
+]);
+
+export type PatchReaderDocInput = z.infer<typeof patchReaderDocSchema>;
+
+/** Body for POST /api/reader/docs/[id]/action-items — the ticked titles; a document has at most 8. */
+export const sendDocActionItemsSchema = z
+  .object({ titles: z.array(z.string().min(1)).min(1).max(8) })
+  .strict();
+
+export type SendDocActionItemsInput = z.infer<typeof sendDocActionItemsSchema>;

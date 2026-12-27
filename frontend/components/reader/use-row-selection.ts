@@ -1,0 +1,113 @@
+'use client';
+
+import * as React from 'react';
+
+import { readerHotkeyAction } from '@/lib/reader/hotkeys';
+
+/** No row is leaving — the shared empty set, so the derivation below allocates nothing. */
+const NO_EXITS: ReadonlySet<string> = new Set();
+
+export interface RowSelection {
+  /** The one row the keyboard is pointing at, or null. */
+  selectedId: string | null;
+  /** Point the keyboard at a row, or clear the selection. */
+  select: (id: string | null) => void;
+  /**
+   * A row has begun leaving. The selection moves to the row below it — the one that will occupy
+   * the same place once the collapse finishes — or is dropped when it was the last. A row leaving
+   * that was NOT the selected one (an archive clicked with the mouse) moves nothing.
+   */
+  onExit: (id: string) => void;
+}
+
+/**
+ * The one selection a list of Reader rows shares, and the keys that move it.
+ *
+ * Navigation and Escape live here rather than on a row, because they have to work when nothing
+ * is selected at all: `j` on a freshly loaded list selects the first row. The verbs are the
+ * selected ROW's, attached only while it holds the selection, so exactly one row-level listener
+ * exists however long the list is.
+ *
+ * `rows` is the drawn order, and its identity matters: hand the same array back until it changes.
+ */
+export function useRowSelection(rows: readonly { id: string }[]): RowSelection {
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  /**
+   * Rows whose exit has begun, and the list they began leaving. They are still drawn — that is
+   * what the collapse is for — but the keyboard must not be able to walk back onto one: the row
+   * is on its way out, and its verbs would act on something the list has already moved past.
+   *
+   * The flags are scoped to the exact list they were raised in, and read back only while the
+   * store is still handing that same list down — so they need no pruning: a new array drops
+   * them. Usually that array is the write settling, which is exactly when they should go (the
+   * row committed and is gone, or rolled back and is navigable again). But ANY store dispatch
+   * that rebuilds the rows clears them — an Open stamp on another row, a focus refresh — and one
+   * landing mid-collapse costs nothing: the collapse is the row's own state and finishes
+   * regardless, and a second archive on the row it forgot is refused by the row's `isExiting`
+   * guard rather than by this set.
+   */
+  const [exits, setExits] = React.useState<{
+    from: readonly { id: string }[];
+    ids: ReadonlySet<string>;
+  }>({ from: rows, ids: NO_EXITS });
+  const exitingIds = exits.from === rows ? exits.ids : NO_EXITS;
+
+  // The order `j`/`k` walk: the drawn rows minus the ones on their way out, so navigation can
+  // never disagree with the page and never lands on a row that is leaving.
+  const orderedIds = React.useMemo(
+    () => rows.map((row) => row.id).filter((id) => !exitingIds.has(id)),
+    [rows, exitingIds],
+  );
+
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Already spent by a focused control: an arrow that opened a menu must not also move the row.
+      if (event.defaultPrevented) return;
+
+      const action = readerHotkeyAction(event);
+      if (action === undefined) return;
+
+      if (action === 'deselect') {
+        setSelectedId(null);
+        return;
+      }
+      if (action !== 'next' && action !== 'previous') return;
+
+      event.preventDefault();
+      setSelectedId((current) => {
+        if (orderedIds.length === 0) return current;
+        const index = current === null ? -1 : orderedIds.indexOf(current);
+        // A first press lands on the top row whichever direction it was; after that the ends
+        // hold rather than wrap, so a held key can't cycle the list forever. A selection that
+        // is not in the navigable list — nothing selected, or a row part-way out — is the same
+        // case: the next press starts again from the top.
+        if (index === -1) return orderedIds[0] ?? null;
+        const step = action === 'next' ? 1 : -1;
+        const next = Math.min(Math.max(index + step, 0), orderedIds.length - 1);
+        return orderedIds[next] ?? current;
+      });
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [orderedIds]);
+
+  const onExit = React.useCallback(
+    (id: string) => {
+      setExits((current) => ({
+        from: rows,
+        ids: new Set(current.from === rows ? current.ids : []).add(id),
+      }));
+      setSelectedId((current) => {
+        if (current !== id) return current;
+        const index = orderedIds.indexOf(id);
+        return orderedIds[index + 1] ?? null;
+      });
+    },
+    [orderedIds, rows],
+  );
+
+  return { selectedId, select: setSelectedId, onExit };
+}
