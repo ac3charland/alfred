@@ -91,7 +91,8 @@ function samePrices(a: Rate, b: Rate): boolean {
  *
  * A model listed twice at different prices (tiered by prompt length, say) is left out: a
  * session's token totals can't say which price applied, and an unpriced session is visible where
- * a mispriced one is not.
+ * a mispriced one is not. A model the history already prices keeps that price, like any model
+ * missing from a fetch.
  */
 export function parsePricingPage(markdown: string, known: ReadonlySet<string>): Rates | ParseError {
   const lines = markdown.split('\n');

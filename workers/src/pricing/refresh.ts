@@ -81,6 +81,8 @@ export async function runPriceRefresh(env: SupabaseEnv, _now: Date): Promise<Pri
   try {
     return await refresh(env);
   } catch (error) {
-    return { outcome: 'failed', reason: error instanceof Error ? error.message : String(error) };
+    // An error can quote a whole response body, and each run logs exactly one line.
+    const message = error instanceof Error ? error.message : String(error);
+    return { outcome: 'failed', reason: message.replaceAll(/\s+/g, ' ').slice(0, 200) };
   }
 }

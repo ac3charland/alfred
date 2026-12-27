@@ -138,6 +138,17 @@ describe('runPriceRefresh', () => {
     expect(await runPriceRefresh(ENV, NOW)).toEqual({ outcome: 'failed', reason });
   });
 
+  it('keeps a failure to one short line, whatever the error body holds', async () => {
+    stub({ rpcStatus: 502, appended: `<html>\n  <body>\n${'Bad gateway '.repeat(100)}</body>` });
+
+    const summary = await runPriceRefresh(ENV, NOW);
+
+    if (summary.outcome !== 'failed') throw new Error(summary.outcome);
+    expect(summary.reason).not.toContain('\n');
+    expect(summary.reason).toHaveLength(200);
+    expect(summary.reason).toContain('failed: 502');
+  });
+
   it('reports a network failure instead of throwing', async () => {
     spyOnFetch().mockRejectedValue(new TypeError('fetch failed'));
 
