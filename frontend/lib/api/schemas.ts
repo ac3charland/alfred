@@ -828,6 +828,67 @@ export const ledgerRowsSchema = z
     message: 'a batch may name each session_id once',
   });
 
+const tokenCount = z.number().int().nonnegative();
+
+/** One model's usage in a recorded session. */
+const modelUsageSchema = z.strictObject({
+  requests: tokenCount,
+  input: tokenCount,
+  output: tokenCount,
+  cache_read: tokenCount,
+  cache_write_5m: tokenCount,
+  cache_write_1h: tokenCount,
+  web_search: tokenCount,
+});
+
+const RECORDED_USAGE_KEYS = [
+  'input_tokens',
+  'output_tokens',
+  'cache_read_tokens',
+  'cache_write_tokens',
+  'subagent_count',
+  'usage_by_model',
+] as const;
+
+/**
+ * POST /api/code/sessions/record — one write from the recording hook. A field it doesn't know is
+ * left out, not sent as null. Strict, so `cost_usd` (alfred prices the usage itself) and
+ * `prompt_source` (the database stamps `recorded`) are refused. The usage columns arrive
+ * together or not at all: they replace each other as one group.
+ */
+export const recordedRowSchema = z
+  .strictObject({
+    event: z.enum(['session-start', 'stop']),
+    session_id: z.string().regex(/^session_[A-Za-z0-9]+$/),
+    repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+    session_created_at: z.iso.datetime({ offset: true }).optional(),
+    base_sha: z.string().optional(),
+    builder_sha: z.string().optional(),
+    prompt: z.string().optional(),
+    ref: z.string().optional(),
+    skills: z.array(z.strictObject({ path: z.string().min(1), blob_sha: ledgerText })).optional(),
+    model: z.string().optional(),
+    served_model: z.string().optional(),
+    effort_level: z.string().optional(),
+    input_tokens: tokenCount.optional(),
+    output_tokens: tokenCount.optional(),
+    cache_read_tokens: tokenCount.optional(),
+    cache_write_tokens: tokenCount.optional(),
+    subagent_count: tokenCount.optional(),
+    usage_by_model: z
+      .strictObject({
+        main: z.record(z.string(), modelUsageSchema),
+        subagents: z.record(z.string(), modelUsageSchema),
+      })
+      .optional(),
+    warnings: z.array(z.enum(['start_unrecorded', 'subagents_unreadable'])),
+  })
+  .refine((row) => new Set(RECORDED_USAGE_KEYS.map((key) => row[key] === undefined)).size === 1, {
+    message: 'send every usage field or none',
+  });
+
+export type RecordedRow = z.infer<typeof recordedRowSchema>;
+
 // ---------------------------------------------------------------------------
 // Comms (the communication firewall)
 //

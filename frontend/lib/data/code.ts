@@ -1,7 +1,7 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
-import type { ListEpicsQuery } from '@/lib/api/schemas';
+import type { ListEpicsQuery, RecordedRow } from '@/lib/api/schemas';
 import type { Database } from '@/lib/database.types';
 import type { MeasuredProject } from '@/lib/github/config';
 import { createClient } from '@/lib/supabase/server';
@@ -219,4 +219,9 @@ export async function listLedgerEpics(
     .eq('project_id', projectId)
     .order('ref_number', { ascending: true })
     .overrideTypes<LedgerEpic[], { merge: false }>();
+}
+
+/** One write from the session-recording hook; the RPC owns the merge and prices the usage. */
+export async function recordCodeSession(supabase: SupabaseClient<Database>, row: RecordedRow) {
+  return supabase.rpc('record_code_session', { p_row: row });
 }

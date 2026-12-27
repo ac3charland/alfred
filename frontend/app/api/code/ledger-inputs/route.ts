@@ -11,7 +11,7 @@ import { findProjectByRepo, listLedgerEpics, listLedgerStories } from '@/lib/dat
 // notes included, the prompt's context) and its epics.
 //
 // The ledger key OR the owner's session (`resolveLedgerClient`); the ingest key is refused. The
-// backfill session reads untrusted text, so its credential reaches only the two ledger routes.
+// backfill session reads untrusted text, so its credential reaches only the session-ledger routes.
 // ---------------------------------------------------------------------------
 
 export async function GET(request: Request): Promise<Response> {

@@ -107,7 +107,7 @@ function digest(value: string): Buffer {
  *
  * A credential of its own rather than the ingest key: the ledger backfill runs in a Claude
  * session that reads untrusted text (PR descriptions, other sessions' titles), so the key it
- * holds must reach nothing but the two ledger routes. Only those routes call this, and no other
+ * holds must reach nothing but the three ledger routes. Only those routes call this, and no other
  * route accepts it. An empty/unset `LEDGER_API_KEY` rejects every keyed call.
  */
 export function validateLedgerKey(request: Request): boolean {
@@ -120,7 +120,7 @@ export function validateLedgerKey(request: Request): boolean {
 }
 
 /**
- * Resolves the Supabase client for the two session-ledger routes: the admin client for a valid
+ * Resolves the Supabase client for the session-ledger routes: the admin client for a valid
  * ledger key (a keyed caller carries no cookie), else the signed-in owner's session client, else
  * a 401 Response. The ingest key is deliberately not accepted here.
  */
