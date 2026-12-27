@@ -120,27 +120,7 @@ https://alfred-six-gamma.vercel.app/comms
 https://alfred-six-gamma.vercel.app/reader
 ```
 
-The tick wiring: DIGEST_TIME parsing, the digest branch, the no-model path, a failed facts read, a retry rebuilding the text, and the per-kind subrequest budget. The claim window, once-per-date, retry/abandon and DST behaviour run against real Postgres in `npm run test:integration -w database` (check:slow).
-
-```bash
-npm run --silent test -w workers -- src/notify/tick.test.ts -t 'morning digest' --json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{for(const t of JSON.parse(s).testResults[0].assertionResults.filter(a=>a.status!=='pending'))console.log((t.status==='passed'?'✓ ':'✕ ')+t.title)})"
-```
-
-```output
-✓ passes DIGEST_TIME to the claim, and leaves it out when blank
-✓ logs a malformed DIGEST_TIME (7:00), turns the digest off, and still sends the other pings
-✓ logs a malformed DIGEST_TIME (24:00), turns the digest off, and still sends the other pings
-✓ logs a malformed DIGEST_TIME (07:60), turns the digest off, and still sends the other pings
-✓ logs a malformed DIGEST_TIME (07:00:00), turns the digest off, and still sends the other pings
-✓ logs a malformed DIGEST_TIME (seven), turns the digest off, and still sends the other pings
-✓ reads DIGEST_TIME as HH:MM on a 24-hour clock
-✓ builds the digest from the facts and the opener, sends it, and records what was sent
-✓ sends the no-model form on the same tick when the opener fails, counting nothing
-✓ logs an unreadable plan and still sends, as if no plan covered today
-✓ counts a failed facts read as an attempt and sends nothing for it
-✓ rebuilds on a retry, so the recorded text is the one that finally went out
-✓ starts a digest only when its own worst case (6) still fits the budget
-```
+The tick wiring (DIGEST_TIME parsing, the digest branch, the no-model path, a failed facts read, a retry rebuilding the text, the per-kind subrequest budget) is pinned in `workers/src/notify/tick.test.ts`. The claim window, once-per-date, retry/abandon and DST behaviour run against real Postgres in the database integration suite.
 
 The other half of the plan rule: when the newest plan covers today, its lines and theme go **into the model's input** (not the list). This is the exact JSON the opener call is handed for the Normal state — the same capped values the lists render:
 
@@ -219,18 +199,38 @@ npm run --silent digest:preview -w workers -- normal --opener-input 2>/dev/null
 }
 ```
 
-**Retries are prompt and at most once** (all ping kinds). A failed send is released with its attempt count, so the 07:00 failure retries at 07:01 rather than 07:05. Claims a tick never reached, or stopped on (429, systemic), are released in one PATCH. The one claim never released is a ping Telegram accepted but that failed to record: its lease runs out and `claim_notifications` abandons it rather than send it twice. The Worker side:
+**Delivery is at most once** (all ping kinds). A send Telegram refuses is released with its attempt count and retried on the next tick. A send with no answer (a timeout, a network failure, a 5xx) may have been delivered, so it is abandoned and never resent. Claims a tick never reached, or stopped on (429, systemic), are released in one PATCH. A claim accepted but not recorded stays leased until `claim_notifications` abandons it. The Worker side, with a refused and an unanswered send among three due pings:
 
 ```bash
-npm run --silent test -w workers -- src/notify/tick.test.ts -t 'release|429|5xx|401|retried' --json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{for(const t of JSON.parse(s).testResults[0].assertionResults.filter(a=>a.status!=='pending'))console.log((t.status==='passed'?'✓ ':'✕ ')+t.title)})"
+node --import ./workers/scripts/ts-resolve.mjs docs/demos/telegram-duplicate-sends/harness.ts outcomes 2>/dev/null
 ```
 
 ```output
-✓ stops at a 429 without counting an attempt, leaving the rest for the next tick
-✓ counts a 5xx as an attempt and carries on to the next claim
-✓ aborts on a 401 with a banner and counts no attempt
-✓ never releases a ping Telegram accepted but that failed to record, so it is never resent
-✓ reports a release that fails without throwing
+tick 15:00
+  telegram <- Due 2:58 PM | Book flights
+  telegram -> 409
+  telegram <- Due 2:59 PM | Call the dentist
+  telegram -> 502
+  claimed 3, sent 0
+  failure task_due <id>: HTTP 409: Conflict
+  failure task_due <id>: not resent, Telegram may have it — HTTP 502: Bad Gateway
+tick 15:01
+  telegram <- Due 2:58 PM | Book flights
+  telegram -> 200
+  telegram <- Due 3:00 PM | Email Sam
+  telegram -> 200
+  claimed 2, sent 2
+tick 15:06
+  claimed 0, sent 0
+
+  row  Book flights: sent=true abandoned=false attempts=1 last_error=HTTP 409: Conflict
+  row  Call the dentist: sent=false abandoned=true attempts=1 last_error=HTTP 502: Bad Gateway
+  row  Email Sam: sent=true abandoned=false attempts=0 last_error=-
+
+In the owner's chat: 3 message(s)
+  Due 2:59 PM | Call the dentist
+  Due 2:58 PM | Book flights
+  Due 3:00 PM | Email Sam
 ```
 
 The database side runs in `npm run test:integration -w database`: *a leased claim is never re-handed: released, it retries next tick; expired, it is abandoned*, and the 07:00-fail / 07:01-retry digest case.

@@ -15,8 +15,8 @@
  *          throwaway PostgreSQL carrying every migration.
  *   local  `windows` marks each claim sent by hand, where the Worker would after Telegram accepted
  *          it. `tick` swaps the global fetch: Supabase REST calls become the same SQL against that
- *          database (the RPC call, and the PATCH of one notifications row), and each Telegram send
- *          is answered from a script (200, 400, 502, 429, 401), since no real chat is reachable.
+ *          database (the RPC call, and the PATCHes of notifications rows), and each Telegram send
+ *          is answered from a script (200, 400, 409, 429, 401), since no real chat is reachable.
  */
 import process from 'node:process';
 
