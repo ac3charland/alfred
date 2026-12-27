@@ -347,6 +347,24 @@ describe('CommsQueueView — conversations on the shelf', () => {
     expect(screen.getByRole('button', { name: /Last night/ })).toBeInTheDocument();
   });
 
+  it('calls an unnamed group by its members, naming each person once', async () => {
+    const chat = {
+      tier: 'fyi' as const,
+      thread_key: 'group',
+      participants: ['+15550000001', '+15550000002', '+15550000003', '+15550000004'],
+    };
+    await openShelf(
+      [
+        { ...row({ ...chat, sender_handle: '+15550000001', sender_name: 'Sam' }) },
+        { ...row({ ...chat, sender_handle: '+15550000002', sender_name: 'Sam' }) },
+        { ...row({ ...chat, sender_handle: '+15550000003', sender_name: 'Kit' }) },
+      ].map((message) => ({ ...message, account_id: PHONE.id })),
+      [PHONE],
+    );
+
+    expect(screen.getByTestId('comms-conversation')).toHaveTextContent('Sam, Kit +1· iMessage');
+  });
+
   it('opens on a click to show its messages newest first, and closes on another', async () => {
     const { user } = await openShelf(thread());
 
@@ -412,7 +430,21 @@ describe('CommsQueueView — conversations on the shelf', () => {
     expect(header()).toHaveTextContent('3 messages');
   });
 
-  it('drops a promoted message from the count and stays open, then plays as a plain row', async () => {
+  it('closes when its oldest message is promoted, leaving that message selected', async () => {
+    jest.mocked(api).changeCommTier.mockReturnValue(new Promise(() => {}));
+    const { user } = await openShelf(thread());
+    await user.click(header());
+
+    await promote(user, /Who is coming/);
+
+    expect(screen.getByRole('button', { name: /2 messages/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(selectedRow()).toHaveTextContent('Who is coming?');
+  });
+
+  it('drops a promoted message from the count and stays open, then draws a plain row', async () => {
     jest.mocked(api).changeCommTier.mockReturnValue(new Promise(() => {}));
     const { user } = await openShelf(thread());
     await user.click(header());

@@ -119,8 +119,9 @@ export function rowMarkerKinds(
 
 /**
  * The chips a collapsed shelf conversation shows: each one any of its messages carries, with how
- * many do. Expiry is left out — an old enough conversation's first message always has it, so up
- * here it would say nothing about which message is about to go.
+ * many do. Priority describes the sender, so it is never counted past one. Expiry is left out —
+ * an old enough conversation's first message always has it, so up here it would say nothing about
+ * which message is about to go.
  */
 export function rollUpMarkers(
   messages: CommMessage[],
@@ -129,6 +130,9 @@ export function rollUpMarkers(
 ): { kind: RowMarkerKind; count: number }[] {
   const kinds = messages.flatMap((message) => rowMarkerKinds(message, people, now, true));
   return ROW_MARKER_ORDER.filter((kind) => kind !== 'expiry' && kinds.includes(kind)).map(
-    (kind) => ({ kind, count: kinds.filter((carried) => carried === kind).length }),
+    (kind) => ({
+      kind,
+      count: kind === 'priority' ? 1 : kinds.filter((carried) => carried === kind).length,
+    }),
   );
 }

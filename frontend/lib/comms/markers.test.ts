@@ -147,7 +147,8 @@ describe('rollUpMarkers', () => {
 
     expect(rollUpMarkers([everything(), plain, everything()], [DANA], NOW)).toEqual([
       { kind: 'rerun-pending', count: 2 },
-      { kind: 'priority', count: 2 },
+      // About the sender, so two messages from one make it no more so.
+      { kind: 'priority', count: 1 },
       { kind: 'unjudged', count: 2 },
       { kind: 'attachment', count: 2 },
       { kind: 'decode-failed', count: 2 },

@@ -51,7 +51,8 @@ export const COMMS_PAGE_SIZE = 1000;
 export const COMMS_MAX_PAGES = 50;
 
 /**
- * How many verdict ids one `in.()` request may carry.
+ * How many ids one `in.()` request may carry — verdict ids, and the message ids a shelf
+ * completion fetches.
  *
  * The snapshot asks for the CURRENT verdict behind every message it returns — during a classifier
  * outage or a long unjudged backlog that can still run to thousands of ids. An
@@ -346,8 +347,8 @@ async function readWatched(
 
 /**
  * The Comms queue's snapshot: every account, everything above FYI, the newest `shelfLimit` shelf
- * rows (and the rest of their conversations), the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
- * classifier's own health. The shell seeds from it; `GET /api/comms/snapshot` re-reads it whenever
+ * rows (and the rest of their conversations), the shelf's and the Reader's counts, the verdicts
+ * behind the rows returned, and the classifier's own health. The shell seeds from it; `GET /api/comms/snapshot` re-reads it whenever
  * a tab may have missed something, and to load more of the shelf.
  *
  * Verdicts are read by `id` from the messages' `verdict_id` — the CURRENT verdict for each

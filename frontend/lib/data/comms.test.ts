@@ -188,7 +188,7 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
   return { client: { from } as never, calls };
 }
 
-/** Which of the snapshot's five `comm_messages` reads a request is. */
+/** Which of the snapshot's `comm_messages` reads a request is. */
 function messageRead(
   query: RecordedQuery,
 ): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' | 'threads' | 'completion' {

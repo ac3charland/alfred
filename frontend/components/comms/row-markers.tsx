@@ -98,8 +98,7 @@ export function ConversationMarkers({
   now: Date;
 }) {
   const chips = rollUpMarkers(messages, people, now).flatMap(({ kind, count }) =>
-    // Priority describes the sender, not a message, so counting it would say nothing.
-    kind === 'expiry' ? [] : [markerChip(kind, kind === 'priority' ? 1 : count)],
+    kind === 'expiry' ? [] : [markerChip(kind, count)],
   );
   return <ChipRow chips={chips} />;
 }

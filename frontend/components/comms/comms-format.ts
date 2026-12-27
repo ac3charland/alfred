@@ -124,7 +124,7 @@ export function conversationWho(
           (sent === undefined ? handle : senderLabel(sent, people))
         );
       });
-      return fewNames(members);
+      return fewNames([...new Set(members)]);
     }
   }
   return fewNames(senderLabels(messages, people));
