@@ -2324,7 +2324,7 @@ describe('code-store', () => {
         expect(order()).toEqual(['ALF-2', 'ALF-3', 'ALF-1']);
       });
 
-      it('sends one burst at a time, so the server applies the swaps in the order they were clicked', async () => {
+      it('sends one write at a time, so a later burst cannot overtake an earlier one', async () => {
         const reply = deferredReply();
         mockReorderCode.mockReturnValueOnce(reply.promise).mockResolvedValue([]);
         const { click, commit } = renderRanking();
@@ -2400,6 +2400,89 @@ describe('code-store', () => {
         });
 
         expect(order()).toEqual(['ALF-2', 'ALF-1', 'ALF-3']);
+      });
+
+      it('sends swaps from different rows in the order they were clicked, not the order their debounces end', async () => {
+        mockReorderCode.mockResolvedValue([]);
+        const { click, commit } = renderRanking();
+
+        const one = click('ALF-1', 'ALF-2');
+        const two = click('ALF-3', 'ALF-1');
+        const three = click('ALF-1', 'ALF-2');
+        // ALF-3's row goes quiet first, but ALF-1 was clicked before it.
+        await commit(two);
+        expect(mockReorderCode).not.toHaveBeenCalled();
+        await settle(() => {
+          void commit(one, three);
+        });
+
+        expect(mockReorderCode.mock.calls).toEqual([
+          ['ALF-1', 'ALF-2'],
+          ['ALF-3', 'ALF-1'],
+          ['ALF-1', 'ALF-2'],
+        ]);
+      });
+
+      it("an echo arriving after every reply never moves a row: the server's ranks are re-read", async () => {
+        mockReorderCode.mockResolvedValue([rankRow('i1', 2), rankRow('i2', 1)]);
+        mockListCode.mockResolvedValue([
+          { ...first, priority: 2 },
+          { ...second, priority: 1 },
+          third,
+        ]);
+        const { click, commit, order } = renderRanking();
+        await commit(click('ALF-1', 'ALF-2'));
+        const seen: string[] = [];
+
+        // Realtime is slow: this is the echo of a state ALF-1 has since left.
+        await settle(() => {
+          mockRealtimeHandler?.({ new: rankRow('i1', 1) });
+          seen.push(order().join(' '));
+        });
+
+        expect(seen).toEqual(['ALF-2 ALF-1 ALF-3']);
+        expect(order()).toEqual(['ALF-2', 'ALF-1', 'ALF-3']);
+        expect(mockListCode).toHaveBeenCalledTimes(1);
+      });
+
+      it('a re-rank made elsewhere still reaches an idle tab', async () => {
+        mockListCode.mockResolvedValue([first, second, { ...third, priority: 0 }]);
+        const { order } = renderRanking();
+
+        await settle(() => {
+          mockRealtimeHandler?.({ new: rankRow('i3', 0) });
+        });
+
+        expect(order()).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
+      });
+
+      it('a reply numbered on a different scale moves nothing until the whole ranking is read', async () => {
+        // The server respaced before this jump, so the moved row comes back on the new scale.
+        mockMoveCode.mockResolvedValue([rankRow('i3', 2.5)]);
+        let answer!: (rows: CodeStory[]) => void;
+        mockListCode.mockReturnValue(
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+        );
+        const { order, result } = renderRanking();
+
+        act(() => {
+          result.current.actions.applyMoveOptimistic('ALF-3', true);
+        });
+        await settle(() => {
+          void result.current.actions.commitMove('ALF-3', true, 3);
+        });
+        expect(order()).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
+
+        await settle(() => {
+          answer([
+            { ...first, priority: 3 },
+            { ...second, priority: 4 },
+            { ...third, priority: 2.5 },
+          ]);
+        });
+        expect(order()).toEqual(['ALF-3', 'ALF-1', 'ALF-2']);
       });
 
       it('a jump waits its turn behind a swap, and its pending click survives the swap’s reply', async () => {
@@ -2486,10 +2569,11 @@ describe('code-store', () => {
         expect(mockMoveCode).not.toHaveBeenCalled();
       });
 
-      it('commitMove sends the call and reconciles from the returned row', async () => {
+      it('commitMove sends the call, and reads the ranking when the server ranked the row elsewhere', async () => {
         mockMoveCode.mockResolvedValue([
           makeSavedSidecar({ item_id: 'i3', ref: 'ALF-3', priority: -1 }),
         ]);
+        mockListCode.mockResolvedValueOnce([a, b, { ...c, priority: -1 }]);
         const { result } = renderHook(
           () => ({
             actions: useCodeActions(),

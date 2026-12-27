@@ -13,6 +13,7 @@ jest.mock('@/lib/api-client');
 const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
+const mockListCode = jest.mocked(api.listCode);
 // The PR-ratio card fetches through the same seam. It now lives on the Dashboard, but the mock
 // stays: answering it here proves the card is gone from this view because it was REMOVED, not
 // because an unstubbed fetch happened to leave it unrendered.
@@ -457,6 +458,11 @@ describe('Backlog', () => {
     it('jumps to the bottom of its project via the double-down chevron, INSTANTLY, calling moveCodeInProject', async () => {
       const user = userEvent.setup();
       mockMoveCodeInProject.mockResolvedValue([makeSidecar('a', 25)]);
+      mockListCode.mockResolvedValueOnce([
+        makeStory('a', { priority: 25 }),
+        makeStory('other', { priority: 20, project_id: 'p2', epic_id: 'e2', ref: 'RLP-1' }),
+        makeStory('c', { priority: 30 }),
+      ]);
       seedTwoProjects();
 
       await user.click(screen.getByRole('button', { name: 'Move ALF-a to bottom of project' }));
@@ -466,7 +472,7 @@ describe('Backlog', () => {
       expect(rowOrder()).toEqual(['RLP-1', 'ALF-c', 'ALF-a']);
       expect(mockMoveCode).not.toHaveBeenCalled();
 
-      // Only the network SYNC is debounced (backlog-row.tsx). Once it lands, the reconciled
+      // Only the network SYNC is debounced (backlog-row.tsx). Once it lands, the re-read
       // priority (25) corrects the order — a moves back ahead of c, still behind the other
       // project's story, which never moved.
       await waitFor(() => {

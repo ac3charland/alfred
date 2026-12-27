@@ -261,7 +261,8 @@ function DetailBody({
       </div>
 
       <div className="mt-5 flex flex-col gap-5 border-t border-border/60 pt-4">
-        <PriorityControls story={story} />
+        {/* Keyed so that switching stories sends the old one's pending jump before this one's. */}
+        <PriorityControls key={story.item_id} story={story} />
         <ManualControls story={story} />
       </div>
     </>

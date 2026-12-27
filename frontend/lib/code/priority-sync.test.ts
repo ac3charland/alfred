@@ -23,14 +23,14 @@ describe('createPrioritySync', () => {
     const sync = createPrioritySync(reread);
 
     sync.markStale();
-    await sync.send([], done);
+    await sync.send('a', done);
     await flush();
     sync.hold('click');
     release();
     await flush();
     expect(applied).toEqual([]);
 
-    await sync.send(['click'], done);
+    await sync.send('click', done);
     await flush();
     expect(applied).toEqual(['read after the click']);
   });
@@ -41,25 +41,64 @@ describe('createPrioritySync', () => {
     const next = jest.fn(done);
 
     sync.markStale();
-    await expect(sync.send([], () => Promise.reject(new Error('lost')))).rejects.toThrow('lost');
-    await sync.send([], next);
+    await expect(sync.send('a', () => Promise.reject(new Error('lost')))).rejects.toThrow('lost');
+    await sync.send('b', next);
     await flush();
 
     expect(next).toHaveBeenCalledTimes(1);
-    expect(sync.isAhead()).toBe(false);
   });
 
-  it('counts an unsent click and another write as ahead, but not a write’s own reply', async () => {
-    const sync = createPrioritySync(() => Promise.resolve(() => {}));
-    sync.hold('click');
-    expect(sync.isAhead(1)).toBe(true);
+  it('does not re-read while a re-rank is unsent or a write unanswered', async () => {
+    const reread = jest.fn(() => Promise.resolve(() => {}));
+    const sync = createPrioritySync(reread);
+    sync.hold('first');
+    sync.hold('second');
 
-    const seen: boolean[] = [];
-    await sync.send(['click'], () => {
-      seen.push(sync.isAhead(1), sync.isAhead());
-      return done();
-    });
+    sync.markStale();
+    await sync.send('first', done);
+    await flush();
+    expect(reread).not.toHaveBeenCalled();
 
-    expect(seen).toEqual([false, true]);
+    await sync.send('second', done);
+    await flush();
+    expect(reread).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries a failed re-read again after the next write', async () => {
+    const applied = jest.fn();
+    const reread = jest
+      .fn<Promise<() => void>, []>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(applied);
+    const sync = createPrioritySync(reread);
+
+    sync.markStale();
+    await flush();
+    await sync.send('next', done);
+    await flush();
+
+    expect(applied).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs one re-read at a time however many ranks are set aside during it', async () => {
+    let release!: () => void;
+    const reread = jest.fn<Promise<() => void>, []>(
+      () =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve(() => {});
+          };
+        }),
+    );
+    const sync = createPrioritySync(reread);
+
+    sync.markStale();
+    sync.markStale();
+    sync.markStale();
+    expect(reread).toHaveBeenCalledTimes(1);
+    release();
+    await flush();
+
+    expect(reread).toHaveBeenCalledTimes(2);
   });
 });

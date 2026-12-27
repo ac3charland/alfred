@@ -264,11 +264,12 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   two top/bottom jumps): apply patches the screen on every click, commit syncs after a debounce.
   The **view** picks the visible neighbour, so a swap just exchanges the pair it's handed (one
   `swap_code_priority` RPC, not two PATCHes). A debounce holding a user's write flushes on unmount.
-- **A server `priority` may predate the latest click, so never dispatch one straight from a reply or
-  echo** — go through `patchFromServer`. `createPrioritySync` (`lib/code/priority-sync.ts`) holds
-  ranks off while a click or write is outstanding, sends writes one at a time, and re-reads the
-  ranks once idle if it set any aside or a write failed. A new priority writer must `hold` on apply
-  and `send` on commit.
+- **A single server row never sets a `priority`.** A reply or Realtime echo may predate the latest
+  click, or be numbered on another scale after a respace, so `patchFromServer` drops its rank and,
+  if it disagrees with the screen, has the whole ranking re-read and applied at once.
+  `createPrioritySync` (`lib/code/priority-sync.ts`) sends writes one at a time **in click order**:
+  a new priority writer must `hold` on apply and `send` on commit, since an unsent hold blocks
+  every write behind it.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
@@ -278,8 +279,7 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   (`topOfProjectPriority` / `projectMovePriority`) and SQL (`top_of_project_priority` /
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
-- `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free.
+- A reorder made elsewhere reaches an open tab the same way: its echo disagrees, so the tab re-reads.
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it

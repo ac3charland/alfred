@@ -995,6 +995,37 @@ describe('StoryDetailModal', () => {
       });
     });
 
+    it('sends a pending jump when the modal switches to another story (ALF-250)', async () => {
+      const user = userEvent.setup();
+      const first = makeStory({ priority: 2 });
+      const second = makeStory({ item_id: 'i2', ref: 'ALF-43', priority: 1 });
+      const tree = (itemId: string) => (
+        <ToastProvider>
+          <CodeProvider
+            initialProjects={[PROJECT]}
+            initialEpics={[EPIC]}
+            initialStories={[first, second]}
+          >
+            <ModalHarness itemId={itemId} onOpenSession={jest.fn()} />
+          </CodeProvider>
+        </ToastProvider>
+      );
+      const { rerender } = render(tree('i1'));
+
+      await user.click(screen.getByRole('button', { name: TOP_OF_PROJECT }));
+      rerender(tree('i2'));
+      await user.click(screen.getByRole('button', { name: TOP_OF_PROJECT }));
+
+      // Both jumps reach the server, in the order clicked: a story left unsent would hold back
+      // every write behind it.
+      await waitFor(() => {
+        expect(mockMoveCodeInProject.mock.calls).toEqual([
+          ['ALF-42', true],
+          ['ALF-43', true],
+        ]);
+      });
+    });
+
     it('jumps to the bottom of the whole Backlog, calling moveCode', async () => {
       const user = userEvent.setup();
       const dialog = renderModalWithPeers(makeStory({ priority: 1 }), [

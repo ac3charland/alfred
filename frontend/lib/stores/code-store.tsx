@@ -567,8 +567,8 @@ export function CodeProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
-  // Re-ranks reach the server after they reach the screen (ALF-250): this holds server ranks off
-  // while that is so, queues the writes, and re-reads the ranks if it had to set any aside.
+  // Re-ranks reach the server after they reach the screen (ALF-250): this queues the writes in click
+  // order, and re-reads the whole ranking when a server rank disagrees with the screen.
   const [prioritySync] = React.useState(() =>
     createPrioritySync(async () => {
       const stories = await api.listCode();
@@ -580,17 +580,17 @@ export function CodeProvider({
     }),
   );
 
-  // Patch a story from a server `code_items` row, leaving its rank alone while the screen is ahead.
+  // Patch a story from a server `code_items` row — everything but its rank. One row's rank may
+  // predate the latest click, or be numbered on a different scale from the rows around it (a
+  // respace), so ranks only ever arrive together, from the re-read this asks for.
   const patchFromServer = React.useCallback(
-    (itemId: string, patch: Partial<CodeStory>, screenAhead: boolean) => {
-      if (!screenAhead) {
-        dispatch({ type: 'patchStory', itemId, patch });
-        return;
-      }
+    (itemId: string, patch: Partial<CodeStory>) => {
       const { priority, ...rest } = patch;
-      const shown = stateRef.current.stories.find((story) => story.item_id === itemId);
-      if (shown !== undefined && shown.priority !== priority) prioritySync.markStale();
       dispatch({ type: 'patchStory', itemId, patch: rest });
+      const shown = stateRef.current.stories.find((story) => story.item_id === itemId);
+      if (shown !== undefined && priority !== undefined && shown.priority !== priority) {
+        prioritySync.markStale();
+      }
     },
     [prioritySync],
   );
@@ -602,8 +602,8 @@ export function CodeProvider({
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
   // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
   // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent) — except
-  // its rank, which an earlier write's echo would set back and so waits out any pending re-rank.
+  // an echo of the user's own optimistic write re-applies identical values (idempotent). Its rank
+  // is the exception — see `patchFromServer`.
   React.useEffect(() => {
     const supabase = createClient();
 
@@ -630,11 +630,7 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
-      patchFromServer(
-        row.item_id,
-        deliveredColumns(codeItemToStoryPatch(row)),
-        prioritySync.isAhead(),
-      );
+      patchFromServer(row.item_id, deliveredColumns(codeItemToStoryPatch(row)));
       if (!changedState) return;
 
       const label = FACTORY_STATE_LABELS[row.factory_state];
@@ -709,7 +705,7 @@ export function CodeProvider({
       window.removeEventListener('focus', handleVisible);
       restoreTitle();
     };
-  }, [showToast, patchFromServer, prioritySync]);
+  }, [showToast, patchFromServer]);
 
   const actions = React.useMemo<CodeActions>(() => {
     // The commit half both top/bottom jumps share: queue the write, reconcile its reply, and put
@@ -720,14 +716,13 @@ export function CodeProvider({
       priorityBefore: number | null,
       move: () => Promise<CodeItem[]>,
     ): Promise<void> {
-      return prioritySync.send([key], async () => {
+      return prioritySync.send(key, async () => {
         const itemId = stateRef.current.stories.find((s) => s.ref === ref)?.item_id ?? null;
         if (itemId === null) return;
         try {
           const rows = await move();
-          const screenAhead = prioritySync.isAhead(1);
           for (const row of rows) {
-            patchFromServer(row.item_id, codeItemToStoryPatch(row), screenAhead);
+            patchFromServer(row.item_id, codeItemToStoryPatch(row));
           }
         } catch {
           dispatch({ type: 'patchStory', itemId, patch: { priority: priorityBefore } });
@@ -1311,41 +1306,41 @@ export function CodeProvider({
         prioritySync.hold(step);
         return step;
       },
-      commitReorderBatch(steps) {
-        return prioritySync.send(steps, async () => {
-          for (const [index, step] of steps.entries()) {
+      async commitReorderBatch(steps) {
+        let failed = false;
+        const sends = steps.map((step, index) =>
+          prioritySync.send(step, async () => {
+            if (failed) return;
             try {
               const rows = await api.reorderCode(step.ref, step.neighbourRef);
-              // Apply each returned sidecar through the one projection — its rank only when this
-              // is the last word: no later step, write or click still to answer for.
-              const screenAhead = index < steps.length - 1 || prioritySync.isAhead(1);
               for (const row of rows) {
-                patchFromServer(row.item_id, codeItemToStoryPatch(row), screenAhead);
+                patchFromServer(row.item_id, codeItemToStoryPatch(row));
               }
             } catch {
-              // This step and everything queued behind it never reached the server — undo them,
-              // in reverse, so each rollback exactly cancels its own swap. Steps before this one
-              // already committed, so they're left as they are.
+              // This step never reached the server, and the burst's later ones won't be sent —
+              // undo them, in reverse, so each rollback exactly cancels its own swap. Steps
+              // before this one already committed, so they're left as they are.
+              failed = true;
               for (let i = steps.length - 1; i >= index; i -= 1) {
-                const failed = steps[i];
-                if (failed === undefined) continue;
+                const undone = steps[i];
+                if (undone === undefined) continue;
                 dispatch({
                   type: 'patchStory',
-                  itemId: failed.aItemId,
-                  patch: { priority: failed.aPriorityBefore },
+                  itemId: undone.aItemId,
+                  patch: { priority: undone.aPriorityBefore },
                 });
                 dispatch({
                   type: 'patchStory',
-                  itemId: failed.bItemId,
-                  patch: { priority: failed.bPriorityBefore },
+                  itemId: undone.bItemId,
+                  patch: { priority: undone.bPriorityBefore },
                 });
               }
               prioritySync.markStale();
               showToastRef.current("Couldn't reorder story");
-              return;
             }
-          }
-        });
+          }),
+        );
+        await Promise.all(sends);
       },
       applyMoveOptimistic(ref, toTop) {
         const { stories } = stateRef.current;
