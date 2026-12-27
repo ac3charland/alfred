@@ -39,6 +39,9 @@ export function rowShellClass(selected: boolean, shelved: boolean): string {
   );
 }
 
+/** An opened conversation's messages: indented under a left rule, inside the conversation. */
+export const conversationKidsClass = 'mt-2 ml-3 flex flex-col border-l border-border/60 pl-2';
+
 /** Line one: who, through which account, when. The name carries the weight; the rest is context. */
 export const rowSenderClass = 'font-medium text-foreground';
 

@@ -88,3 +88,44 @@ export function accountLabel(
   const account = accounts.find((row) => row.id === accountId);
   return { account, label: account?.label ?? 'unknown account' };
 }
+
+/** Up to two names, then how many more. */
+function fewNames(names: string[]): string {
+  const rest = names.length - 2;
+  const shown = names.slice(0, 2).join(', ');
+  return rest > 0 ? `${shown} +${String(rest)}` : shown;
+}
+
+/** The distinct sender labels in these messages, in the order given. */
+export function senderLabels(messages: CommMessage[], people: CommPersonWithHandles[]): string[] {
+  return [...new Set(messages.map((message) => senderLabel(message, people)))];
+}
+
+/**
+ * Who a collapsed conversation (newest first) is with. A group chat — named, or with more than
+ * one participant besides the owner — is called by its name, else by its members; anything else
+ * by who has written in it.
+ */
+export function conversationWho(
+  messages: CommMessage[],
+  people: CommPersonWithHandles[],
+  isChat: boolean,
+): string {
+  const newest = messages[0];
+  if (isChat && newest !== undefined) {
+    const chatName = newest.chat_name?.trim();
+    if (chatName !== undefined && chatName !== '') return chatName;
+    if (newest.participants.length > 1) {
+      // A participant is only a handle; a message they sent may carry their name.
+      const members = newest.participants.map((handle) => {
+        const sent = messages.find((message) => message.sender_handle === handle);
+        return (
+          resolvePerson(handle, people)?.name ??
+          (sent === undefined ? handle : senderLabel(sent, people))
+        );
+      });
+      return fewNames(members);
+    }
+  }
+  return fewNames(senderLabels(messages, people));
+}

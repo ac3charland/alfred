@@ -261,6 +261,174 @@ describe('CommsQueueView — keyboard selection', () => {
   });
 });
 
+/** A three-message email thread (one refused), then a single receipt. */
+function thread(): CommMessage[] {
+  const shelved = { tier: 'fyi' as const, thread_key: 'potluck' };
+  return [
+    row({ ...shelved, sender_name: 'Dana', subject: 'Final headcount' }),
+    row({ ...shelved, sender_name: 'Ana', subject: 'Count me in', judged_by: 'refusal' }),
+    row({ ...shelved, sender_name: 'Lee', subject: 'Who is coming?' }),
+    row({ tier: 'fyi', sender_name: 'Chase', subject: 'Statement ready' }),
+  ];
+}
+
+const header = () => screen.getByRole('button', { name: /3 messages/ });
+
+const press = (key: string) => fireEvent.keyDown(document, { key });
+
+async function promote(user: ReturnType<typeof userEvent.setup>, line: RegExp) {
+  await user.click(screen.getByRole('button', { name: line }));
+  await user.click(screen.getByRole('button', { name: /Change tier/ }));
+  await user.click(screen.getByRole('menuitem', { name: 'Today' }));
+  const exiting = screen
+    .getAllByTestId('comms-row-collapse')
+    .find((element) => element.className.includes('grid-rows-[0fr]'));
+  // jsdom has no `TransitionEvent`, so the property the exit guards on is defined by hand.
+  const ended = new Event('transitionend', { bubbles: true });
+  Object.defineProperty(ended, 'propertyName', { value: 'grid-template-rows' });
+  if (exiting === undefined) throw new Error('no row is leaving');
+  fireEvent(exiting, ended);
+}
+
+describe('CommsQueueView — conversations on the shelf', () => {
+  const PHONE = makeCommAccount('iMessage', {
+    id: '00000000-0000-4000-8000-0000000000b2',
+    kind: 'imessage',
+  });
+
+  async function openShelf(messages: CommMessage[], accounts: CommAccount[] = [GMAIL]) {
+    const user = userEvent.setup();
+    const view = renderWithProviders(<CommsQueueView now={NOW} />, {
+      comms: { accounts, messages },
+    });
+    await user.click(screen.getByRole('button', { name: /FYI · / }));
+    return { user, view };
+  }
+
+  it('draws one row per conversation, saying who, how many, the newest line and its chips', async () => {
+    await openShelf(thread());
+
+    expect(header()).toHaveAttribute('aria-expanded', 'false');
+    expect(header()).toHaveTextContent('Dana, Ana +1');
+    expect(header()).toHaveTextContent('· RealPlay · 11:59 · 3 messages');
+    expect(header()).toHaveTextContent('Dana: Final headcount');
+    expect(header()).toHaveTextContent('Refused');
+    expect(screen.queryByText('Who is coming?')).not.toBeInTheDocument();
+    // A conversation of one is today's row, with no count.
+    const single = screen.getByRole('button', { name: /Chase/ });
+    expect(single).not.toHaveTextContent('message');
+    expect(screen.getByRole('button', { name: /FYI · 4 messages/ })).toBeInTheDocument();
+  });
+
+  it('counts a chip more than one message carries', async () => {
+    await openShelf([
+      row({ tier: 'fyi', thread_key: 't', has_attachments: true }),
+      row({ tier: 'fyi', thread_key: 't', has_attachments: true }),
+    ]);
+
+    expect(screen.getByText('Attachment · not read · 2')).toBeInTheDocument();
+  });
+
+  it('names a group chat, and splits it from the same chat before a long silence', async () => {
+    const chat = { tier: 'fyi' as const, thread_key: 'chat', chat_name: 'Climbing crew' };
+    const earlier = new Date(NOW.getTime() - 8 * 60 * 60 * 1000).toISOString();
+    await openShelf(
+      [
+        { ...row({ ...chat, sender_name: 'Sam', body: 'At six' }), account_id: PHONE.id },
+        { ...row({ ...chat, sender_name: 'Kit', body: 'Coming?' }), account_id: PHONE.id },
+        { ...row({ ...chat, body: 'Last night', received_at: earlier }), account_id: PHONE.id },
+      ],
+      [PHONE],
+    );
+
+    const conversation = screen.getByRole('button', { name: /2 messages/ });
+    expect(conversation).toHaveTextContent('Climbing crew');
+    expect(conversation).toHaveTextContent('Sam: At six');
+    expect(screen.getByRole('button', { name: /Last night/ })).toBeInTheDocument();
+  });
+
+  it('opens on a click to show its messages newest first, and closes on another', async () => {
+    const { user } = await openShelf(thread());
+
+    await user.click(header());
+
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    const controls = header().getAttribute('aria-controls') ?? '';
+    const list = document.querySelector<HTMLElement>(`[id="${CSS.escape(controls)}"]`);
+    if (list === null) throw new Error('the header controls nothing');
+    const lines = within(list)
+      .getAllByTestId('comms-row')
+      .map((element) => element.textContent);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('Dana');
+    expect(lines[2]).toContain('Who is coming?');
+
+    await user.click(header());
+
+    expect(header()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('stays open when an opened message is clicked shut', async () => {
+    const { user } = await openShelf(thread());
+    await user.click(header());
+    const message = screen.getByRole('button', { name: /Who is coming/ });
+
+    await user.click(message);
+    expect(message).toHaveAttribute('aria-expanded', 'true');
+    await user.click(message);
+
+    expect(message).toHaveAttribute('aria-expanded', 'false');
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('walks j and k onto the header, through its messages and past it', async () => {
+    await openShelf(thread());
+    const expanded = () => selectedRow()?.textContent;
+
+    press('j');
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    expect(selectedRow()).toBeUndefined();
+    press('j');
+    expect(expanded()).toContain('Final headcount');
+    press('j');
+    press('j');
+    expect(expanded()).toContain('Who is coming?');
+    press('j');
+    expect(expanded()).toContain('Chase');
+    expect(header()).toHaveAttribute('aria-expanded', 'false');
+    press('k');
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    press('Escape');
+    expect(header()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('gives a selected header no verbs', async () => {
+    const { user } = await openShelf(thread());
+    await user.click(header());
+
+    for (const key of ['o', 'i', 'x', 't']) fireEvent.keyDown(document, { key });
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(header()).toHaveTextContent('3 messages');
+  });
+
+  it('drops a promoted message from the count and stays open, then plays as a plain row', async () => {
+    jest.mocked(api).changeCommTier.mockReturnValue(new Promise(() => {}));
+    const { user } = await openShelf(thread());
+    await user.click(header());
+
+    await promote(user, /Count me in/);
+
+    const shrunk = screen.getByRole('button', { name: /2 messages/ });
+    expect(shrunk).toHaveAttribute('aria-expanded', 'true');
+
+    await promote(user, /Lee.*Who is coming/);
+
+    expect(screen.queryByTestId('comms-conversation')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Final headcount/ })).toBeInTheDocument();
+  });
+});
+
 describe('CommsQueueView — one selection at a time', () => {
   it('moves the expansion rather than opening a second row', async () => {
     const user = userEvent.setup();

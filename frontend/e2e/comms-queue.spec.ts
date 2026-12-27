@@ -143,6 +143,42 @@ test.describe('the Comms triage queue', () => {
     await expect(page.getByText('Nothing asked.')).toBeVisible();
   });
 
+  test('rolls the shelf up into conversations', async ({ page, seed }) => {
+    const hour = 60 * 60 * 1000;
+    const shelved = (accountId: string, thread: string, hoursAgo: number, subject: string) =>
+      makeCommMessage(accountId, {
+        thread_key: thread,
+        tier: 'fyi',
+        judged_by: 'model',
+        sender_name: 'Lee Park',
+        subject,
+        received_at: new Date(Date.now() - hoursAgo * hour).toISOString(),
+      });
+    await seed({
+      commAccounts: [PERSONAL, IMESSAGE],
+      commMessages: [
+        shelved(PERSONAL.id, 'potluck', 1, 'Final headcount'),
+        shelved(PERSONAL.id, 'potluck', 30, 'Count me in'),
+        shelved(PERSONAL.id, 'potluck', 60, 'Who is coming?'),
+        shelved(IMESSAGE.id, 'chat', 2, 'Morning one'),
+        shelved(IMESSAGE.id, 'chat', 3, 'Morning two'),
+        shelved(IMESSAGE.id, 'chat', 20, 'Evening one'),
+        shelved(IMESSAGE.id, 'chat', 21, 'Evening two'),
+      ],
+    });
+    await page.goto('/comms');
+    await page.getByRole('button', { name: /FYI · 7 messages/ }).click();
+
+    await expect(page.getByTestId('comms-conversation')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: /2 messages/ })).toHaveCount(2);
+    await expect(page.getByText('Who is coming?')).toBeHidden();
+
+    await page.getByRole('button', { name: /3 messages/ }).click();
+
+    await expect(page.getByRole('button', { name: /Count me in/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Who is coming/ })).toBeVisible();
+  });
+
   test('expands a row to the ask, the reason and the verbs', async ({ page, seed }) => {
     await seed(BAD_DAY);
     await page.goto('/comms');
