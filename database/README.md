@@ -185,6 +185,15 @@ and summarised by the Worker's Reader tick.
 - **`reader_health.instapaper_last_success_at` / `_last_error` / `_last_error_at`** — the To Reader
   leg's own health, apart from the summariser's, read by the Reader header's Instapaper dot.
 
+### `0046_reader_further_reading.sql` — sending Further reading links (ALF-289)
+
+- **`reader_posts.further_sent_reader` / `further_sent_instapaper`** — the exact URL of every
+  `overview.further_reading` item saved into Instapaper's "To Reader" folder, or to Unread.
+- **`append_further_reading_sent(p_post, p_destination, p_urls)`** — one atomic UPDATE appending to
+  the named column (`reader` or `instapaper`; anything else raises), with
+  `append_wiki_sent_picks`'s rules.
+- **`reader_posts.html`** may now be Instapaper's text view of an article, not only mail markup.
+
 ## Applying on merge (the default path)
 
 **Merging a migration to `main` applies it.** `.github/workflows/migrate.yml` runs

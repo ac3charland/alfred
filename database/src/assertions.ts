@@ -4842,6 +4842,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
       const wikiFunctions = [
         'append_wiki_sent_ideas(uuid, text[])',
         'append_wiki_sent_picks(uuid, text[], text[])',
+        'append_further_reading_sent(uuid, text, text[])',
         'send_items_to_wiki(uuid[])',
         'search_wiki_pages(text, int)',
       ];
@@ -5205,6 +5206,59 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     },
   );
 
+  const furtherReadingResult = await attempt(
+    'append_further_reading_sent appends to the named destination only, deduplicated in ' +
+      'first-occurrence order, and refuses any other destination (ALF-289)',
+    async () => {
+      const { rows: pubRows } = await client.query<{ id: string }>(
+        `insert into reader_publications (handle, name, source)
+           values ('append-further@example.com', 'Append Further', 'owner') returning id`,
+      );
+      const publication = pubRows[0]?.id;
+      if (publication === undefined) throw new Error('could not seed a publication');
+      const { rows: postRows } = await client.query<{ id: string }>(
+        `insert into reader_posts (publication_id, account_key, gmail_message_id, title, received_at)
+           values ($1, 'gmail-personal', 'append-further-msg', 'Append Further Post', now())
+           returning id`,
+        [publication],
+      );
+      const post = postRows[0]?.id;
+      if (post === undefined) throw new Error('could not seed a post');
+
+      const sent = async (destination: string, urls: string[]): Promise<string> => {
+        const { rows } = await asRole(client, 'authenticated', () =>
+          client.query<{ further_sent_reader: string[]; further_sent_instapaper: string[] }>(
+            `select further_sent_reader, further_sent_instapaper
+               from append_further_reading_sent($1, $2, $3::text[])`,
+            [post, destination, urls],
+          ),
+        );
+        const row = rows[0];
+        if (row === undefined) throw new Error('the append returned no row');
+        return `${row.further_sent_reader.join('|')} / ${row.further_sent_instapaper.join('|')}`;
+      };
+
+      const first = await sent('reader', ['zeta', 'alpha', 'zeta']);
+      if (first !== 'zeta|alpha / ') throw new Error(`first append gave ${first}`);
+      const second = await sent('instapaper', ['alpha', 'mu']);
+      if (second !== 'zeta|alpha / alpha|mu') throw new Error(`second append gave ${second}`);
+      const third = await sent('reader', ['alpha', 'beta']);
+      if (third !== 'zeta|alpha|beta / alpha|mu') throw new Error(`third append gave ${third}`);
+
+      let refused = false;
+      try {
+        await sent('wiki', ['gamma']);
+      } catch {
+        refused = true;
+      }
+      if (!refused) throw new Error('an unknown destination was accepted');
+
+      await client.query(`delete from reader_posts where id = $1`, [post]);
+      await client.query(`delete from reader_publications where id = $1`, [publication]);
+      return 'zeta|alpha / alpha|mu → zeta|alpha|beta / alpha|mu; "wiki" refused';
+    },
+  );
+
   const wikiSearchResult = await attempt(
     'search_wiki_pages ranks a title hit above a body hit and marks matched words with chr(2)/' +
       'chr(3) (ALF-261)',
@@ -5340,6 +5394,7 @@ export async function runAssertions(client: Client): Promise<AssertionResult[]> 
     wikiSendLogsCorrectionResult,
     wikiAppendIdeasResult,
     wikiAppendPicksResult,
+    furtherReadingResult,
     wikiSearchResult,
   ];
 }
