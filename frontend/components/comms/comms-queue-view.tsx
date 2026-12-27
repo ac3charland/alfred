@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/atoms/empty-state';
 import {
   type ShelfConversation as Conversation,
   QUEUED_TIERS,
+  conversationId,
   groupConversations,
   survivesWithout,
 } from '@/lib/comms';
@@ -101,6 +102,15 @@ export function CommsQueueView({ now: pinnedNow }: CommsQueueViewProperties) {
   const [shelfOpen, setShelfOpen] = React.useState(false);
 
   const conversations = React.useMemo(() => groupConversations(shelf, accounts), [shelf, accounts]);
+
+  // A conversation is named after its oldest message, so one arriving older than that (a queued
+  // message a reply has just cleared) renames it. A selection still holding the old name follows.
+  const renamed = conversations.find(
+    (conversation) =>
+      conversation.id !== selectedId &&
+      conversation.messages.some((message) => conversationId(message) === selectedId),
+  );
+  if (renamed !== undefined) setSelectedId(renamed.id);
 
   const queuedIds = React.useMemo(
     () => QUEUED_TIERS.flatMap((tier) => byTier[tier].map((message) => message.id)),

@@ -44,6 +44,11 @@ function quietBetween(newer: number, older: CommMessage): boolean {
   return newer - Date.parse(older.received_at) > CONVERSATION_GAP_MS;
 }
 
+/** What a conversation is called when `message` is the oldest it holds. */
+export function conversationId(message: CommMessage): string {
+  return `conv:${message.id}`;
+}
+
 /** Newest first, ties broken by id — the order the server pages the shelf in. */
 function byArrival(a: CommMessage, b: CommMessage): number {
   return b.received_at.localeCompare(a.received_at) || a.id.localeCompare(b.id);
@@ -90,7 +95,7 @@ export function groupConversations(
     const newest = messages[0];
     const oldest = messages.at(-1);
     if (newest === undefined || oldest === undefined) return [];
-    return [{ id: `conv:${oldest.id}`, messages, newest }];
+    return [{ id: conversationId(oldest), messages, newest }];
   });
 }
 

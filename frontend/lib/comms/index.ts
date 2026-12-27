@@ -40,6 +40,7 @@ export {
 export {
   CONVERSATION_GAP_MS,
   type ShelfConversation,
+  conversationId,
   groupConversations,
   restOfConversations,
   survivesWithout,

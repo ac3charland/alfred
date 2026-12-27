@@ -1064,4 +1064,25 @@ describe('CommsQueueView — conversations on the shelf', () => {
     expect(header()).toHaveTextContent('4 messages');
     expect(header()).toHaveAttribute('aria-expanded', 'true');
   });
+
+  // A conversation is named after its oldest message, so an older one arriving on the shelf — a
+  // queued message a reply has just cleared — renames it.
+  it('stays open, and walkable, when a re-read brings it an older message', async () => {
+    const messages = thread();
+    const { user } = await openShelf(messages);
+    await user.click(header());
+    jest.mocked(api).fetchCommsSnapshot.mockResolvedValue(
+      makeCommsSeed({
+        accounts: [GMAIL, CHAT],
+        messages: [...messages, mail(40, { subject: 'First of all' })],
+      }),
+    );
+
+    await poll();
+
+    expect(header()).toHaveTextContent('4 messages');
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    press('j');
+    expect(selectedRow()).toHaveTextContent('Final headcount');
+  });
 });
