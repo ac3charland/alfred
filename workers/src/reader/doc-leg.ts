@@ -243,7 +243,9 @@ async function takeDoc(
   if (date?.ok === false) tally.failures.push(date.error);
 
   let state = { summary_state: doc.summary_state, attempts: doc.attempts };
-  if (file !== undefined || date?.ok === true) {
+  // A spec already holding its text still has its gist to take, whether or not GitHub dated it.
+  const gistOwed = doc.kind === 'spec' && textOf(doc) !== undefined;
+  if (file !== undefined || date?.ok === true || gistOwed) {
     const stored = await storeDoc(env, doc, {
       file,
       date: date?.ok === true ? date.date : undefined,

@@ -281,6 +281,24 @@ describe('runDocLeg — specs', () => {
     expect(lastPatch(calls)?.body).toEqual({ summarizing_since: NULL });
   });
 
+  it('still takes the change sentence when GitHub cannot date the file', async () => {
+    const calls = harness({
+      due: [
+        docRow({
+          ...spec,
+          landed_at: NULL,
+          story: { ref: 'ALF-9', spec_markdown: '<p id="change">It lists.</p>', item: NULL },
+        }),
+      ],
+      commits: () => Response.json([]),
+      stored: { id: 'doc-1', summary_state: 'none', attempts: 0 },
+    });
+    await runDocLeg(env, CONTEXT);
+    const stored = calls.find(({ url }) => url.pathname.includes('/rpc/'));
+    expect(stored?.body).toMatchObject({ p_gist: 'It lists.', p_landed_at: NULL, p_sha: NULL });
+    expect(lastPatch(calls)?.body).toEqual({ attempts: 1, summarizing_since: NULL });
+  });
+
   it("reads a spec in review from its PR's head", async () => {
     const calls = harness({
       due: [
