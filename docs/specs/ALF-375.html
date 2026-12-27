@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-375 — Several email addresses under one publication</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+/* The switcher: one per plate, in the document's chrome above the mount, never inside the canvas. */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=a]:checked) [data-opt]:not([data-opt=a]),
+#p1:has([value=b]:checked) [data-opt]:not([data-opt=b]),
+#p1:has([value=c]:checked) [data-opt]:not([data-opt=c]),
+#p1:has([value=d]:checked) [data-opt]:not([data-opt=d]),
+#p1:has([value=e]:checked) [data-opt]:not([data-opt=e]),
+#p2:has([value=a]:checked) [data-opt]:not([data-opt=a]),
+#p2:has([value=b]:checked) [data-opt]:not([data-opt=b]),
+#p2:has([value=c]:checked) [data-opt]:not([data-opt=c]),
+#p2:has([value=d]:checked) [data-opt]:not([data-opt=d]),
+#p2:has([value=e]:checked) [data-opt]:not([data-opt=e]),
+#p2:has([value=f]:checked) [data-opt]:not([data-opt=f]),
+#p2:has([value=g]:checked) [data-opt]:not([data-opt=g]){display:none}
+
+/* The app's tokens, from frontend/app/globals.css. Cards, chips and captions: publications.styles.ts, badge.tsx;
+   the toggle: toggle-button.tsx; the ⋯ menu and Add as: dropdown-menu.tsx, icon-button.tsx, button.tsx; the
+   address field: text-field.tsx; the dialog: dialog.tsx (FormDialog), input.tsx, option-button.tsx; the
+   toast: shell/toast-viewport.tsx. */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;
+  src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+.app{--bg:#0a0e17;--fg:#e8edf5;--surface:#0f1626;--border:#1e2a3f;--mutedfg:#8a96a8;--secondary:#1e2a3f;
+  --teal:#4fd1e0;--green:#34d399;--pop-bg:#0d1320;--pop-border:#25324a;
+  background:var(--bg);color:var(--fg);overflow:hidden;padding:16px;text-align:left;
+  font:14px/1.43 Geist,system-ui,sans-serif}
+.app *{box-sizing:border-box}
+.app svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.app .a-card{display:flex;flex-direction:column;gap:12px;border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:16px}
+.app .a-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.app .a-name{font-weight:500;margin-right:auto}
+.app .a-badge{display:inline-flex;align-items:center;gap:4px;border:1px solid rgb(30 42 63/.7);color:var(--mutedfg);border-radius:999px;padding:2px 8px;font-size:12px;line-height:16px}
+.app .a-badge svg{width:12px;height:12px}
+.app .a-badge.is-open{border-color:rgb(52 211 153/.6);color:var(--green)}
+.app .a-toggle{border:1px solid rgb(79 209 224/.6);background:rgb(79 209 224/.1);color:var(--teal);border-radius:6px;padding:4px 10px;font-size:12px;line-height:16px;font-weight:500}
+.app .a-sub{font-size:12px;line-height:16px;color:var(--mutedfg)}
+.app .a-small{display:block;font-size:11px;line-height:1.43;color:var(--mutedfg)}
+.app .a-cap{margin:16px 0 12px;font-size:12px;font-weight:500;letter-spacing:.025em;text-transform:uppercase;color:rgb(138 150 168/.7)}
+.app .a-cand{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid rgb(30 42 63/.7);border-radius:8px;padding:8px 12px}
+.app .a-btn{display:inline-flex;align-items:center;gap:8px;height:32px;border-radius:4px;padding:0 12px;font-size:12px;font-weight:500;white-space:nowrap}
+.app .a-btn.is-accent{background:var(--teal);color:var(--bg)}
+.app .a-btn.is-outline{border:1px solid var(--border)}
+.app .a-btn.is-quiet{color:var(--mutedfg)}
+.app .a-menu{width:max-content;max-width:100%;margin:4px 0 0 auto;border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:4px;box-shadow:0 4px 6px -1px rgb(0 0 0/.3)}
+.app .a-item{border-radius:4px;padding:6px 8px;font-size:14px;line-height:20px}
+.app .a-item.is-on{background:var(--secondary)}
+.app .a-stack{display:flex;flex-direction:column;gap:12px}
+.app .a-ico{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:4px;color:var(--mutedfg);flex:none}
+.app .a-ico.is-on{color:var(--fg)}
+.app .a-adr{display:flex;flex-direction:column;gap:4px}
+.app .a-adr>div{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--mutedfg);overflow-wrap:anywhere}
+.app .a-adr svg{width:12px;height:12px}
+.app .a-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.app .a-field{flex:1 1 180px;min-width:0;border:1px solid var(--border);background:var(--secondary);border-radius:4px;padding:4px 8px;font-size:14px;line-height:20px}
+.app .a-field.is-ph{color:var(--mutedfg)}
+.app .a-err{font-size:12px;line-height:16px;color:#f87171}
+.app .a-sepr{height:1px;margin:4px -4px;background:var(--border)}
+.app .a-dlg{max-width:448px;margin:0 auto;border:1px solid var(--border);background:var(--surface);border-radius:16px;padding:24px;box-shadow:0 0 40px 0 rgb(79 209 224/.08)}
+.app .a-dt{font-size:16px;line-height:24px;font-weight:600}
+.app .a-dlg .a-field{display:flex;align-items:center;gap:8px;margin-top:16px;padding:8px 12px;flex:none}
+.app .a-list{margin-top:8px}
+.app .a-pickrow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-radius:4px;padding:8px 12px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.app .a-pickrow.is-on{background:rgb(79 209 224/.15)}
+.app .a-pickrow svg{color:var(--teal)}
+.app .a-says{margin-top:16px;font-size:14px;line-height:20px;color:var(--mutedfg)}
+.app .a-says b{font-weight:500;color:var(--fg)}
+.app .a-says span{display:block;margin-top:8px;color:#f0b429}
+.app .a-btns{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}
+.app .is-off{opacity:.5}
+.app .a-toast{display:flex;align-items:center;justify-content:space-between;gap:12px;width:fit-content;max-width:320px;margin:16px 0 0 auto;border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:12px 16px;box-shadow:0 8px 32px 0 rgb(0 0 0/.4)}
+.app .a-toast svg{color:var(--mutedfg)}
+
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<!-- ════════════════════════════ ABOVE THE FOLD ════════════════════════════ -->
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>Reader · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>375</span><span class="sep"> — </span><span class="ttl">Several email addresses under one publication</span></h1>
+  <p class="change" id="change">A publication that mails from several addresses becomes one card, with one name, one set of settings and all its posts together.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d5">D5</a>What survives a merge?</h3>
+      <p class="pick">The card you merge into keeps its name and settings; the other’s note is added.</p>
+      <p class="why">You chose that card, and a note is the only thing you can’t re-create.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d6">D6</a>Which card does a new section join?</h3>
+      <p class="pick">The one holding the plain address, otherwise the oldest. Existing cards stay separate until merged.</p>
+      <p class="why">You may have set today’s section cards up differently on purpose.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d7">D7</a>Where do addresses live?</h3>
+      <p class="pick">In their own table, each belonging to one publication. The epic kept one per publication.</p>
+      <p class="why">The database then guarantees no address is on two cards.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d1">D1</a>How does an address get added?</h3>
+      <p class="pick">Merge two cards, add a candidate to a card, or type it on the card.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d2">D2</a>What about new Substack sections?</h3>
+      <p class="pick">They join their publication’s card automatically.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d3">D3</a>What do pause and summary type cover?</h3>
+      <p class="pick">The whole publication.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d4">D4</a>How do you undo a wrong address?</h3>
+      <p class="pick">Split it out into its own card; posts already filed stay.</p></li>
+  </ol>
+  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="a" checked>Several addresses</label>
+      <label><input type="radio" name="p1" value="b">One address, menu open</label>
+      <label><input type="radio" name="p1" value="c">Adding an address</label>
+      <label><input type="radio" name="p1" value="d">Address refused</label>
+      <label><input type="radio" name="p1" value="e">Just split out</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="A publication card on the Publications page, with its addresses listed, its menu open, its Add address field open, and after an address is split out">
+        <div data-opt="a">
+          <div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline</span><span class="a-badge">auto</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <div class="a-adr"><div><span>harborline@substack.com</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.17-2.87L3 3M15 9l6-6"/></svg></span></div><div><span>harborline+the-ledger@substack.com</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.17-2.87L3 3M15 9l6-6"/></svg></span></div><div><span>crew@harborline.example · no recent mail</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span></div></div><p class="a-sub">3 addresses · last post Sep 17</p>
+            <p class="a-sub">Add a note</p>
+          </div>
+        </div>
+        <div data-opt="b">
+          <div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline</span><span class="a-badge">auto</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico is-on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <p class="a-sub">harborline@substack.com · last post Sep 17</p>
+            <p class="a-sub">Add a note</p>
+          </div><div class="a-menu"><div class="a-item is-on">Add an address</div><div class="a-item">Merge into another publication…</div></div>
+        </div>
+        <div data-opt="c">
+          <div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline</span><span class="a-badge">auto</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <p class="a-sub">harborline@substack.com · last post Sep 17</p><div><div class="a-form"><span class="a-field is-ph">news@example.com</span><span class="a-btn is-accent is-off">Add</span><span class="a-btn is-quiet">Cancel</span></div></div>
+            <p class="a-sub">Add a note</p>
+          </div>
+        </div>
+        <div data-opt="d">
+          <div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline</span><span class="a-badge">auto</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <p class="a-sub">harborline@substack.com · last post Sep 17</p><div><div class="a-form"><span class="a-field">email@stratechery.com</span><span class="a-btn is-accent">Add</span><span class="a-btn is-quiet">Cancel</span></div><p class="a-err" style="margin-top:4px">That address is already on Stratechery. Merge the two publications instead.</p></div>
+            <p class="a-sub">Add a note</p>
+          </div>
+        </div>
+        <div data-opt="e">
+          <div class="a-stack"><div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline</span><span class="a-badge">auto</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <div class="a-adr"><div><span>harborline@substack.com</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.17-2.87L3 3M15 9l6-6"/></svg></span></div><div><span>harborline+the-ledger@substack.com</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.17-2.87L3 3M15 9l6-6"/></svg></span></div></div><p class="a-sub">2 addresses · last post Sep 17</p>
+            <p class="a-sub">Add a note</p>
+          </div><div class="a-card">
+            <div class="a-line"><span class="a-name">Harborline: The Rota</span><span class="a-badge">owner</span><span class="a-badge">Auto-pick<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span><span class="a-toggle">Enabled</span><span class="a-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+            <p class="a-sub">harborline+the-rota@substack.com · no posts yet</p>
+            <p class="a-sub">Add a note</p>
+          </div></div><div class="a-toast"><span>Split out as “Harborline: The Rota”</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>The forked arrow splits an address out; × removes one you typed that has no mail. A single-address card gains only the ⋯ menu. Feed cards don’t change.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p2" value="a" checked>Merge: chosen</label>
+      <label><input type="radio" name="p2" value="b">Merge: nothing chosen</label>
+      <label><input type="radio" name="p2" value="c">Into a paused one</label>
+      <label><input type="radio" name="p2" value="d">No match</label>
+      <label><input type="radio" name="p2" value="e">Candidate’s menu</label>
+      <label><input type="radio" name="p2" value="f">Candidate: chosen</label>
+      <label><input type="radio" name="p2" value="g">Merge failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The dialog that picks which publication to merge into or add a candidate to, and the candidate menu that opens it">
+        <div data-opt="a">
+          <div class="a-dlg"><div class="a-dt">Merge “Harborline: The Rota” into…</div><div class="a-field is-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search publications</div><div class="a-list"><div class="a-pickrow is-on"><span>Harborline<span class="a-small">harborline@substack.com + 1 more</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div><div class="a-pickrow"><span>Second Thoughts<span class="a-small">secondthoughts@substack.com</span></span></div><div class="a-pickrow"><span>Stratechery<span class="a-small">email@stratechery.com</span></span></div></div><p class="a-says">Its address and all its posts move to <b>Harborline</b>, which keeps its own name and settings. New mail follows its summary type, Auto-pick. Its note is added to Harborline’s. Splitting the address out later won’t bring its posts back.</p><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent">Merge</span></div></div><div class="a-toast"><span>Merged into Harborline</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+        </div>
+        <div data-opt="b">
+          <div class="a-dlg"><div class="a-dt">Merge “Harborline: The Rota” into…</div><div class="a-field is-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search publications</div><div class="a-list"><div class="a-pickrow"><span>Harborline<span class="a-small">harborline@substack.com + 1 more</span></span></div><div class="a-pickrow"><span>Second Thoughts<span class="a-small">secondthoughts@substack.com</span></span></div><div class="a-pickrow"><span>Stratechery<span class="a-small">email@stratechery.com</span></span></div></div><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent is-off">Merge</span></div></div>
+        </div>
+        <div data-opt="c">
+          <div class="a-dlg"><div class="a-dt">Merge “Harborline: The Rota” into…</div><div class="a-field is-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search publications</div><div class="a-list"><div class="a-pickrow is-on"><span>Harborline<span class="a-small">harborline@substack.com + 1 more · paused</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div><div class="a-pickrow"><span>Second Thoughts<span class="a-small">secondthoughts@substack.com</span></span></div><div class="a-pickrow"><span>Stratechery<span class="a-small">email@stratechery.com</span></span></div></div><p class="a-says">Its address and all its posts move to <b>Harborline</b>, which keeps its own name and settings. New mail follows its summary type, Auto-pick. Its note is added to Harborline’s. Splitting the address out later won’t bring its posts back.<span>Harborline is paused, so mail from this address stops being summarised until you resume it.</span></p><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent">Merge</span></div></div>
+        </div>
+        <div data-opt="d">
+          <div class="a-dlg"><div class="a-dt">Merge “Harborline: The Rota” into…</div><div class="a-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>ledgr</div><div class="a-list"><p class="a-sub" style="padding:8px 12px">No publications match “ledgr”.</p></div><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent is-off">Merge</span></div></div>
+        </div>
+        <div data-opt="e">
+          <p class="a-cap" style="margin-top:0">Candidates — bulk senders not on the roster · last 30 days</p>
+          <div class="a-cand"><div><div style="font-weight:500">Harborline Events</div><div class="a-sub">events@harborline.example</div><div class="a-sub">4 messages · last Sep 16</div></div><span class="a-btn is-accent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Add as<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span></div>
+          <div class="a-menu">
+            <div class="a-item">Auto-pick<span class="a-small">Essay or Roundup, chosen for each post</span></div>
+            <div class="a-item">Essay<span class="a-small">What’s new, the evidence, the argument</span></div>
+            <div class="a-item">Roundup<span class="a-small">Highlights, and the links worth reading</span></div>
+            <div class="a-item">Alerts<span class="a-small">Only sales, security, actions, changes — else archived</span></div>
+            <div class="a-sepr"></div>
+            <div class="a-item is-on">Add to a publication…</div>
+          </div>
+        </div>
+        <div data-opt="f">
+          <div class="a-dlg"><div class="a-dt">Add “Harborline Events” to…</div><div class="a-field is-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search publications</div><div class="a-list"><div class="a-pickrow is-on"><span>Harborline<span class="a-small">harborline@substack.com + 1 more</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div><div class="a-pickrow"><span>Second Thoughts<span class="a-small">secondthoughts@substack.com</span></span></div><div class="a-pickrow"><span>Stratechery<span class="a-small">email@stratechery.com</span></span></div></div><p class="a-says">Mail from events@harborline.example is filed under <b>Harborline</b> and follows its summary type, Auto-pick, starting with the last seven days.</p><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent">Add</span></div></div><div class="a-toast"><span>Added to Harborline</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+        </div>
+        <div data-opt="g">
+          <div class="a-dlg"><div class="a-dt">Merge “Harborline: The Rota” into…</div><div class="a-field is-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Search publications</div><div class="a-list"><div class="a-pickrow is-on"><span>Harborline<span class="a-small">harborline@substack.com + 1 more</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></div><div class="a-pickrow"><span>Second Thoughts<span class="a-small">secondthoughts@substack.com</span></span></div><div class="a-pickrow"><span>Stratechery<span class="a-small">email@stratechery.com</span></span></div></div><p class="a-says">Its address and all its posts move to <b>Harborline</b>, which keeps its own name and settings. New mail follows its summary type, Auto-pick. Its note is added to Harborline’s. Splitting the address out later won’t bring its posts back.</p><p class="a-err" style="margin-top:8px">Couldn’t merge. Try again.</p><div class="a-btns"><span class="a-btn is-outline">Cancel</span><span class="a-btn is-accent">Merge</span></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>One dialog does both jobs. Each toast appears once its dialog has closed.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>Merging a feed with an email publication, or showing which address a post came from.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul>
+    <li>A new section of a paused publication joins it paused, without telling you.</li>
+    <li>After adding a non-Substack address, <a href="#after-merge">update your Gmail filter</a>.</li>
+  </ul>
+</section>
+
+</section>
+
+<!-- ════════════════════════════ THE FOLD ════════════════════════════ -->
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<!-- ════════════════════════════ BELOW THE FOLD ════════════════════════════ -->
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p><strong>The problem.</strong> The ticket is its title: “Add ability to include multiple email addresses under one publication entity in Reader”. The owner’s answers in refinement are D1–D4. A roster row holds exactly one sender address, so a publication that mails from three is three cards, each with its own pause, summary type and note. Substack makes this common: every section mails from a tagged address (<code>harborline+the-ledger@substack.com</code>), and discovery adds each as its own row.</p>
+  <p><strong>What exists.</strong></p>
+  <ul>
+    <li><code>reader_publications.handle</code> (migrations 0035, 0056): unique, lower-cased, null on a feed. The constraint <code>reader_publications_sender_xor_feed</code> requires exactly one of <code>handle</code> and <code>feed_url</code>.</li>
+    <li>Three views match mail on it: <code>v_reader_worklist</code> (enabled publications, last 7 days), <code>v_reader_discovery</code> and <code>v_reader_candidates</code> (both exclude addresses already on the roster). <code>v_reader_publications</code> is the roster the app reads.</li>
+    <li><code>reader_posts.publication_id</code> links a post to its publication. Posts don’t record which address they came from.</li>
+    <li><code>workers/src/reader/discovery.ts</code> reads the discovery view and upserts new senders with <code>on_conflict=handle</code>. Its <code>publicationName()</code> already strips the <code>+section</code> tag.</li>
+    <li>Frontend: <code>components/reader/publications-{view,card,candidates,search}</code>, <code>lib/stores/reader-settings-store.tsx</code>, <code>lib/data/reader-publications.ts</code>, <code>lib/reader/gmail-filter.ts</code>, <code>app/api/reader/publications/**</code>.</li>
+    <li>Nothing deletes a publication today. A merge is the first thing that does, which breaks an assumption in the Worker (D9).</li>
+  </ul>
+  <p><strong>Precedent.</strong> Comms already models one person with many handles: <code>comm_people</code> and <code>comm_handles</code> (migration 0034), drawn by <code>components/comms/handle-list.tsx</code>.</p>
+  <p><strong>Departures.</strong> The epic (<code>docs/specs/epics/ALF-232.html</code>, D4) keys the roster on the sender handle, and <code>discovery.ts</code> says two sections are two roster rows. D7 and D2 replace those. The epic’s rule that the roster alone decides what gets read is unchanged.</p>
+  <p><strong>Summary types.</strong> Since ALF-367 (<code>docs/specs/archive/ALF-367.html</code>, migration 0062) <code>summary_kind</code> is nullable and null means Auto-pick. Copy the value verbatim, null included; read a publication’s type with <code>pinnedKindOf</code> and name it with <code>summaryKindLabel</code>. Discovery creates cards on Auto-pick.</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d5">
+    <h3><span class="tag">D5</span>What survives a merge? · proposed</h3>
+    <p>The target’s name, summary type, enabled state, provenance chip and domain stay. The source’s are dropped with its row. If the source has a note, it is appended to the target’s on a new line, or becomes the target’s note if it had none. Considered: asking field by field (a form for something that is usually a duplicate card), and dropping the note with a warning (loses the owner’s writing to save one line of SQL).</p>
+  </section>
+  <section class="rec" id="d6">
+    <h3><span class="tag">D6</span>Which card does a new section join? · proposed</h3>
+    <p>Sections of one publication share the part of the address before <code>+</code>. Several cards can match, because today’s section cards aren’t merged for the owner. The plain address (<code>harborline@substack.com</code>) is the publication itself, so its card wins; failing that, the oldest matching card. The rule works in both directions: if only a section is on the roster, the plain address joins the section’s card when it first mails.</p>
+    <p>Considered: merging existing section cards in the migration. It can’t be undone (D4 leaves posts behind) and would discard deliberate differences in pause or type.</p>
+  </section>
+  <section class="rec" id="d7">
+    <h3><span class="tag">D7</span>Where do addresses live? · proposed</h3>
+    <p>A <code>reader_publication_addresses</code> table, following <code>comm_handles</code>. Its unique <code>handle</code> is what makes one address resolve to one publication. Considered: a <code>text[]</code> on the publication (Postgres can’t make elements unique across rows), and keeping <code>handle</code> with a side table for extras (two places to look, and no uniqueness between them).</p>
+  </section>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>How does an address get added? · settled</h3>
+    <p>All three were chosen. Merging handles cards that already exist, candidates handle a sender that has mailed, and typing handles one that hasn’t yet. Merging and the candidate route share one dialog.</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>What about new Substack sections? · settled</h3>
+    <p>Considered: keeping each section a separate card until merged. The accepted cost is that a new section silently takes on its card’s paused state and summary type. An address already on the roster is never moved, so a section the owner split out stays out.</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>What do pause and summary type cover? · settled</h3>
+    <p>Considered: a toggle and type per address. Two addresses that need different treatment stay two publications.</p>
+  </section>
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>How do you undo a wrong address? · settled</h3>
+    <p>Considered: moving the address’s posts with it (needs an address on every post, unrecoverable for older ones), and no undo. One exception follows from D1: an address that was typed in and has never mailed is most likely a typo, and splitting it would leave a dead card that nothing can delete. That one is removed instead (P1’s ×).</p>
+  </section>
+
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d8">
+    <h4>D8 · Every roster change is one database function</h4>
+    <p>Create, attach, detach, merge and discovery each touch two or three tables, so each is one <code>security invoker</code> plpgsql function and therefore one transaction. Each first takes the same transaction-level advisory lock, so a merge, a second tab and an overlapping tick can’t interleave.</p>
+  </section>
+  <section class="rec" id="d9">
+    <h4>D9 · A post insert that finds its publication gone must not claim the mail</h4>
+    <p><strong>This would lose mail if missed.</strong> <code>insertPost</code> in <code>workers/src/reader/store.ts</code> treats every 409 as “another tick already wrote this post”, and the intake then stamps the message claimed. PostgREST also answers 409 for a foreign-key violation (<code>23503</code>). If a merge deletes the source while a tick holds its id, the insert fails that way, the mail is marked claimed, and no post ever exists. Read the error body’s <code>code</code>: only <code>23505</code> is a conflict. On <code>23503</code>, skip the message without claiming it. The next tick’s worklist gives it the surviving publication.</p>
+  </section>
+  <section class="rec" id="d10">
+    <h4>D10 · Expand now, drop <code>handle</code> later</h4>
+    <p>Nothing orders a migration against the app and Worker deploys, so the code already running must keep working. The migration keeps the <code>handle</code> column, empties it into the new table, and adds a trigger that moves any handle a later insert writes. The view still returns a <code>handle</code>. That covers the old Worker’s upsert, the old app’s reads, and the hand-insert recipe in <code>database/README.md</code>. A later migration drops the column and trigger.</p>
+  </section>
+  <section class="rec" id="d11">
+    <h4>D11 · The address verbs wait for the server</h4>
+    <p>They create ids, delete rows or can be refused, so none is optimistic. The button that started one is disabled until it settles, as <code>addCandidate</code> and <code>addFeed</code> do now.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <h3>The card (P1)</h3>
+  <ul>
+    <li>One address: the sub-line is exactly today’s. Two or more: one line per address, oldest first, each with its button, then “N addresses · last post …” (or “no posts yet”). All are listed, however many; long ones wrap.</li>
+    <li>The ⋯ menu is on every sender card, last in the control group, and follows <code>components/habits/habit-menu.tsx</code>, including its focus handling. “Merge into another publication…” is left out when there is no other sender card. Feed cards have no menu.</li>
+    <li>The address button is labelled “Split out [address]” or “Remove [address]”, as its accessible name and its title. There is no confirmation: merging puts a split address back. A card’s only address has no button.</li>
+    <li>“· no recent mail” and × appear together, on an address that had never mailed when it was added and has no message in the Comms mirror now. The mirror keeps 60 days, hence “recent”.</li>
+  </ul>
+  <h3>Typing an address</h3>
+  <ul>
+    <li>“Add an address” opens the field and focuses it. Enter adds; Escape or Cancel closes. On success it closes and the address appears on the card.</li>
+    <li>The address is trimmed and lower-cased. If it was a candidate, it leaves the candidates list.</li>
+  </ul>
+  <div class="scroll"><table>
+    <thead><tr><th>Refused because</th><th>Line under the field (text kept)</th></tr></thead>
+    <tbody>
+      <tr><td>Not an address</td><td>That isn’t an email address.</td></tr>
+      <tr><td>On this card</td><td>That address is already on this publication.</td></tr>
+      <tr><td>On another card</td><td>That address is already on [name]. Merge the two publications instead.</td></tr>
+      <tr><td>Anything else</td><td>Couldn’t add that address. Try again.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The dialog (P2)</h3>
+  <ul>
+    <li>Lists every sender publication by name, except the one being merged. Feeds never appear. The search uses <code>matchesPublicationQuery</code>. The list scrolls inside the dialog; the buttons stay visible.</li>
+    <li>Each row’s second line is its first address, “+ N more” when there are more, and “· paused” when it is.</li>
+    <li>Changing the search clears a choice it hides, so the button never acts on a row the owner can’t see.</li>
+    <li>The sentence is built from the two cards. The note clause appears only if the source has a note. “Its address” becomes “Its N addresses”.</li>
+    <li>An amber line is added when the merge or add changes whether mail is read. Target paused: as drawn, or, for a candidate, “[name] is paused, so nothing from this address is summarised until you resume it.” Source paused and target enabled: “Harborline: The Rota is paused. Merging starts its mail again, from the last seven days.” Both paused: no line.</li>
+    <li>A failure keeps the dialog open with a red line: “Couldn’t merge. Try again.” or “Couldn’t add that sender. Try again.” If either publication has gone, “That publication is no longer on the roster. Reload the page.”</li>
+    <li>“Add to a publication…” is left out of the candidate menu when there is no sender publication.</li>
+  </ul>
+  <h3>What each action does</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Action</th><th>Addresses</th><th>Posts</th><th>Cards</th></tr></thead>
+    <tbody>
+      <tr><td>Merge</td><td>All move to the target</td><td>All move, archived ones and Instapaper-linked ones included</td><td>Source deleted; target per D5</td></tr>
+      <tr><td>Add (typed or candidate)</td><td>One added</td><td>Unswept mail from the last 7 days arrives on the next ticks, as promotion does today</td><td>Unchanged</td></tr>
+      <tr><td>Split out</td><td>One moves</td><td>Stay</td><td>New card: provenance <code>owner</code>; pause and summary type copied from the card it left; no note</td></tr>
+      <tr><td>Remove</td><td>One deleted</td><td>Stay</td><td>Unchanged</td></tr>
+    </tbody>
+  </table></div>
+  <p>A split card is named from the sender’s most recent display name in the Comms mirror, else the part before the <code>@</code>. Summaries already written are never re-run.</p>
+  <h3>Elsewhere</h3>
+  <ul>
+    <li><strong>Reading list and archive.</strong> A row finds its publication’s name by id. After a merge, posts already loaded in this tab must point at the target, or they would read “Unknown publication” until the next refetch.</li>
+    <li><strong>Search box.</strong> Matches any of a publication’s addresses.</li>
+    <li><strong>Gmail filter query.</strong> Covers every address of every enabled publication, by today’s rules.</li>
+    <li><strong>Counts.</strong> “N enabled · N paused” counts publications, not addresses.</li>
+  </ul>
+  <h3>Discovery (D2, D6)</h3>
+  <ol>
+    <li>The Worker reads <code>v_reader_discovery</code> and drops platform senders, as now.</li>
+    <li>It sends the rest to <code>adopt_reader_senders</code> in one call, plain addresses first, then by first seen.</li>
+    <li>For each, the function skips an address already on the roster, joins the card D6 picks, or creates a card as discovery does now. Two new sections in one tick therefore land on one card.</li>
+  </ol>
+  <p>This is still one read and at most one write, so <code>READER_TICK_LIMIT</code> and its fetch table keep their totals.</p>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <h3>Migration</h3>
+  <p><code>database/migrations/&lt;next&gt;_reader_addresses.sql</code>, taking the next free number at build time.</p>
+<pre>create table reader_publication_addresses (
+  id                uuid primary key default gen_random_uuid(),
+  publication_id    uuid not null references reader_publications (id) on delete cascade,
+  handle            text not null unique,
+  unseen_when_added boolean not null default false,
+  created_at        timestamptz not null default now(),
+  constraint reader_publication_addresses_normalised check (handle = lower(btrim(handle)))
+);
+create index on reader_publication_addresses (publication_id);
+-- plus RLS, the "authenticated full access" policy and grants, as in 0035
+
+alter table reader_publications drop constraint reader_publications_sender_xor_feed;
+alter table reader_publications add constraint reader_publications_not_sender_and_feed
+  check (handle is null or feed_url is null);
+
+insert into reader_publication_addresses (publication_id, handle, created_at)
+  select id, lower(btrim(handle)), created_at from reader_publications where handle is not null;
+update reader_publications set handle = null where handle is not null;
+
+-- after insert on reader_publications, when new.handle is not null:
+-- insert the address row, then null the column (D10)</pre>
+  <p>“Is a feed” stays <code>feed_url is not null</code>; a sender is now a row without one. The functions keep a sender from ever having no address.</p>
+  <p>All four views are <code>create or replace</code>, which keeps their grants. Take each body from the <em>last</em> migration that defines it.</p>
+  <ul>
+    <li><code>v_reader_worklist</code>: join addresses on <code>handle = m.sender_handle</code>, then the enabled publication. Same columns.</li>
+    <li><code>v_reader_discovery</code>, <code>v_reader_candidates</code>: the <code>not exists</code> looks in the addresses table.</li>
+    <li><code>v_reader_publications</code>: <code>handle</code> becomes the oldest address, and a new last column is added, <code>addresses jsonb</code>: an array of <code>{ id, handle, removable }</code>, oldest first, <code>[]</code> for a feed. <code>removable</code> is <code>unseen_when_added</code> and no inbound <code>gmail-personal</code> message from that handle in <code>comm_messages</code>. Aggregate addresses and posts in separate subqueries; joining both multiplies rows.</li>
+  </ul>
+  <h3>Functions</h3>
+<pre>create_reader_sender(p_handle text, p_name text, p_domain text, p_summary_kind text) returns uuid
+attach_reader_address(p_publication uuid, p_handle text) returns uuid      -- the address id
+detach_reader_address(p_publication uuid, p_address uuid) returns uuid     -- the new publication, null if removed
+merge_reader_publications(p_source uuid, p_target uuid) returns void
+adopt_reader_senders(p_senders jsonb) returns int                          -- addresses stored</pre>
+  <ul>
+    <li>All start with <code>pg_advisory_xact_lock</code> on one shared constant key. Grant execute to <code>authenticated</code> and <code>service_role</code>.</li>
+    <li>Unknown publication or address: errcode <code>P0002</code>. A feed on either side, source equal to target, or detaching a card’s only address: <code>22023</code>. A taken address: the unique violation, <code>23505</code>.</li>
+    <li><code>attach</code> sets <code>unseen_when_added</code> by looking for mail in the mirror, so no caller declares it.</li>
+    <li><code>detach</code> applies the view’s <code>removable</code> test itself. If mail arrived after the page loaded, it splits.</li>
+    <li>A split or created card’s <code>domain</code>: <code>&lt;name before +&gt;.substack.com</code> for a Substack address, else the part after the <code>@</code>.</li>
+  </ul>
+  <p>The merge, in this order:</p>
+<pre>perform 1 from reader_publications where id in (p_source, p_target) order by id for update;
+-- the row lock makes an in-flight post insert finish first, so the next line sees its row
+update reader_posts set publication_id = p_target where publication_id = p_source;
+update reader_publication_addresses set publication_id = p_target where publication_id = p_source;
+update reader_publications t
+   set notes = concat_ws(E'\n', nullif(btrim(t.notes), ''), nullif(btrim(s.notes), ''))
+  from reader_publications s
+ where t.id = p_target and s.id = p_source and nullif(btrim(s.notes), '') is not null;
+delete from reader_publications where id = p_source;</pre>
+  <h3>API</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Route</th><th>Body</th><th>Success</th><th>Refusals</th></tr></thead>
+    <tbody>
+      <tr><td><code>POST /api/reader/publications</code></td><td>unchanged</td><td>201, now the <em>view</em> row, for a sender or a feed</td><td>unchanged</td></tr>
+      <tr><td><code>POST …/[id]/addresses</code></td><td><code>{ handle }</code></td><td>201, the publication’s view row</td><td>400 malformed; 404; 409 <code>{ error: 'taken', publication: { id, name } }</code>; 422 feed</td></tr>
+      <tr><td><code>DELETE …/[id]/addresses/[addressId]</code></td><td>none</td><td>200 <code>{ publication, split }</code>, view rows; <code>split</code> is null when removed</td><td>404; 422 only address</td></tr>
+      <tr><td><code>POST …/[id]/merge</code></td><td><code>{ into }</code></td><td>200, the target’s view row</td><td>400; 404; 422 feed, or same id</td></tr>
+    </tbody>
+  </table></div>
+  <p>All behind <code>withSession</code>, with strict Zod schemas in <code>reader-schemas.ts</code> reusing <code>HANDLE_PATTERN</code>. <code>P0002</code> and <code>22023</code> are mapped in these routes; the shared <code>mapSupabaseError</code> doesn’t change.</p>
+  <h3>Types</h3>
+<pre>export interface ReaderPublicationAddress { id: string; handle: string; removable: boolean }
+export type ReaderPublicationListItem = Omit&lt;ReaderPublication, 'handle'&gt; &amp; {
+  last_post_at: string | null;
+  addresses: ReaderPublicationAddress[];
+};</pre>
+  <p>Dropping <code>handle</code> from the type makes the compiler find every reader of the old field.</p>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <p>Red then green at each step. Read the <code>supabase</code>, <code>migration-lint</code>, <code>cloudflare-workers</code>, <code>data-flow</code>, <code>frontend-architecture</code>, <code>shadcn-ui</code>, <code>storybook</code> and <code>create-demo</code> skills first.</p>
+  <ol>
+    <li><strong>Schema.</strong> The migration; regenerate <code>frontend/lib/database.types.ts</code>; assertions in <code>database/src/assertions.ts</code> (the ALF-344 one names the dropped constraint); <code>database/README.md</code>.</li>
+    <li><strong>Worker.</strong> <code>discovery.ts</code> calls <code>rpc/adopt_reader_senders</code>, and its comment about two sections being two rows is rewritten. <code>store.ts</code> and <code>intake.ts</code>: D9, as a third insert result, with a matching intake result the tick skips. The feed and To Reader inserts share <code>insertPost</code>; give them the same skip.</li>
+    <li><strong>Data and routes.</strong> <code>lib/data/reader-publications.ts</code>, the three new route handlers, <code>lib/api-client.ts</code>. On <code>23505</code> the attach route looks up the owner to name it.</li>
+    <li><strong>Stores.</strong>
+      <ul>
+        <li><code>reader-settings-store.tsx</code>: <code>attachAddress</code>, <code>detachAddress</code>, <code>mergePublications</code>. A <code>split</code> in the response always inserts the card and shows the split toast, whatever the button said.</li>
+        <li><code>reader-store.tsx</code>: <code>repointPublication(from, to)</code>, a local patch over active and archived posts. The dialog calls it once the merge resolves; the two stores stay independent.</li>
+      </ul>
+    </li>
+    <li><strong>UI.</strong> New files in <code>components/reader/</code>: <code>publication-addresses.tsx</code> (lines and field), <code>publication-menu.tsx</code>, <code>publication-picker-dialog.tsx</code> (built on <code>FormDialog</code>, <code>Input</code> and <code>OptionButton</code>). Update the card, candidates, search and <code>gmail-filter.ts</code>.</li>
+    <li><strong>Test support.</strong> <code>lib/reader/fixtures.ts</code> and <code>scripts/mock-supabase.mjs</code>: the table, the views and the five functions. Keep accepting a seeded <code>handle</code>, as the trigger does, so existing E2E seeds still work.</li>
+    <li><strong>Wrap up.</strong> Demo doc, approved snapshots, and move this spec to <code>docs/specs/archive/</code> in the same PR.</li>
+  </ol>
+  <p>Steps 2 and 3–6 can run in parallel once step 1 is in.</p>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D7"><span class="tag">AC1</span>After the migration every sender has exactly the address it had, every feed has none, and no post changes.</li>
+    <li data-trace="D1 D3"><span class="tag">AC2</span>Mail from any address of an enabled publication becomes a post under that publication, summarised as its type. Pausing it stops mail from all of them.</li>
+    <li data-trace="D1 D5 P2"><span class="tag">AC3</span>Merging moves every address and post to the target, applies D5, removes the source card, and shows “Merged into [name]”.</li>
+    <li data-trace="D1 P2"><span class="tag">AC4</span>Posts of the merged card already on screen, in the list or the archive, show the target’s name without a reload.</li>
+    <li data-trace="D1 P2"><span class="tag">AC5</span>“Add to a publication…” puts a candidate’s address on the chosen card and removes the candidate.</li>
+    <li data-trace="D1 P1"><span class="tag">AC6</span>Typing an address adds it to the card, and each refusal shows its line and keeps the text.</li>
+    <li data-trace="D2 D6"><span class="tag">AC7</span>A new Substack section joins the card holding the plain address, else the oldest card sharing its name, and creates a card only when neither exists.</li>
+    <li data-trace="D6"><span class="tag">AC8</span>Section cards that already exist stay separate after the migration and after later ticks.</li>
+    <li data-trace="D4 P1"><span class="tag">AC9</span>Splitting an address out creates a card as the Behaviour table describes, leaves the posts, and shows the toast. Later mail lands on the new card, and discovery never moves it back.</li>
+    <li data-trace="D4 P1"><span class="tag">AC10</span>× removes a typed address with no mail and creates no card.</li>
+    <li data-trace="P1"><span class="tag">AC11</span>A one-address card looks as it does today apart from ⋯, and a feed card is unchanged.</li>
+    <li data-trace="D3 P2"><span class="tag">AC12</span>The dialog says so when the merge or add would stop or restart mail.</li>
+    <li data-trace="impl"><span class="tag">AC13</span>Search and the Gmail filter query cover every address.</li>
+    <li data-trace="impl"><span class="tag">AC14</span>A tick’s fetch totals are unchanged.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D1"><span class="tag">AC15</span>A merge lands while a tick is taking in mail for the source → the message isn’t claimed, and the next tick files it under the target.</li>
+    <li data-trace="D1 P1"><span class="tag">AC16</span>An address pasted with capitals and spaces, or one already on the card → stored once in lower case, or refused as already there.</li>
+    <li data-trace="P2"><span class="tag">AC17</span>The target was merged away in another tab → the dialog stays open with its “no longer on the roster” line, and nothing is lost.</li>
+    <li data-trace="P1"><span class="tag">AC18</span>Twelve addresses, one very long, on a 390 px screen → all listed and wrapped, with no sideways scroll.</li>
+    <li data-trace="D7"><span class="tag">AC19</span>The Worker or app from before this change meets the new schema → discovery and the roster page still work.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><strong>Database assertions</strong> (AC1, AC2, AC3, AC7–AC10, AC19): the backfill and adoption trigger, including an old-style upsert; each function’s effect and each errcode; the D6 order (plain address, oldest, two sections in one call, already on the roster); a split address staying put; the worklist matching a second address and none when paused; <code>removable</code> true, then false once mail exists; <code>last_post_at</code> right with several addresses and posts; <code>anon</code> refused.</li>
+    <li><strong>Database, two connections</strong> (AC15): a post insert left open while a merge starts → the merge waits, then moves that post.</li>
+    <li><strong>Worker</strong> (AC7, AC14, AC15): <code>discovery.test.ts</code> for the one call, its order and the platform filter; <code>store</code> and <code>intake</code> tests for 409 with <code>23505</code> (claims) and with <code>23503</code> (doesn’t claim); the existing fetch-budget tests stay unchanged.</li>
+    <li><strong>Frontend unit and RTL</strong> (AC3–AC6, AC9–AC13, AC16, AC17): each route’s refusals; the four field messages; the dialog’s sentence variants, the hidden-choice rule and the missing-publication line; the menu’s omissions; a <code>split</code> returned from a Remove; <code>repointPublication</code> over both scopes; search and the filter query over second addresses.</li>
+    <li><strong>Storybook</strong> (AC5, AC6, AC11, AC12, AC18): a story per P1 and P2 state, plus the twelve-address card at phone width. Existing baselines gain the ⋯ button.</li>
+    <li><strong>Playwright</strong>, in <code>reader-publications.spec.ts</code> (AC3–AC6, AC9, AC10): merge two cards, then see the target’s name on both cards’ posts in the list; add a candidate to a card; type an address, remove it; split one out. Reload after each.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>create-demo</code> skill, in <code>docs/demos/reader-publication-addresses/</code>. What it can’t infer:</p>
+  <ul>
+    <li><strong>AC3, AC4:</strong> seed both cards with posts in the reading list and the archive, and give the source a note.</li>
+    <li><strong>AC7, AC15:</strong> run a tick against a stubbed API; <code>docs/demos/reader-feeds/tick-harness.mjs</code> is the pattern. For AC15 the post insert answers 409 with <code>23503</code>, then a second tick runs.</li>
+    <li><strong>AC18:</strong> shoot at 390 px wide.</li>
+  </ul>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li><strong>Feeds.</strong> A blog that also mails would deliver every post twice, and nothing matches the two copies. That needs its own design.</li>
+    <li><strong>The address on a post.</strong> Nothing in the ticket needs it, and posts whose mail has been swept couldn’t be filled in.</li>
+    <li><strong>Deleting a publication.</strong> Still not possible, except by merging it.</li>
+    <li><strong>Follow-up: dropping <code>handle</code>.</strong> Name it in the implementation PR, so the owner can file it (D10).</li>
+    <li><strong>Risk: deploy order.</strong> If the app or Worker goes live before the migration, roster reads and discovery fail until it lands, normally a minute or two. A failed tick is retried five minutes later and claims nothing.</li>
+    <li><strong>Risk: merging before the new Worker is live.</strong> D9’s fix ships in the Worker. A merge in the minutes between the two deploys, during a tick, could still lose one message from the Reader. It stays in Gmail.</li>
+    <li><strong>To confirm while building:</strong> the 409 for <code>23503</code> against real PostgREST, not only the mock.</li>
+  </ul>
+</section>
+
+<section id="after-merge">
+  <h2>After it ships (for you)</h2>
+  <ol>
+    <li>Merge the section cards you already have. Only sections that first mail after this ships join on their own.</li>
+    <li>When you add an address that isn’t on substack.com, press “Copy Gmail filter query” and paste the result into your Gmail filter. Until then its mail stays in your inbox as well as reaching the Reader. Merging two enabled publications changes nothing in the filter.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
