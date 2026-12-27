@@ -52,7 +52,7 @@ export function rowShellClass({ selected, expanded, dimmed }: RowShellState): st
     expanded
       ? 'border-accent-green/60 bg-secondary/40'
       : 'border-transparent hover:bg-secondary/25',
-    selected && 'ring-1 ring-accent-green/60',
+    selected && 'ring-1 ring-inset ring-accent-green/60',
     dimmed && !expanded && !selected && 'opacity-70 hover:opacity-100',
   );
 }

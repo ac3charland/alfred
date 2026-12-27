@@ -454,6 +454,7 @@ describe('ReadingListView — the health surface', () => {
     jest.useFakeTimers();
     jest.setSystemTime(HEALTH_NOW);
     mockApi.fetchReaderPosts.mockResolvedValue([]);
+    mockApi.fetchReaderDocs.mockResolvedValue([]);
     const account = {
       ...LIVE_ACCOUNT,
       expected_interval_seconds: 60,

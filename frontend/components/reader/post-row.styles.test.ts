@@ -22,9 +22,12 @@ describe('rowShellClass', () => {
   });
 
   it('rings the row the keyboard is pointing at, whether or not it is open', () => {
-    expect(rowShellClass({ ...AT_REST, selected: true })).toContain('ring-1 ring-accent-green/60');
+    expect(rowShellClass({ ...AT_REST, selected: true })).toContain(
+      // Inset: the row sits in a box that clips, which would leave an outer ring's corners only.
+      'ring-1 ring-inset ring-accent-green/60',
+    );
     const both = rowShellClass({ ...AT_REST, selected: true, expanded: true });
-    expect(both).toContain('ring-1 ring-accent-green/60');
+    expect(both).toContain('ring-1 ring-inset ring-accent-green/60');
     expect(both).toContain('bg-secondary/40');
   });
 

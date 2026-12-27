@@ -27,6 +27,7 @@ import type {
   HabitEntry,
   Item,
   Project,
+  ProjectDoc,
   ReaderHealth,
   ReaderPost,
   ReaderPublication,
@@ -64,6 +65,8 @@ export {
   makeReaderPublication,
   readerFixtureSet,
 } from '@/lib/reader/fixtures';
+
+export { makeProjectDoc } from '@/lib/reader/doc-fixtures';
 
 /** And the wiki's. */
 export { makeWikiPage, makeWikiSync, wikiFixtureSet, wikiWebFixtureSet } from '@/lib/wiki/fixtures';
@@ -139,6 +142,8 @@ export interface SeedState {
   githubInbox?: string[];
   /** Session-ledger rows (`code_sessions`); the story detail links those naming a ticket. */
   codeSessions?: (CodeSessionLink & { prompt?: string | null })[];
+  /** The specs and spike findings the Reader lists. */
+  projectDocs?: ProjectDoc[];
   /** The morning digest's pause: the single row, or absent for not paused. */
   digestPause?: { resume_on: string | null; paused_at?: string };
 }
