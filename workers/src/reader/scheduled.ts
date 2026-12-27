@@ -4,7 +4,7 @@
  * The ordering is the whole module and every step of it is load-bearing:
  *
  *   config → credentials → ceiling → health start → discovery → roster → worklist →
- *   feed poll → To Reader listing → token → the loop → feed stamp → health end
+ *   feed poll → one document → To Reader listing → token → the loop → feed stamp → health end
  *
  * CONFIG AND CREDENTIALS FIRST, and fail closed. The daily ceiling is the money guard, and the
  * one failure it must not have is an unparsable value silently becoming "unlimited" — so a bad
@@ -46,6 +46,10 @@
  * before the token is minted and never on a capped day; its failures are the feed's own, stamped
  * on its roster row and reported in `summary.feed`, never in `summary.failures`.
  *
+ * THE DOCUMENT LEG FOLLOWS IT (`doc-leg.ts`): at most one spec or findings document a tick, in place
+ * of one post, and only into a slot the posts left. It has its own daily ceiling, so a backlog of
+ * findings can't hold up the morning's reading, and its failures go to `summary.docs` alone.
+ *
  * THE TO READER LEG GOES LAST (`to-reader.ts`), and only into the slots the newsletters left: a
  * newsletter is bound by the worklist's seven-day horizon, a bookmark waits in its folder. It lists
  * Instapaper before the Gmail token is minted, so its three fetches are counted before any post
@@ -77,6 +81,7 @@ import type { InstapaperApi, InstapaperBookmark } from '../instapaper/types';
 import { type SupabaseEnv, fetchJson, restQueryUrl } from '../supabase';
 import { type ReaderConfig, readReaderConfig } from './config';
 import { discoverPublications } from './discovery';
+import { type ReaderDocReport, runDocLeg } from './doc-leg';
 import {
   type DueFeed,
   type FeedHttp,
@@ -139,21 +144,24 @@ import { type RetryRow, fetchFresh, fetchRetries } from './worklist';
  * | Per tick | ceiling count · health start · discovery read · discovery upsert · roster read · pending-retry read · worklist read · token mint · health end | 9 |
  * | Per tick, To Reader leg | Instapaper `folders/list` · `bookmarks/list` · the "already a post?" read | 3 |
  * | Per tick, feed leg | the feed GET · the "already a post?" read · the feed stamp PATCH | 3 |
+ * | Per tick with a free slot, document leg | the due-document read | 1 |
+ * | Per document | ceiling count · lease CAS · file · date · store its text · summary ×2 (one SDK retry) · final patch | 8 |
  * | Per fresh post | Gmail `messages.get` · insert post · stamp comms row · pick ×2 (one SDK retry) · summary ×2 (one SDK retry) · terminal patch | 8 |
  * | Per new bookmark | Instapaper `get_text` · insert post (or fill the waiting one) · Instapaper `archive` · pick ×2 · summary ×2 · terminal patch | 8 |
  * | Per new feed entry | (the entry page GET, for an excerpt only) · insert post · pick ×2 · summary ×2 · terminal patch | ≤ 7 |
  * | Per bookmark already a post | (restore PATCH) · Instapaper `archive` | ≤ 2 |
  * | Per retried pending post | lease CAS · pick ×2 · summary ×2 · terminal patch | 6 |
- * | Worst tick without a feed (four new bookmarks) | 9 + 3 + 4 × 8 | **44** |
- * | Worst tick with a feed (three posts) | 9 + 3 + 3 + 3 × 8 | **39** |
+ * | Worst tick without a feed (four new bookmarks, or three and a document) | 9 + 3 + 1 + 4 × 8 | **45** |
+ * | Worst tick with a feed (three posts, or two and a document) | 9 + 3 + 3 + 1 + 3 × 8 | **40** |
  *
  * The pick is made only for a post with no pinned kind, so a post from a pinned publication costs
  * two fewer.
  *
  * The feed leg pays for its three fetches by lowering the tick's post limit by one whenever it
  * fetches — a 304, a failure or a poll with nothing new included: the posts left for it and To
- * Reader are three, not four. Four fresh newsletters cost 9 + 4 × 8 = 41
- * and leave both legs no slot, so neither fetches anything.
+ * Reader are three, not four. The document leg takes a post's slot whenever it takes a document,
+ * so only its read is extra. Four fresh newsletters cost 9 + 4 × 8 = 41
+ * and leave the legs no slot, so none of them fetches anything.
  * Numbering a post's links for its Further reading list costs none of these: the HTML is already
  * in memory at intake, and a retry reads it in the select it already makes. The
  * roster read is the ninth per-tick fetch: the worklist view carries `publication_id` but not the
@@ -164,7 +172,7 @@ import { type RetryRow, fetchFresh, fetchRetries } from './worklist';
  *
  * The roster read also carries every feed's columns, so choosing the due feed costs nothing.
  *
- * Five posts would need 52. Adding one more fetch per post still fits at four (48); adding two
+ * Five posts would need 53. Adding one more fetch per post still fits at four (49); adding two
  * means dropping this limit to three.
  */
 export const READER_TICK_LIMIT = 4;
@@ -258,6 +266,8 @@ export interface ReaderTickSummary {
   instapaper?: ReaderInstapaperTally | { skipped: ReaderInstapaperSkip } | undefined;
   /** The feed leg: its tally when it polled, why not when it didn't, absent when never decided. */
   feed?: ReaderFeedTally | { skipped: ReaderFeedSkip } | undefined;
+  /** The document leg, likewise. Its failures stay in here, never in `failures`. */
+  docs?: ReaderDocReport | undefined;
 }
 
 /**
@@ -1092,6 +1102,17 @@ async function tick(
   // Whatever the poll found, its fetches are spent: the post they cost comes off the limit.
   if (feedOpened.ran) slots = Math.max(0, slots - 1 - feedOpened.items.length);
   work.push(...feedOpened.items);
+
+  // One document takes one post's place. It has its own ceiling, so it runs on a capped day too.
+  const docs = await runDocLeg(env, {
+    now,
+    slots,
+    dailyCap: config.docDailyCap,
+    model: config.model,
+    apiKey,
+  });
+  summary.docs = docs.report;
+  if (docs.ran) slots -= 1;
 
   // The To Reader leg takes only what is left. It lists before the token is minted, so its
   // fetches are spent, and counted, ahead of any post's.
