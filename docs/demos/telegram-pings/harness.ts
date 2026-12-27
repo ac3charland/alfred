@@ -272,14 +272,12 @@ async function tick(): Promise<void> {
       scripted(200),
       scripted(400),
       scripted(200),
-      scripted(502),
+      scripted(409),
       scripted(429, { parameters: { retry_after: 3 } }),
     ];
-    await show('tick 3:00 PM: 200; 400 then the plain resend 200; 502; 429 stops the tick', '15:00');
-    script = [];
-    await show('tick 3:01 PM: the leftovers are leased to the last tick for five minutes', '15:01');
+    await show('tick 3:00 PM: 200; 400 then the plain resend 200; 409; 429 stops the tick', '15:00');
     script = [scripted(200), scripted(200), scripted(200)];
-    await show('tick 3:05 PM: the 502, the 429 and the never-tried claim are retried', '15:05');
+    await show('tick 3:01 PM: the 409, the 429 and the never-tried claim are retried', '15:01');
 
     await db.query(
       `insert into items (title, item_type, due_date, due_time)

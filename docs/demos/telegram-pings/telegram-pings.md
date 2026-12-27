@@ -88,9 +88,8 @@ notifications rows (one per ping):
 
 The shipped `runNotifyTick` over five tasks due a minute apart, with Telegram's replies scripted so every outcome is exercised. Each delivered ping leaves its row stamped with the text Telegram actually received: HTML, or the plain twin after a 400.
 
-- A **502** counts an attempt and is retried.
 - A **429** stops the tick without counting one.
-- A claim just handed to a tick is leased for five minutes, so the next minute's tick can't race it into a duplicate ping. At 3:05 PM the leftovers are retried and delivered.
+- A refused send (the **409**) counts an attempt. It and the claims the tick never sent are released, and delivered on the next minute's tick.
 - A **401** aborts the tick and counts nothing.
 - With the bot token unset, the tick makes no request at all.
 
@@ -101,37 +100,29 @@ node --import ./workers/scripts/ts-resolve.mjs docs/demos/telegram-pings/harness
 ```output
 Five tasks due 2:56 to 3:00 PM Chicago, one a minute.
 
-tick 3:00 PM: 200; 400 then the plain resend 200; 502; 429 stops the tick
+tick 3:00 PM: 200; 400 then the plain resend 200; 409; 429 stops the tick
   telegram <- HTML  -> 200
   telegram <- HTML  -> 400
   telegram <- plain -> 200
-  telegram <- HTML  -> 502
+  telegram <- HTML  -> 409
   telegram <- HTML  -> 429
   summary {"claimed":5,"sent":2,"failed":1,"abandoned":0,"aborted":false}
-  failure task_due <id>: HTTP 502: scripted
+  failure task_due <id>: HTTP 409: scripted
   failure rate limited (retry after 3s) — the rest wait for the next tick
   row  Call the dentist  sent=true  attempts=0 error=- text=<b>Due 2:56 PM</b>
   row  Book flights      sent=true  attempts=0 error=- text=Due 2:57 PM
-  row  Water the plants  sent=false attempts=1 error=HTTP 502: scripted text=-
+  row  Water the plants  sent=false attempts=1 error=HTTP 409: scripted text=-
   row  Pay the sitter    sent=false attempts=0 error=- text=-
   row  Email Sam         sent=false attempts=0 error=- text=-
 
-tick 3:01 PM: the leftovers are leased to the last tick for five minutes
-  summary {"claimed":0,"sent":0,"failed":0,"abandoned":0,"aborted":false}
-  row  Call the dentist  sent=true  attempts=0 error=- text=<b>Due 2:56 PM</b>
-  row  Book flights      sent=true  attempts=0 error=- text=Due 2:57 PM
-  row  Water the plants  sent=false attempts=1 error=HTTP 502: scripted text=-
-  row  Pay the sitter    sent=false attempts=0 error=- text=-
-  row  Email Sam         sent=false attempts=0 error=- text=-
-
-tick 3:05 PM: the 502, the 429 and the never-tried claim are retried
+tick 3:01 PM: the 409, the 429 and the never-tried claim are retried
   telegram <- HTML  -> 200
   telegram <- HTML  -> 200
   telegram <- HTML  -> 200
   summary {"claimed":3,"sent":3,"failed":0,"abandoned":0,"aborted":false}
   row  Call the dentist  sent=true  attempts=0 error=- text=<b>Due 2:56 PM</b>
   row  Book flights      sent=true  attempts=0 error=- text=Due 2:57 PM
-  row  Water the plants  sent=true  attempts=1 error=HTTP 502: scripted text=<b>Due 2:58 PM</b>
+  row  Water the plants  sent=true  attempts=1 error=HTTP 409: scripted text=<b>Due 2:58 PM</b>
   row  Pay the sitter    sent=true  attempts=0 error=- text=<b>Due 2:59 PM</b>
   row  Email Sam         sent=true  attempts=0 error=- text=<b>Due 3:00 PM</b>
 
@@ -141,7 +132,7 @@ tick 3:06 PM: a 401 aborts the tick and counts nothing
   failure systemic: HTTP 401: scripted
   row  Call the dentist  sent=true  attempts=0 error=- text=<b>Due 2:56 PM</b>
   row  Book flights      sent=true  attempts=0 error=- text=Due 2:57 PM
-  row  Water the plants  sent=true  attempts=1 error=HTTP 502: scripted text=<b>Due 2:58 PM</b>
+  row  Water the plants  sent=true  attempts=1 error=HTTP 409: scripted text=<b>Due 2:58 PM</b>
   row  Pay the sitter    sent=true  attempts=0 error=- text=<b>Due 2:59 PM</b>
   row  Email Sam         sent=true  attempts=0 error=- text=<b>Due 3:00 PM</b>
   row  Feed the cat      sent=false attempts=0 error=- text=-
