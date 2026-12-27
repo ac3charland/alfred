@@ -260,10 +260,15 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **`reorderStory(ref, neighbourRef)`** is the only writer: an optimistic **swap** — `patchStory`
-  each of the two stories with the other's `priority` (capture the prior pair for rollback) →
-  `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
-  the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
+- **The chevron reorder** is an optimistic **swap** (`applyReorderOptimistic` →
+  `commitReorderBatch`); the jumps are `applyMove*` → `commitMove*`. The **view** owns the
+  filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
+- **Every rank write goes through `createRankSync` (`lib/code/rank-sync.ts`)** (ALF-250). A swap
+  is relative ("exchange what these hold now"), so writes must arrive one at a time in click
+  order; per-row or overlapping requests leave client and server ranks diverged, and arrows go
+  dead. Debounce through `useRankDebounce` (flushes on another control's click and on unmount).
+  A response or realtime payload is a snapshot that may be overtaken: never apply its `priority`
+  while a write is pending; a realtime rank change triggers a re-read instead.
   It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
   sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
   skill (a one-statement CASE swap 409s under a non-deferrable unique index).
@@ -276,8 +281,6 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   (`topOfProjectPriority` / `projectMovePriority`) and SQL (`top_of_project_priority` /
   `move_code_priority_in_project`) in lockstep — the optimistic card must sort to the slot the RPC
   reconciles to.
-- `codeItemToStoryPatch` carries `priority`, so the realtime `code_items` path patches a
-  cross-device reorder into an open tab for free (idempotent echo, as for `factory_state`).
 - Reorder is a DOM sibling reorder, so it's animated with the FLIP `useFlipList` hook — motion skill.
 
 ## Transient UI state: local until a cross-row command needs it
