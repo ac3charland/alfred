@@ -126,6 +126,39 @@ describe('PostRow — an article from To Reader', () => {
     expect(within(send).getByText('i')).toBeInTheDocument();
   });
 
+  describe('waiting for its text, just sent from another post', () => {
+    const WAITING = {
+      title: 'Learning Dexterity at Scale',
+      site: 'arxiv.org',
+      word_count: 0,
+      html_extracted: false,
+      received_at: '2026-09-18T11:58:00.000Z',
+      created_at: NOW.toISOString(),
+    } as const;
+
+    it('shows its title and site, that it is being fetched, and no read time', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(screen.getByText('Learning Dexterity at Scale')).toBeInTheDocument();
+      expect(screen.getByText('arxiv.org')).toBeInTheDocument();
+      expect(screen.getByText('fetching…')).toBeInTheDocument();
+      expect(screen.queryByText(/min read/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Fetching the article from Instapaper — its summary lands here in a few minutes.',
+        ),
+      ).toHaveClass('italic');
+    });
+
+    it('holds Send, and keeps Archive, Add to Inbox and Original', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Original']);
+      expect(sendButton()).toBeDisabled();
+      expect(sendButton()).toHaveAttribute('title', "The article hasn't arrived yet.");
+    });
+  });
+
   it('shows the newsletter floor states unchanged on an article with no text', () => {
     renderReader(
       <PostRow
