@@ -260,13 +260,14 @@ second ordering source — the board *reflects* priority, it doesn't set it:
   subset of `ALL_FACTORY_STATES`, empty = empty list); **`useProjectBoard`** sorts each lane/escape bucket by `priority` and
   orders epics by their best (`min(priority)`) story (no-story epics last). All memoized like the
   other selectors.
-- **`reorderStory(ref, neighbourRef)`** is the only writer: an optimistic **swap** — `patchStory`
-  each of the two stories with the other's `priority` (capture the prior pair for rollback) →
-  `api.reorderCode` → reconcile both returned rows via `codeItemToStoryPatch`. The **view** owns
-  the filter/sort and picks the visible neighbour, so the action just swaps the pair it's handed.
-  It's one `swap_code_priority` RPC (not two PATCHes), which swaps via a negative-sentinel
-  sequence so the `unique(priority)` index never sees a transient duplicate — see the supabase
-  skill (a one-statement CASE swap 409s under a non-deferrable unique index).
+- **Three writers, one outbox.** `reorderStory` (swap with the visible neighbour the view picks),
+  `moveStory` and `moveStoryInProject` apply on screen instantly and sync through
+  `lib/stores/priority-outbox.ts`. Any new priority write goes through it too: a swap is
+  *relative*, so writes must reach the server one at a time in click order, and while any is owed,
+  server priorities (responses and Realtime) are held — applying them overwrites newer clicks and
+  leaves two rows tied, where a swap does nothing (ALF-250). Never debounce a priority write per
+  row or per control.
+  The swap is one `swap_code_priority` RPC (not two PATCHes) — see the supabase skill.
 - **A new/bumped story's "top/bottom of project" is measured over OUTSTANDING stories only**
   (`isBacklogOutstanding` → not `done`/`abandoned`), even though the global rank spans every
   status. A completed story keeps its `priority`, and since new stories stamp ever-lower ranks it
