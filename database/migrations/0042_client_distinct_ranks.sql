@@ -1,8 +1,8 @@
 -- Alfred — Ranks the browser can tell apart, and a swap that writes only final ranks (ALF-250).
 --
 -- ── Two ranks that read as one ───────────────────────────────────────────────
--- Supabase runs with `extra_float_digits = 0`, so a `double precision` priority reaches the client
--- rounded to 15 significant digits. Midpoint ranking halves a gap each time it lands in it, and
+-- Supabase ships `extra_float_digits = 0` (0031's own production ranks read at 15 digits), so a
+-- `double precision` priority reaches the client rounded to 15 significant digits. Midpoint ranking halves a gap each time it lands in it, and
 -- after about 35 halvings the two bounding ranks are still distinct doubles (0031's guard sees
 -- nothing wrong) but print as the same number. The Backlog then ties them, and swapping two equal
 -- numbers changes nothing: the chevrons go dead on that pair, reload after reload, until a
