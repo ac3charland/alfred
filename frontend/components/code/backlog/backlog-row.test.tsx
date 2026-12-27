@@ -357,6 +357,43 @@ describe('BacklogRow', () => {
     }
   });
 
+  it('sends a waiting jump before a later swap on the same row (ALF-250)', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const { commitMoveInProject, commitReorder } = renderRow();
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of project' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+
+      // The swap's click sends the jump at once; the swap itself is still debouncing.
+      expect(commitMoveInProject).toHaveBeenCalledTimes(1);
+      expect(commitReorder).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(commitReorder).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends a waiting swap before a later jump on the same row (ALF-250)', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    jest.useFakeTimers();
+    try {
+      const { commitMove, commitReorder } = renderRow();
+
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 down' }));
+      await user.click(screen.getByRole('button', { name: 'Move ALF-1 to top of list' }));
+
+      expect(commitReorder).toHaveBeenCalledTimes(1);
+      expect(commitMove).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('still syncs a click whose row unmounts before the debounce settles (ALF-250)', async () => {
     const user = userEvent.setup();
     const { commitMove } = renderRow();

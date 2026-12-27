@@ -1,8 +1,8 @@
-import { hasPendingBurst } from '@/lib/hooks/use-move-burst';
+import { flushPendingBurst, hasPendingBurst } from '@/lib/hooks/use-move-burst';
 import type { CodeStory } from '@/lib/types';
 
-/** How long a burst of other writers' rank events is left to settle before one re-read. */
-const REMOTE_SYNC_DELAY_MS = 200;
+/** How long rank events are left to settle before one re-read. */
+const SYNC_DELAY_MS = 200;
 
 /** One server write of an already-applied optimistic re-rank. */
 export interface RankWrite {
@@ -29,7 +29,8 @@ interface RankSyncOptions {
  * - `enqueue` sends every re-rank through ONE queue, across rows and control kinds. A failure
  *   also undoes, newest first, everything queued behind it, which was computed on top of it.
  * - `sync` re-reads priorities from the server, and discards the answer if a re-rank happened
- *   meanwhile. It runs when the queue empties, and for another writer's change (`requestSync`).
+ *   meanwhile. `requestSync` schedules
+ *   it: when the queue empties, and for a rank event that differs from the screen.
  */
 export function createRankSync({ fetchStories, applyPriority }: RankSyncOptions) {
   const queue: RankWrite[] = [];
@@ -62,13 +63,23 @@ export function createRankSync({ fetchStories, applyPriority }: RankSyncOptions)
         await write.send(isLatest);
         queue.shift();
       } catch {
+        // A click still debouncing was made on top of this one too: queue it, so it goes with it.
+        flushPendingBurst();
         const unsent = queue.splice(0);
         for (let i = unsent.length - 1; i >= 0; i -= 1) unsent[i]?.undo();
         write.onFailure();
       }
     }
     draining = null;
-    void sync();
+    requestSync();
+  }
+
+  /** Re-read shortly; calls close together (a drained queue, then its echo) share one read. */
+  function requestSync(): void {
+    if (timer !== null) globalThis.clearTimeout(timer);
+    timer = globalThis.setTimeout(() => {
+      void sync();
+    }, SYNC_DELAY_MS);
   }
 
   return {
@@ -83,12 +94,7 @@ export function createRankSync({ fetchStories, applyPriority }: RankSyncOptions)
       draining ??= drain();
       return draining;
     },
-    requestSync(): void {
-      if (timer !== null) globalThis.clearTimeout(timer);
-      timer = globalThis.setTimeout(() => {
-        void sync();
-      }, REMOTE_SYNC_DELAY_MS);
-    },
+    requestSync,
     dispose(): void {
       if (timer !== null) globalThis.clearTimeout(timer);
     },

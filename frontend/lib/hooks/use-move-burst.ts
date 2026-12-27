@@ -14,11 +14,16 @@ export interface MoveApplied {
  * Sends the one burst still waiting out its debounce, app-wide. There is only ever one: another
  * control's click sends it first, so the server receives re-ranks in the order they were made.
  */
-let flushPendingBurst: (() => void) | null = null;
+let pendingBurst: (() => void) | null = null;
 
 /** True while a re-rank is on screen but its debounce has not yet sent it. */
 export function hasPendingBurst(): boolean {
-  return flushPendingBurst !== null;
+  return pendingBurst !== null;
+}
+
+/** Send the waiting burst now, if there is one. */
+export function flushPendingBurst(): void {
+  pendingBurst?.();
 }
 
 /**
@@ -38,7 +43,7 @@ export function useRankDebounce(send: () => void): { claim: () => void; schedule
     if (timeoutRef.current === null) return;
     globalThis.clearTimeout(timeoutRef.current);
     timeoutRef.current = null;
-    if (flushPendingBurst === flushBurst) flushPendingBurst = null;
+    if (pendingBurst === flushBurst) pendingBurst = null;
     sendRef.current();
   }, []);
 
@@ -46,12 +51,12 @@ export function useRankDebounce(send: () => void): { claim: () => void; schedule
 
   return {
     claim() {
-      if (flushPendingBurst !== null && flushPendingBurst !== flush) flushPendingBurst();
+      if (pendingBurst !== flush) flushPendingBurst();
     },
     schedule() {
       if (timeoutRef.current !== null) globalThis.clearTimeout(timeoutRef.current);
       timeoutRef.current = globalThis.setTimeout(flush, MOVE_SYNC_DEBOUNCE_MS);
-      flushPendingBurst = flush;
+      pendingBurst = flush;
     },
   };
 }

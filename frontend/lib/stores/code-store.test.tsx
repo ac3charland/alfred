@@ -2305,6 +2305,25 @@ describe('code-store', () => {
         expect(mockReorderCode).toHaveBeenNthCalledWith(2, 'ALF-1', 'ALF-3');
       });
 
+      it('holds a jump until the swap ahead of it has landed', async () => {
+        const calls = holdReorders();
+        mockMoveCode.mockResolvedValue([sidecar('i3', 'ALF-3', 0)]);
+        const { result } = renderBacklog();
+
+        swap(result, 'ALF-1', 'ALF-2');
+        act(() => {
+          const applied = unwrap(result.current.actions.applyMoveOptimistic('ALF-3', true));
+          void result.current.actions.commitMove('ALF-3', true, applied.priorityBefore);
+        });
+
+        expect(mockMoveCode).not.toHaveBeenCalled();
+        await act(async () => {
+          calls[0]?.resolve([sidecar('i1', 'ALF-1', 2), sidecar('i2', 'ALF-2', 1)]);
+          await Promise.resolve();
+        });
+        expect(mockMoveCode).toHaveBeenCalledWith('ALF-3', true);
+      });
+
       it('does not let an older response overwrite a newer swap still waiting to be sent', async () => {
         const calls = holdReorders();
         const { result } = renderBacklog();
@@ -2360,7 +2379,9 @@ describe('code-store', () => {
           await Promise.resolve();
         });
 
-        expect(mockListCode).toHaveBeenCalledTimes(1);
+        await waitFor(() => {
+          expect(mockListCode).toHaveBeenCalledTimes(1);
+        });
         expect(prioritiesById(result.current.backlog)).toEqual({ i1: 3, i2: 1, i3: 2 });
       });
 
