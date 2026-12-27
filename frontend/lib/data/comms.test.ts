@@ -18,6 +18,7 @@ import * as supabaseServer from '@/lib/supabase/server';
 import {
   COMMS_MAX_PAGES,
   COMMS_PAGE_SIZE,
+  COMMS_THREAD_CHUNK_SIZE,
   COMMS_VERDICT_CHUNK_SIZE,
   getCommsSeed,
   getCommsSettingsSeed,
@@ -43,6 +44,7 @@ interface Result {
 interface RecordedQuery {
   eq: [string, unknown][];
   gte?: [string, unknown];
+  lte?: [string, unknown];
   in?: [string, unknown];
   is: [string, unknown][];
   not: [string, string, unknown][];
@@ -72,6 +74,7 @@ type Builder = Promise<Result> & {
   select: (columns?: string, options?: unknown) => Builder;
   eq: (column: string, value: unknown) => Builder;
   gte: (column: string, value: unknown) => Builder;
+  lte: (column: string, value: unknown) => Builder;
   in: (column: string, values: unknown) => Builder;
   is: (column: string, value: unknown) => Builder;
   not: (column: string, op: string, value: unknown) => Builder;
@@ -138,6 +141,10 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
         recorded.gte = [column, value];
         return builder;
       }),
+      lte: jest.fn((column: string, value: unknown) => {
+        recorded.lte = [column, value];
+        return builder;
+      }),
       in: jest.fn((column: string, values: unknown) => {
         recorded.in = [column, values];
         return builder;
@@ -178,9 +185,13 @@ function makeClient(results: Partial<Record<Table, Answer>>) {
   return { client: { from } as never, calls };
 }
 
-/** Which of the snapshot's five `comm_messages` reads a request is. */
-function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'last' | 'watched' {
-  // The only `comm_messages` read that names ids: the rows a tab is waiting on a re-run for.
+type MessageRead = 'active' | 'shelf' | 'rest' | 'claimed' | 'last' | 'watched';
+
+/** Which of the snapshot's six `comm_messages` reads a request is. */
+function messageRead(query: RecordedQuery): MessageRead {
+  // The only read bounded from above: the rows that finish a conversation the shelf page cut.
+  if (query.lte !== undefined) return 'rest';
+  // The only other `comm_messages` read that names ids: rows a tab is waiting on a re-run for.
   if (query.in !== undefined) return 'watched';
   if (query.or === 'tier.is.null,tier.neq.fyi') return 'active';
   if (query.not.some(([column]) => column === 'reader_claimed_at')) return 'claimed';
@@ -190,9 +201,9 @@ function messageRead(query: RecordedQuery): 'active' | 'shelf' | 'claimed' | 'la
 
 /** Answer the message reads separately; any of them may be a queue of pages. */
 function messages(
-  answers: Partial<Record<ReturnType<typeof messageRead>, Result | Result[]>>,
+  answers: Partial<Record<MessageRead, Result | Result[]>>,
 ): (query: RecordedQuery) => Result {
-  const served: Partial<Record<ReturnType<typeof messageRead>, number>> = {};
+  const served: Partial<Record<MessageRead, number>> = {};
   return (query) => {
     const read = messageRead(query);
     const answer = answers[read];
@@ -626,6 +637,146 @@ describe('readCommsSnapshot', () => {
 
       expect(error?.message).toBe('boom');
     });
+  });
+});
+
+describe('readCommsSnapshot — whole conversations', () => {
+  const CHAT = makeCommAccount('iMessage', {
+    id: '00000000-0000-4000-8000-00000000000b',
+    kind: 'imessage',
+  });
+  const HOUR = 60 * 60 * 1000;
+  const BASE = Date.parse('2026-02-28T12:00:00.000Z');
+
+  /** A shelf row in `thread` that arrived `hours` before the base instant. */
+  function at(hours: number, thread: string, accountId: string = ACCOUNT.id) {
+    return makeCommMessage(accountId, {
+      tier: 'fyi',
+      judged_by: 'model',
+      thread_key: thread,
+      received_at: new Date(BASE - hours * HOUR).toISOString(),
+    });
+  }
+
+  /** A snapshot whose shelf page is `page` and whose completion reads answer `rest`. */
+  async function read(
+    page: ReturnType<typeof at>[],
+    rest: ReturnType<typeof at>[],
+    limit = page.length,
+  ) {
+    const { client, calls } = makeClient({
+      comm_accounts: { data: [ACCOUNT, CHAT], error: null },
+      comm_messages: messages({
+        shelf: { data: page, error: null, count: 99 },
+        rest: { data: rest, error: null },
+      }),
+    });
+    const { seed, error } = await readCommsSnapshot(client, limit);
+    const rests = calls.comm_messages.filter((query) => messageRead(query) === 'rest');
+    return { ids: seed.messages.map((message) => message.id), seed, error, rests };
+  }
+
+  it('brings in the rest of a thread the page edge cut', async () => {
+    const page = [at(1, 'other'), at(2, 'thread')];
+    const older = at(400, 'thread');
+
+    const { ids, seed, rests } = await read(page, [older]);
+
+    expect(ids).toEqual([...page.map((message) => message.id), older.id]);
+    // Still the count of the whole shelf, not of the rows held.
+    expect(seed.shelfCount).toBe(99);
+    expect(rests).toHaveLength(1);
+    expect(rests[0]?.lte).toEqual(['received_at', page[1]?.received_at]);
+    expect(rests[0]?.gte).toEqual(['received_at', '2025-12-31T12:00:00.000Z']);
+    expect(rests[0]?.in).toEqual(['thread_key', ['other', 'thread']]);
+    expect(rests[0]?.eq).toContainEqual(['direction', 'inbound']);
+    expect(rests[0]?.or).toBe('tier.eq.fyi,cleared_at.not.is.null');
+    expect(rests[0]?.is).toContainEqual(['reader_claimed_at', null]);
+  });
+
+  it('completes a thread that straddles the edge even when a later one reaches further down', async () => {
+    // The oldest held row belongs to "low", but "high" has older rows past the edge too.
+    const page = [at(1, 'high'), at(2, 'low')];
+    const older = at(30, 'high');
+
+    const { ids } = await read(page, [older]);
+
+    expect(ids).toContain(older.id);
+  });
+
+  it('stops an iMessage chat at its quiet gap', async () => {
+    const page = [at(1, 'chat', CHAT.id), at(2, 'chat', CHAT.id)];
+    const sameBurst = at(8, 'chat', CHAT.id);
+    const lastWeek = at(150, 'chat', CHAT.id);
+
+    const { ids } = await read(page, [sameBurst, lastWeek]);
+
+    expect(ids).toContain(sameBurst.id);
+    expect(ids).not.toContain(lastWeek.id);
+  });
+
+  it('asks nothing about a chat that had already gone quiet above the page edge', async () => {
+    const page = [at(1, 'chat', CHAT.id), at(10, 'mail')];
+
+    const { rests } = await read(page, []);
+
+    expect(rests[0]?.in).toEqual(['thread_key', ['mail']]);
+  });
+
+  it('neither loses nor repeats a row that arrived at the same instant as the edge', async () => {
+    const page = [at(1, 'other'), at(2, 'thread')];
+    const tied = at(2, 'thread');
+
+    // Reading from the edge inclusive hands the held row back alongside its twin.
+    const { ids } = await read(page, [...page.slice(1), tied]);
+
+    expect(ids).toEqual([...page.map((message) => message.id), tied.id]);
+  });
+
+  it('reads nothing more after a short page: the whole shelf is already held', async () => {
+    const { rests } = await read([at(1, 'thread')], [], 50);
+
+    expect(rests).toHaveLength(0);
+  });
+
+  it('asks for the threads a chunk at a time, so the request line stays bounded', async () => {
+    const page = Array.from({ length: COMMS_THREAD_CHUNK_SIZE + 1 }, (_, index) =>
+      at(index, `thread-${String(index)}`),
+    );
+
+    const { rests } = await read(page, []);
+
+    expect(rests.map((query) => (query.in?.[1] as string[]).length)).toEqual([
+      COMMS_THREAD_CHUNK_SIZE,
+      1,
+    ]);
+  });
+
+  // A thread key can be a sender-written Message-ID, and a quote or backslash inside an `in.()`
+  // list would have to be escaped; asking for that one thread by equality needs no escaping.
+  it('asks for a thread whose key holds a quote or a backslash on its own', async () => {
+    const page = [at(1, 'plain'), at(2, '<a"b,c@x>'), at(3, String.raw`<d\e@x>`)];
+
+    const { rests } = await read(page, []);
+
+    expect(rests.map((query) => query.in?.[1])).toEqual([['plain'], undefined, undefined]);
+    expect(rests[1]?.eq).toContainEqual(['thread_key', '<a"b,c@x>']);
+    expect(rests[2]?.eq).toContainEqual(['thread_key', String.raw`<d\e@x>`]);
+  });
+
+  it('reports a failed completion read rather than shipping a cut conversation', async () => {
+    const { client } = makeClient({
+      comm_accounts: { data: [ACCOUNT], error: null },
+      comm_messages: messages({
+        shelf: { data: [at(1, 'thread')], error: null, count: 2 },
+        rest: { data: null, error: { message: 'thread down' } },
+      }),
+    });
+
+    const { seed, error } = await readCommsSnapshot(client, 1);
+
+    expect(error?.message).toBe('thread down');
+    expect(seed.messages).toEqual([]);
   });
 });
 

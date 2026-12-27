@@ -1272,6 +1272,35 @@ describe('CommsProvider — shelf paging', () => {
     ]);
   });
 
+  // A page is stretched to finish its conversations, so it can hold more rows than the next
+  // step would ask for — and asking for no more than are held would make the button do nothing.
+  it('asks past the rows already held when finishing conversations stretched the page', async () => {
+    const stretched = Array.from({ length: SHELF_PAGE_SIZE * 2 + 5 }, () =>
+      makeCommMessage(ACCOUNT, { tier: 'fyi', judged_by: 'model' }),
+    );
+    const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(LONG_SHELF) });
+    mockApi.fetchCommsSnapshot.mockResolvedValue({
+      ...makeCommsSeed(),
+      messages: stretched,
+      shelfCount: SHELF_PAGE_SIZE * 20,
+    });
+    await fireOnline();
+    await waitFor(() => {
+      expect(result.current.shelf).toHaveLength(stretched.length);
+    });
+
+    act(() => {
+      result.current.actions.showMoreShelf();
+    });
+
+    await waitFor(() => {
+      expect(mockApi.fetchCommsSnapshot).toHaveBeenLastCalledWith(
+        stretched.length + SHELF_PAGE_SIZE,
+        [],
+      );
+    });
+  });
+
   it('never asks for more of the shelf than the snapshot route serves', async () => {
     const vast = { ...makeCommsSeed({ messages: LONG_SHELF }), shelfCount: SHELF_LIMIT_MAX * 2 };
     const { result } = renderHook(() => useStore(), { wrapper: makeWrapper(LONG_SHELF) });

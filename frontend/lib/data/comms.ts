@@ -1,10 +1,17 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
-import { RETENTION_DAYS, SHELF_ELIGIBLE_FILTER, SHELF_PAGE_SIZE } from '@/lib/comms';
+import {
+  RETENTION_DAYS,
+  SHELF_ELIGIBLE_FILTER,
+  SHELF_PAGE_SIZE,
+  restOfConversations,
+  unfinishedThreads,
+} from '@/lib/comms';
 import type { Database } from '@/lib/database.types';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  CommAccount,
   CommCorrection,
   CommMessage,
   CommPersonWithHandles,
@@ -54,6 +61,12 @@ export const COMMS_MAX_PAGES = 50;
  * request-line/header limits common proxies enforce.
  */
 export const COMMS_VERDICT_CHUNK_SIZE = 200;
+
+/**
+ * How many thread keys one `in.()` request may carry. Smaller than the verdict chunk because a key
+ * can be a whole Message-ID, several times the length of a UUID once it is URL-encoded.
+ */
+export const COMMS_THREAD_CHUNK_SIZE = 50;
 
 function pagingError(): PostgrestError {
   const error = {
@@ -127,33 +140,95 @@ async function readActiveMessages(
 }
 
 /**
+ * A read of the shelf's rows inside the retention window: inbound, shelf-eligible, and not claimed
+ * by the Reader (a claimed newsletter lives in the reading list; the shelf only counts it).
+ */
+function shelfRows(
+  supabase: SupabaseClient<Database>,
+  since: string,
+  options?: { count: 'exact' },
+) {
+  return supabase
+    .from('comm_messages')
+    .select('*', options)
+    .eq('direction', 'inbound')
+    .gte('received_at', since)
+    .or(SHELF_ELIGIBLE_FILTER)
+    .is('reader_claimed_at', null);
+}
+
+/**
+ * The older rows that finish the conversations a shelf page holds, so no conversation reaches the
+ * client cut off and short-counted. Reads from the page's oldest instant downwards, inclusive so a
+ * row tied with the edge isn't lost; the rows already held are dropped again.
+ *
+ * Asked for by thread key, a chunk at a time. A key can be a Message-ID its sender wrote, and one
+ * holding a quote or a backslash would need escaping inside an `in.()` list, so each of those is
+ * asked for by equality instead.
+ */
+async function readRestOfConversations(
+  supabase: SupabaseClient<Database>,
+  since: string,
+  page: CommMessage[],
+  accounts: CommAccount[],
+): Promise<{ messages: CommMessage[]; error: PostgrestError | null }> {
+  const edge = page.at(-1);
+  if (edge === undefined) return { messages: [], error: null };
+
+  const keys = unfinishedThreads(page, accounts);
+  const awkward = keys.filter((key) => /["\\]/.test(key));
+  const listable = keys.filter((key) => !awkward.includes(key));
+  const chunks: string[][] = [];
+  for (let start = 0; start < listable.length; start += COMMS_THREAD_CHUNK_SIZE) {
+    chunks.push(listable.slice(start, start + COMMS_THREAD_CHUNK_SIZE));
+  }
+
+  const below = () => shelfRows(supabase, since).lte('received_at', edge.received_at);
+  const reads = [
+    ...chunks.map((chunk) => () => below().in('thread_key', chunk)),
+    ...awkward.map((key) => () => below().eq('thread_key', key)),
+  ];
+
+  const older: CommMessage[] = [];
+  for (const read of reads) {
+    const { rows, error } = await readAllPages<CommMessage>((offset) =>
+      read()
+        .order('received_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + COMMS_PAGE_SIZE - 1),
+    );
+    if (error) return { messages: [], error };
+    older.push(...rows);
+  }
+  return { messages: restOfConversations(page, older, accounts), error: null };
+}
+
+/**
  * The newest `limit` shelf rows, and how many are on the shelf in all — walked a page at a time,
  * since a tab that has pressed "Show more" enough asks for more than the row cap. The first
  * request carries the count; the walk stops once it holds `limit` rows or a page comes up short.
  * A row arriving between two requests shifts the next page down by one, so a row that comes back
  * twice is held once.
+ *
+ * A walk that ends on a full page may have stopped partway through conversations, so the older
+ * rows of every one it holds come too; the result can then be longer than `limit`.
  */
 async function readShelfPage(
   supabase: SupabaseClient<Database>,
   since: string,
   limit: number,
+  accounts: CommAccount[],
 ): Promise<{ messages: CommMessage[]; count: number; error: PostgrestError | null }> {
   const messages: CommMessage[] = [];
   let count = 0;
+  let more = false;
   for (let offset = 0; offset < limit; offset += COMMS_PAGE_SIZE) {
     const size = Math.min(COMMS_PAGE_SIZE, limit - offset);
     const {
       data,
       count: total,
       error,
-    } = await supabase
-      .from('comm_messages')
-      .select('*', offset === 0 ? { count: 'exact' } : undefined)
-      .eq('direction', 'inbound')
-      .gte('received_at', since)
-      .or(SHELF_ELIGIBLE_FILTER)
-      // A claimed newsletter lives in the reading list; the shelf only counts it (below).
-      .is('reader_claimed_at', null)
+    } = await shelfRows(supabase, since, offset === 0 ? { count: 'exact' } : undefined)
       .order('received_at', { ascending: false })
       .order('id', { ascending: true })
       .range(offset, offset + size - 1);
@@ -161,9 +236,14 @@ async function readShelfPage(
     if (offset === 0) count = total ?? 0;
     const held = new Set(messages.map((message) => message.id));
     messages.push(...data.filter((message) => !held.has(message.id)));
-    if (data.length < size) break;
+    more = data.length === size;
+    if (!more) break;
   }
-  return { messages, count, error: null };
+  if (!more) return { messages, count, error: null };
+
+  const rest = await readRestOfConversations(supabase, since, messages, accounts);
+  if (rest.error) return { messages: [], count: 0, error: rest.error };
+  return { messages: [...messages, ...rest.messages], count, error: null };
 }
 
 /** How many shelf-eligible newsletters the Reader claimed — a count, never the rows. */
@@ -253,7 +333,7 @@ async function readWatched(
 
 /**
  * The Comms queue's snapshot: every account, everything above FYI, the newest `shelfLimit` shelf
- * rows, the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
+ * rows (plus whatever finishes their conversations), the shelf's and the Reader's counts, the verdicts behind the rows returned, and the
  * classifier's own health. The shell seeds from it; `GET /api/comms/snapshot` re-reads it whenever
  * a tab may have missed something, and to load more of the shelf.
  *
@@ -295,7 +375,7 @@ export async function readCommsSnapshot(
 
   const active = await readActiveMessages(supabase, since);
   if (active.error) return { seed, error: active.error };
-  const shelf = await readShelfPage(supabase, since, shelfLimit);
+  const shelf = await readShelfPage(supabase, since, shelfLimit, accounts);
   if (shelf.error) return { seed, error: shelf.error };
   // Two reads, so a row cleared between them comes back from both; the shelf's copy is the later.
   const shelfIds = new Set(shelf.messages.map((message) => message.id));
