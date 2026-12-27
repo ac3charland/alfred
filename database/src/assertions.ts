@@ -41,7 +41,7 @@ const READER_CANDIDATES_OTHER_ACCOUNT = 'facade00-0000-4000-8000-000000000002';
  * GRANTs apply as `role` (not the superuser session), so this is what exercises the real
  * authorization a browser hits. The role names are code literals, never user input.
  */
-async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
+export async function asRole<T>(client: Client, role: string, fn: () => Promise<T>): Promise<T> {
   await client.query(`set role ${role}`);
   try {
     return await fn();

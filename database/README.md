@@ -242,6 +242,20 @@ column; what is stored here is which of its links the owner has sent.
   `builder_sha` and `base_sha` over an incoming `reconstructed` row. Returns `{upserted,
   kept_recorded}`.
 
+### `0050_record_code_sessions.sql` — sessions record themselves (ALF-310)
+
+- **`code_sessions.subagent_count` / `usage_by_model` / `recorded_at`** — written only by the
+  recording hook: the subagent count, tokens per model for the main thread and for subagents, and
+  the hook's last write.
+- **`model_price_history`** — one row per distinct price table read off Anthropic's pricing page,
+  each the whole table (`rates`: USD per million tokens by model id), dated `effective_from`.
+  **`model_rates(model, at)`** and **`code_session_cost(usage_by_model, at)`** price from it and
+  answer null rather than guess; **`append_model_prices(rates, source)`** (the Worker's daily tick)
+  merges a fetch, appends on a rate change and re-prices every recorded row.
+- **`record_code_session(p_row jsonb)`** — the hook's write. **`upsert_code_sessions`** is amended
+  so a backfill keeps what a session observed first-hand. The column ownership is in the
+  migration's header.
+
 ## Applying on merge (the default path)
 
 **Merging a migration to `main` applies it.** `.github/workflows/migrate.yml` runs
