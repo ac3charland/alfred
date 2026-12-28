@@ -129,7 +129,8 @@ check a convention against its source before changing it.
 
 ## What emulation can't show
 
-Playwright's phone emulation gets layout, touch events and the `touch:` variant right. It does not
-reproduce the on-screen keyboard, safe-area insets, focus zoom, rubber-band overscroll or
-standalone mode. A change that leans on one of those needs a look on a real iPhone, from the home
-screen icon.
+Playwright's phone emulation gets layout, touch events and the `touch:` variant right. Safe-area
+insets read as zero until a CDP session sets them (`Emulation.setSafeAreaInsetsOverride`), and a
+scroll gesture needs `Input.dispatchTouchEvent`. Nothing reproduces the on-screen keyboard, focus
+zoom, rubber-band overscroll or standalone mode. A change that leans on one of those needs a look
+on a real iPhone, from the home screen icon.

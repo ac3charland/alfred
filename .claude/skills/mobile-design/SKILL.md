@@ -34,8 +34,10 @@ doesn't, the atom is where the fix goes.
 | Is a finger the pointer? Sizing, spacing between targets, showing what hover would reveal, sheet-versus-popover | `touch:` in classes, `TOUCH_QUERY` in JS | `@custom-variant touch` in `app/globals.css`; `lib/hooks/use-media-query.ts` |
 | Is the screen narrow? Columns, the nav drawer, what stacks | `md:` / `max-md:`, `MOBILE_QUERY` in JS | Tailwind; same hook file |
 
-`touch:` is true below 48rem **or** on any coarse pointer, so a tablet gets thumb-sized targets
-with the desktop layout. Sizing a target with `md:` leaves it 24px on an iPad.
+`touch:` is true below 48rem **or** on any coarse pointer, so a tablet and a landscape phone get the
+atoms' touch sizing with the desktop layout. Sizing a target with `md:` leaves it 24px on an iPad.
+The invariants spec measures at phone width only, so check a tablet by hand when a row's layout
+changes at `md`.
 
 Gate phone sizing behind `touch:` so desktop renders the same pixels and its image baselines
 stay put.
@@ -95,7 +97,9 @@ stay put.
 
 1. Seed it with long, realistic text and capture it at 390x844 with touch, plus each overlay open.
 2. Run the probe functions against it and read the offenders.
-3. Check what emulation can't show on a real phone: the keyboard over a focused field, the notch
-   and home indicator in the installed app, and landscape. See
+3. Force what plain emulation leaves at zero, through a CDP session: safe-area insets with
+   `Emulation.setSafeAreaInsetsOverride`, and a real swipe with `Input.dispatchTouchEvent`.
+4. Check on a real phone what nothing emulates: the keyboard over a focused field, focus zoom and
+   the installed app. See
    [best-practices.md](./references/best-practices.md#what-emulation-cant-show).
-4. Fix in the atom when the offender is an atom, and add the route to the invariants spec.
+5. Fix in the atom when the offender is an atom, and add the route to the invariants spec.
