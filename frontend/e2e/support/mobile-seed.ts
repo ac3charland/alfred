@@ -394,15 +394,13 @@ export function readerSeed(): SeedState {
     },
   );
   const now = new Date().toISOString();
-  const archived = posts
-    .slice(0, 2)
-    .map((p, i) => ({
-      ...p,
-      id: uid(600 + i),
-      gmail_message_id: uid(610 + i),
-      title: i === 0 ? LONG : TOKEN,
-      archived_at: now,
-    }));
+  const archived = posts.slice(0, 2).map((p, i) => ({
+    ...p,
+    id: uid(600 + i),
+    gmail_message_id: uid(610 + i),
+    title: i === 0 ? LONG : TOKEN,
+    archived_at: now,
+  }));
   const [first] = posts;
   if (!first) throw new Error('the reader fixture set has no posts');
   const longPost = {
