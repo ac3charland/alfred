@@ -179,7 +179,7 @@ export function TriageRow({
           </span>
         )}
 
-        <div className="relative flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-2">
+        <div className="relative flex min-w-0 flex-1 flex-col gap-1 touch:gap-3 md:flex-row md:items-center md:gap-2">
           <a
             href={href}
             onClick={(event_) => {

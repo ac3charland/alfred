@@ -170,7 +170,8 @@ describe('triage row', () => {
 
     const link = screen.getByRole('link', { name: 'Water the plants' });
     expect(link).toHaveClass('truncate', 'touch:line-clamp-2', 'touch:after:inset-0');
-    expect(link.parentElement).toHaveClass('relative');
+    // The gap keeps the chips' 44px hit areas off the title's last line.
+    expect(link.parentElement).toHaveClass('relative', 'touch:gap-3');
     // The chips stay above the stretched link.
     expect(screen.getByRole('button', { name: /due date/i }).parentElement).toHaveClass(
       'touch:[&_button]:relative',
