@@ -69,7 +69,12 @@ export function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () =>
           {toast.action.label}
         </Button>
       )}
-      <CloseButton variant="icon" aria-label="Dismiss notification" onClick={onDismiss}>
+      <CloseButton
+        variant="icon"
+        className="tap-target"
+        aria-label="Dismiss notification"
+        onClick={onDismiss}
+      >
         <X size={14} />
       </CloseButton>
     </div>
@@ -93,7 +98,11 @@ export function ToastViewport() {
       // `getByRole('status')` in unrelated tests. aria-live alone is the live-region cue.
       aria-live="polite"
       aria-atomic="false"
-      className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-full max-w-sm flex-col items-end gap-2"
+      // Inset from both edges on a phone; from `sm` the right-anchored box.
+      className={cn(
+        'pointer-events-none fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60]',
+        'flex w-auto flex-col items-end gap-2 sm:left-auto sm:w-full sm:max-w-sm',
+      )}
     >
       {toasts.map((toast) => (
         <ToastItem

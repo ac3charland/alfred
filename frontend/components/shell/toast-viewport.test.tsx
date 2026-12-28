@@ -2,9 +2,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
-import type { Toast } from '@/lib/stores/toast-store';
+import { type Toast, ToastProvider } from '@/lib/stores/toast-store';
 
-import { ToastViewport } from './toast-viewport';
+import { ToastItem, ToastViewport } from './toast-viewport';
 
 // Control the rendered queue + capture dismissals by mocking the store hooks directly.
 const mockDismissToast = jest.fn();
@@ -150,5 +150,33 @@ describe('ToastItem — an inline action', () => {
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(mockDismissToast).toHaveBeenCalledWith('undo1');
+  });
+});
+
+describe('ToastViewport on a phone', () => {
+  it('insets from both edges, above the home indicator, and right-anchors from sm', () => {
+    const { container } = render(
+      <ToastProvider>
+        <ToastViewport />
+      </ToastProvider>,
+    );
+    expect(container.querySelector('[aria-live]')).toHaveClass(
+      'inset-x-4',
+      'w-auto',
+      'bottom-[max(1rem,env(safe-area-inset-bottom))]',
+      'sm:left-auto',
+      'sm:w-full',
+      'sm:max-w-sm',
+    );
+  });
+
+  it('gives the dismiss control a touch hit area', () => {
+    render(
+      <ToastItem
+        toast={{ id: '1', message: 'Saved', variant: 'default', leaving: false }}
+        onDismiss={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Dismiss notification' })).toHaveClass('tap-target');
   });
 });

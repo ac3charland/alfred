@@ -140,3 +140,17 @@ describe('LoginForm', () => {
     expect(screen.getByRole('button', { name: /sign in/i })).not.toBeDisabled();
   });
 });
+
+describe('LoginForm on a phone keyboard', () => {
+  it('hints the password manager and keyboard for both fields', () => {
+    render(<LoginForm />);
+    const email = screen.getByLabelText('Email');
+    expect(email).toHaveAttribute('autocomplete', 'username');
+    expect(email).toHaveAttribute('autocapitalize', 'none');
+    expect(email).toHaveAttribute('inputmode', 'email');
+    expect(email).toHaveAttribute('enterkeyhint', 'next');
+    const password = screen.getByLabelText('Password');
+    expect(password).toHaveAttribute('autocomplete', 'current-password');
+    expect(password).toHaveAttribute('enterkeyhint', 'go');
+  });
+});
