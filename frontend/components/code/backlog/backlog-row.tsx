@@ -174,7 +174,7 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
         {/* On mobile the title takes the head line's full remaining width and *wraps* at
           text-base (no longer truncated to "Disabl…"); at md+ it truncates on a single line
           exactly as today. */}
-        <span className="min-w-0 flex-1 break-words text-base text-foreground touch:[overflow-wrap:anywhere] md:truncate md:text-sm">
+        <span className="min-w-0 flex-1 break-words text-base text-foreground touch:min-w-40 touch:[overflow-wrap:anywhere] md:truncate md:text-sm">
           {story.title}
         </span>
         {/* Project / epic / status badges: on mobile they wrap to a full-width footer line

@@ -212,6 +212,8 @@ describe('BacklogRow', () => {
   it('lets the badges shrink and truncate on touch, so a long name cannot widen the page', () => {
     renderRow();
     expect(screen.getByText('Alfred')).toHaveClass('touch:min-w-0', 'touch:truncate');
+    // In landscape the badges share the title's line, and must not squeeze it to nothing.
+    expect(screen.getByText('Wire the backlog')).toHaveClass('touch:min-w-40');
     expect(screen.getByText('Refinement')).toHaveClass('touch:min-w-0', 'touch:truncate');
     expect(screen.getByText('ALF-3')).toHaveClass('touch:shrink-0');
   });
