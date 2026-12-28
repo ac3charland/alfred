@@ -121,7 +121,8 @@ test.describe('phone, portrait', () => {
   test('code routes', async ({ page, seed }) => {
     await seed(codeSeed());
     await expectPhoneSafe(page, [
-      ['/code', page.getByRole('main').getByText('alfred')],
+      // The hero, not the PR-ratio card: that card renders only where a GitHub token is configured.
+      ['/code', page.getByRole('heading', { name: 'The Software Factory' })],
       [`/code/${P_ALF}`, page.getByText('Communication Firewall')],
       ['/code/backlog', page.getByText('Draft the inbound filter spec')],
       ['/code/dashboard', page.getByText('Draft the inbound filter spec')],
