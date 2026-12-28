@@ -320,11 +320,11 @@ function MeasuredField({
       onKeyDown={(event_) => {
         if (event_.key === 'Enter') commit();
       }}
-      // The sheet covers the card, so an empty number field says what it is aiming for. A numeric
-      // keypad has no decimal point, so a fractional target keeps the decimal one.
+      // The sheet covers the card, so an empty number field says what it is aiming for. The keypad
+      // is the decimal one: a result may be fractional (2.5 glasses) though a target is whole.
       {...(touch && criterion.kind !== 'boolean' && !isTime
         ? {
-            inputMode: Number.isInteger(criterion.target) ? 'numeric' : 'decimal',
+            inputMode: 'decimal',
             enterKeyHint: 'done',
             placeholder: String(criterion.target),
           }

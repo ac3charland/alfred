@@ -610,18 +610,13 @@ describe('DayEditor — touch mode', () => {
     expect(screen.getByRole('button', { name: 'Done' })).toHaveClass('w-full');
   });
 
-  it('gives a number field a numeric keypad whose return key says done', () => {
+  // A result may be fractional (2.5 glasses), and the iOS numeric keypad has no decimal point.
+  it('gives a number field a decimal keypad whose return key says done', () => {
     renderTouch({ criteria: [GLASSES] });
     const field = screen.getByLabelText('Glasses of water');
-    expect(field).toHaveAttribute('inputmode', 'numeric');
+    expect(field).toHaveAttribute('inputmode', 'decimal');
     expect(field).toHaveAttribute('enterkeyhint', 'done');
     expect(field).toHaveClass('w-[72px]', 'text-base', 'font-mono');
-  });
-
-  // A numeric keypad has no decimal point, so a fractional target keeps the decimal one.
-  it('keeps the decimal keypad for a fractional target', () => {
-    renderTouch({ criteria: [{ ...GLASSES, target: 2.5 }] });
-    expect(screen.getByLabelText('Glasses of water')).toHaveAttribute('inputmode', 'decimal');
   });
 
   it('shows a count’s target in its empty field', () => {

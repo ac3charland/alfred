@@ -157,12 +157,11 @@ export function CriterionEditor({
               // is whatever the label above already calls the things being counted.
               unit={kind === 'duration' ? DURATION_UNIT : undefined}
               value={target}
-              // A time has its own picker. A numeric keypad has no decimal point, so a
-              // fractional target being edited keeps the decimal one.
+              // A time has its own picker; a target is a whole number.
               {...(kind === 'time'
                 ? {}
                 : {
-                    inputMode: Number.isInteger(initialTarget ?? 0) ? 'numeric' : 'decimal',
+                    inputMode: 'numeric',
                     enterKeyHint: 'done',
                   })}
               onChange={(event_) => {
