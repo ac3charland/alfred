@@ -69,12 +69,12 @@ function PlanFrame({
  * No background is set: the document ships its own `prefers-color-scheme` block, so forcing
  * one would break its dark mode.
  *
- * On a phone the inline frame is too cramped for a plan drawn at desktop widths, so below `md`
+ * On a phone the inline frame is too cramped for a plan drawn at desktop widths, so on touch
  * the whole plan is a tap target that reopens it full screen (see the tap layer below).
  *
  * The document opens as a short preview with the work it produced listed underneath
  * ({@link WeeklyPlanTasks}, ALF-235), so the week's tasks are in view without scrolling past the
- * whole plan. At `md`+ an Expand toggle grows the frame to near full height; below `md` the tap
+ * whole plan. On desktop an Expand toggle grows the frame to near full height; on touch the tap
  * layer's full-screen view already does that job, so the toggle is hidden there.
  */
 export function WeeklyPlanView() {
@@ -103,7 +103,7 @@ export function WeeklyPlanView() {
             onChange={(event_) => {
               void selectPlan(event_.target.value);
             }}
-            className="rounded-sm border border-border bg-surface px-2 py-1 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue"
+            className="rounded-sm border border-border bg-surface px-2 py-1 touch:min-h-11 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue"
           >
             {index.map((plan) => (
               <option key={plan.id} value={plan.id}>
@@ -129,7 +129,8 @@ export function WeeklyPlanView() {
       ) : (
         <div className="flex flex-col gap-8">
           <div className="flex flex-col gap-2">
-            <div className="relative">
+            {/* On touch the foot holds the tap layer's pill, clear of the plan. */}
+            <div className="relative touch:pb-11">
               {/* A sandboxed frame can't report its document's height to the app, so the two sizes
                   are fixed: a preview tall enough to show the plan's opening, and near a full
                   screen when expanded. */}
@@ -139,9 +140,9 @@ export function WeeklyPlanView() {
                 html={selected.html}
                 className={cn(
                   'w-full rounded-md border border-border/60 transition-[height] duration-300 ease-out motion-reduce:transition-none',
-                  // The expanded height is md+ only, like its toggle: below md there is no control
-                  // to collapse it again, so the preview holds whatever the state says.
-                  isExpanded ? 'h-72 md:h-[80vh]' : 'h-72',
+                  // The expanded height is desktop only, like its toggle: on touch there is no
+                  // control to collapse it again, so the preview holds whatever the state says.
+                  isExpanded ? 'h-[80vh] touch:h-72' : 'h-72',
                 )}
               />
 
@@ -149,14 +150,14 @@ export function WeeklyPlanView() {
                   iframe never reaches the app — the frame swallows it — so the plan can only be
                   "tappable" via something covering it. That trades the inline frame's own
                   interactivity on mobile for the tap, which is the point: the plan is read full
-                  screen, where its controls are actually reachable. Gone at md+, where the inline
+                  screen, where its controls are actually reachable. Gone on desktop, where the inline
                   frame is roomy and stays directly interactive. */}
               <ClickableCard
                 aria-label="View the week plan full screen"
                 onClick={() => {
                   setIsFullScreen(true);
                 }}
-                className="absolute inset-0 flex items-end justify-end rounded-md p-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-blue md:hidden"
+                className="absolute inset-0 hidden items-end justify-end rounded-md p-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-blue touch:flex touch:p-1.5"
               >
                 {/* The visible half of the affordance: an invisible tap layer alone would leave
                     nothing to signal the plan opens. Inert so the tap lands on the layer itself. */}
@@ -183,7 +184,7 @@ export function WeeklyPlanView() {
             <DisclosureToggle
               aria-expanded={isExpanded}
               aria-controls={frameId}
-              className="hidden gap-1 self-center md:inline-flex"
+              className="gap-1 self-center touch:hidden"
               onClick={() => {
                 setIsExpanded((open) => !open);
               }}

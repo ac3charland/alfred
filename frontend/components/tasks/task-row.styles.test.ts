@@ -17,7 +17,6 @@ import {
   dispatchReadyPipClass,
   dropPlusClass,
   metaFooterClass,
-  mobileTapClass,
   notesPreviewClass,
   rowActionsClass,
   rowBaseClass,
@@ -118,6 +117,7 @@ describe('task-row styles', () => {
     // The badges sit on their own line beneath the title inside the shared content column, so
     // the footer no longer needs its own basis-full / order / indent — that's the column's job.
     expect(metaFooterClass).toContain('flex-wrap');
+    expect(metaFooterClass).toContain('touch:gap-3');
     expect(metaFooterClass).not.toContain('basis-full');
     expect(metaFooterClass).not.toContain('order-last');
     // display:contents dissolves the wrapper at md+, so the badges are inline row children again.
@@ -136,8 +136,7 @@ describe('task-row styles', () => {
   it('add-subtask "+" is hidden on mobile, inline at md+ (collapsed into the ⋯ menu — ALF-118)', () => {
     // On mobile the "+" is dropped entirely (its affordance moves into the dot menu); md+ brings
     // it back as an inline-flex button beside the menu.
-    expect(addSubtaskButtonClass).toContain('hidden');
-    expect(addSubtaskButtonClass).toContain('md:inline-flex');
+    expect(addSubtaskButtonClass).toBe('touch:hidden');
   });
 
   it('mobile card subtree is hairline-set-off + hairline-separated, flush at md+', () => {
@@ -147,11 +146,16 @@ describe('task-row styles', () => {
     expect(subtreeClass).toContain('md:divide-y-0');
   });
 
-  it('mobile tap class expands the hit area via an overlay, removed at md+', () => {
-    expect(mobileTapClass).toContain('relative');
-    expect(mobileTapClass).toContain('after:absolute');
-    expect(mobileTapClass).toContain('after:-inset-3');
-    expect(mobileTapClass).toContain('md:after:hidden');
+  it('touch rows are tall enough that neighbouring hit areas do not overlap', () => {
+    expect(rowBaseClass).toContain('touch:min-h-11');
+  });
+
+  it('spaces the chevron, checkbox, title and actions so their 44px hit areas stay apart', () => {
+    // Chevron (20px) and checkbox (24px) centres sit 44px apart: 10 + 8 gap + 14 + 12.
+    expect(chevronButtonClass).toContain('touch:mr-3.5');
+    expect(checkboxSizeClass).toContain('touch:mr-0.5');
+    expect(rowActionsClass).toContain('touch:ml-0.5');
+    expect(confirmTitleClass).toContain('touch:mr-3');
   });
 
   it('actions ride the head line on mobile, reset at md+', () => {
@@ -192,11 +196,11 @@ describe('task-row styles', () => {
   });
 
   it('checkbox sizing and the incomplete border/hover treatment', () => {
-    // Enlarged to a 24px visual box on mobile, back to today's 16px at md+.
-    expect(checkboxSizeClass).toContain('h-6');
-    expect(checkboxSizeClass).toContain('w-6');
-    expect(checkboxSizeClass).toContain('md:h-4');
-    expect(checkboxSizeClass).toContain('md:w-4');
+    // Enlarged to a 24px visual box on touch (a sideways phone included), 16px otherwise.
+    expect(checkboxSizeClass.split(' ')).toEqual(
+      expect.arrayContaining(['h-4', 'w-4', 'touch:h-6', 'touch:w-6']),
+    );
+    expect(dropPlusClass).toContain('touch:h-6');
     // A mid-grey border (not the near-invisible `border` token) so the empty box has contrast.
     expect(checkboxIncompleteClass).toContain('border-muted-foreground/50');
     expect(checkboxIncompleteClass).toContain('hover:border-accent-teal');
@@ -217,6 +221,8 @@ describe('task-row styles', () => {
     // On md+ pointer devices they hide until the row is hovered, then fade in. The hide is
     // gated on motion-safe so reduced-motion users keep them visible at every width.
     expect(rowActionsClass).toContain('md:motion-safe:opacity-0');
+    // A sideways phone is md+ and still has no hover.
+    expect(rowActionsClass).toContain('touch:opacity-100');
     expect(rowActionsClass).toContain('md:motion-safe:group-hover/row:opacity-100');
     // The reveal fades, and the fade is cut under reduced motion.
     expect(rowActionsClass).toContain('transition-opacity');

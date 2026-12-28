@@ -64,7 +64,7 @@ function OptionRow({
         }
       }}
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground',
+        'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground touch:min-h-11',
         active && 'bg-secondary ring-1 ring-inset ring-accent-teal',
       )}
     >
@@ -118,7 +118,8 @@ export function ProjectSuggestPopover({
         onClose();
       }}
       style={{ width: 'var(--radix-popover-trigger-width)' }}
-      className="max-h-[60vh] overflow-y-auto"
+      // On touch the atom's available-height bound applies, which knows about the keyboard.
+      className="max-h-[60vh] overflow-y-auto touch:max-h-(--radix-popover-content-available-height)"
     >
       <ul id={listboxId} role="listbox" aria-label="Projects">
         {suggestions.map((project, index) => (
@@ -136,7 +137,7 @@ export function ProjectSuggestPopover({
           />
         ))}
       </ul>
-      <div className="mt-1 flex items-center gap-3 border-t border-[#25324a] px-2 py-1.5 text-[11px] text-muted-foreground/70">
+      <div className="mt-1 flex items-center gap-3 border-t border-[#25324a] px-2 py-1.5 text-[11px] text-muted-foreground/70 touch:hidden">
         <span>↑↓ navigate</span>
         <span>↵ insert</span>
         <span>esc dismiss</span>

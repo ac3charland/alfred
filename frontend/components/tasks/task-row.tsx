@@ -23,9 +23,9 @@ import { RowMetaCluster } from '@/components/tasks/task-row/row-meta-cluster';
 import { TaskDetailPanel } from '@/components/tasks/task-row/task-detail-panel';
 import { TaskRowMenu } from '@/components/tasks/task-row/task-row-menu';
 import { TypeGlyph } from '@/components/tasks/type-glyph';
+import { useDueDateEditing } from '@/components/tasks/use-due-date-editing';
 import type { ConvertedEpic } from '@/lib/api-client';
 import { projectBoardHref, storyBoardHref } from '@/lib/code/board-links';
-import { normalizeDueTime, todayISODate } from '@/lib/date-utils';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
 import { useBucketName } from '@/lib/hooks/use-bucket-name';
 import { useClassifiedFlash } from '@/lib/hooks/use-classified-flash';
@@ -33,6 +33,7 @@ import { useDismiss } from '@/lib/hooks/use-dismiss';
 import { useFocusItemHighlight } from '@/lib/hooks/use-focus-item-highlight';
 import { useIndentation } from '@/lib/hooks/use-indentation';
 import { useInlineEdit } from '@/lib/hooks/use-inline-edit';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useSubtaskReorder } from '@/lib/hooks/use-subtask-reorder';
 import { useTaskRowFlags } from '@/lib/hooks/use-task-row-flags';
 import type { TaskPriority } from '@/lib/priority';
@@ -82,7 +83,6 @@ import {
   deleteCollapseClass,
   deleteFadeClass,
   dropPlusClass,
-  mobileTapClass,
   notesPreviewClass,
   rowActionsClass,
   rowBaseClass,
@@ -303,9 +303,16 @@ export function TaskRow({
   // never gained focus — or already lost it some other way — would otherwise leave the field
   // stranded open. This backstop fires on any outside pointer press regardless of focus, closing
   // the field the same way opening another row's own entry already does (via the store above).
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  const hasSubtaskDraft = React.useRef(false);
+  const handleSubtaskDraftChange = React.useCallback((hasDraft: boolean) => {
+    hasSubtaskDraft.current = hasDraft;
+  }, []);
   const handleDismissAddSubtask = React.useCallback(() => {
+    // On a phone a stray tap must not throw away what was typed (the box keeps it on blur too).
+    if (isTouch && hasSubtaskDraft.current) return;
     closeEditor({ itemId: node.id, kind: 'subtask' });
-  }, [closeEditor, node.id]);
+  }, [closeEditor, node.id, isTouch]);
   useDismiss(rowContainerRef, handleDismissAddSubtask, showAddSubtask && !inSelectMode);
 
   // The inline add-subtask field animates in (height-grow + fade) and back out (ALF-66), so it
@@ -461,48 +468,12 @@ export function TaskRow({
     await titleEdit.save();
   };
 
-  // The detail panel's Due chip auto-saves on every pick. Setting a date is a bare patch;
-  // clearing it also clears any recurrence rule (a rule has nowhere to anchor without a due date).
-  const handleSelectDueDate = async (iso: string) => {
-    if (iso === (node.due_date ?? '')) return;
-    try {
-      await updateTask(node.id, { due_date: iso });
-    } catch {
-      // The store already rolled the row back.
-    }
-  };
-
-  // Clearing the date clears its time with it — sent explicitly (when there is one) so the
-  // optimistic row is right before the server answers; the database clears it either way.
-  const handleClearDueDate = async () => {
-    if (node.due_date === null) return;
-    try {
-      await updateTask(node.id, {
-        due_date: null,
-        ...(normalizeDueTime(node.due_time) !== null && { due_time: null }),
-        ...(node.recurrence !== null && { recurrence: null }),
-      });
-    } catch {
-      // The store already rolled the row back.
-    }
-  };
-
-  // A committed time (or null from the picker's ×). A date move keeps the time, so this is the
-  // only write that changes it. A time on an undated task dates it today — no time floats without
-  // a day (the same way the Repeat chip stamps today as its anchor).
-  const handleSetDueTime = async (time: string | null) => {
-    if (time === normalizeDueTime(node.due_time)) return;
-    try {
-      await updateTask(
-        node.id,
-        node.due_date === null && time !== null
-          ? { due_date: todayISODate(), due_time: time }
-          : { due_time: time },
-      );
-    } catch {
-      // The store already rolled the row back.
-    }
-  };
+  // Every due-date surface on the row (chip, menu, detail panel) auto-saves through these.
+  const {
+    selectDueDate: handleSelectDueDate,
+    clearDueDate: handleClearDueDate,
+    setDueTime: handleSetDueTime,
+  } = useDueDateEditing(node);
 
   const handleSaveRecurrence = async (rule: RecurrenceRule | null, anchorDate: string) => {
     try {
@@ -806,18 +777,24 @@ export function TaskRow({
             what to dispatch. Outside it, the mark always renders; inside a shared box that
             shrink-wraps the pair, it sits against the text (or the ellipsis) instead of drifting
             to the row's far edge on a short title, where it would read as one more badge. */}
-            <span className="flex min-w-0 flex-1 items-center gap-1.5">
-              <span className="min-w-0 truncate text-sm text-foreground">{node.title}</span>
-              {origin !== null && <ClassificationMark origin={origin} />}
-            </span>
-            <RowMetaCluster
-              node={node}
-              isTask={isTask}
-              isTopLevelTask={isTopLevelTask}
-              recurrenceRule={recurrenceRule}
-              isCompletedView={isCompletedView}
-              showReadyPip={isDispatchReady}
-            />
+            {/* Stacked on a phone like the ordinary row: the title is what you are choosing
+            by, so the badges do not get to squeeze it. */}
+            <div className={rowContentColClass}>
+              <span className="flex min-w-0 items-center gap-1.5 md:flex-1">
+                <span className="min-w-0 truncate text-sm text-foreground touch:line-clamp-2 touch:whitespace-normal touch:[overflow-wrap:anywhere]">
+                  {node.title}
+                </span>
+                {origin !== null && <ClassificationMark origin={origin} />}
+              </span>
+              <RowMetaCluster
+                node={node}
+                isTask={isTask}
+                isTopLevelTask={isTopLevelTask}
+                recurrenceRule={recurrenceRule}
+                isCompletedView={isCompletedView}
+                showReadyPip={isDispatchReady}
+              />
+            </div>
           </Button>
         </RowDeparture>
       </li>
@@ -928,7 +905,6 @@ export function TaskRow({
                 aria-expanded={isExpanded}
                 className={cn(
                   chevronButtonClass,
-                  mobileTapClass,
                   // No children → drop the chevron column on mobile entirely so the title shifts
                   // left (no reserved space); md+ keeps an invisible spacer so titles stay
                   // aligned across rows.
@@ -939,8 +915,8 @@ export function TaskRow({
                   size={14}
                   className={cn(
                     chevronIconClass,
-                    // Enlarged glyph on mobile (16px), today's 14px at md+.
-                    'h-4 w-4 md:h-3.5 md:w-3.5',
+                    // Enlarged glyph on touch.
+                    'h-3.5 w-3.5 touch:h-4 touch:w-4',
                     isExpanded && 'rotate-90',
                   )}
                 />
@@ -970,7 +946,6 @@ export function TaskRow({
                     }
                     className={cn(
                       checkboxSizeClass,
-                      mobileTapClass,
                       showAsComplete
                         ? 'bg-accent-teal border-accent-teal'
                         : checkboxIncompleteClass,
@@ -981,8 +956,8 @@ export function TaskRow({
                     {showAsComplete && (
                       <Check
                         size={10}
-                        // Scale the check with the enlarged mobile box (14px), 10px at md+.
-                        className="h-3.5 w-3.5 text-background md:h-2.5 md:w-2.5"
+                        // Scales with the enlarged touch box.
+                        className="h-2.5 w-2.5 text-background touch:h-3.5 touch:w-3.5"
                         strokeWidth={3}
                       />
                     )}
@@ -1000,7 +975,7 @@ export function TaskRow({
                 >
                   <TypeGlyph
                     itemType={node.item_type}
-                    className="h-4 w-4 text-muted-foreground md:h-3.5 md:w-3.5"
+                    className="h-3.5 w-3.5 text-muted-foreground touch:h-4 touch:w-4"
                   />
                 </div>
               ) : (
@@ -1034,7 +1009,9 @@ export function TaskRow({
                     confirmLabel="Confirm title"
                     inputLabel="Edit title"
                     requireValue={false}
-                    dissolveIntoGrid
+                    // Its own row on a phone, so the check stays beside the input inside
+                    // the stacked content column.
+                    className="md:contents"
                     inputClassName={titleInputClass}
                     confirmClassName={confirmTitleClass}
                   />
@@ -1121,8 +1098,8 @@ export function TaskRow({
                   <IconButton
                     size="md"
                     tone="accent"
-                    // Desktop-only: on mobile the "+" collapses into the ⋯ menu's "Add subtask"
-                    // item (ALF-118), so hide it below `md` and keep only the dot menu there.
+                    // Desktop-only: on touch the "+" collapses into the ⋯ menu's "Add subtask"
+                    // item (ALF-118).
                     className={addSubtaskButtonClass}
                     onMouseDown={(e) => {
                       // Prevent the browser from moving focus away from the CaptureBox input
@@ -1140,9 +1117,7 @@ export function TaskRow({
                     }}
                     aria-label={isCode ? 'Add story' : 'Add subtask'}
                   >
-                    {/* Enlarged glyph on mobile (16px) for a comfier touch target; today's 12px
-                      at md+. */}
-                    <Plus size={12} className="h-4 w-4 md:h-3 md:w-3" />
+                    <Plus size={12} />
                   </IconButton>
                 )}
 
@@ -1164,6 +1139,11 @@ export function TaskRow({
                   onMoveUp={handleMoveUp}
                   onMoveDown={handleMoveDown}
                   onAddSubtask={handleOpenAddSubtask}
+                  onRename={() => {
+                    // Reset the draft so a previously-abandoned edit doesn't resurface.
+                    setDraftTitle(node.title);
+                    openEditor({ itemId: node.id, kind: 'title' });
+                  }}
                   onOpenDetails={() => {
                     toggleDetails(node.id);
                   }}
@@ -1251,6 +1231,7 @@ export function TaskRow({
                           folderId={node.folder_id}
                           compact
                           placeholder={isCode ? 'Add story…' : 'Add subtask…'}
+                          onDraftChange={handleSubtaskDraftChange}
                           onDismiss={() => {
                             closeEditor({ itemId: node.id, kind: 'subtask' });
                           }}

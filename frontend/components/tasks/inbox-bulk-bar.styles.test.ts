@@ -26,3 +26,10 @@ describe('inbox bulk bar styles', () => {
     expect(bulkBarClass).not.toContain('mt-3');
   });
 });
+
+describe('bulk bar on a phone', () => {
+  it('lays the actions out as a two-column grid and clears the home indicator', () => {
+    expect(bulkBarClass).toContain('max-md:grid-cols-2');
+    expect(bulkBarWrapperClass).toContain('env(safe-area-inset-bottom)');
+  });
+});

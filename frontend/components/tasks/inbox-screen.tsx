@@ -105,7 +105,7 @@ export function InboxScreen({ open }: InboxScreenProperties) {
             <div className="mt-6">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <InboxEyebrow />
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 touch:gap-3">
                   <InboxSelectToggle />
                   <CollapseAllButton scope={{ type: 'inbox' }} />
                 </div>

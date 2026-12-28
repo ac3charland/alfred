@@ -12,6 +12,7 @@ import {
 } from '@/components/atoms/dropdown-menu';
 import { GateDialog, type GateItem } from '@/components/code/gate-dialog';
 import { projectBoardHref } from '@/lib/code/board-links';
+import { useElementSize } from '@/lib/hooks/use-element-size';
 import { useCodeActions } from '@/lib/stores/code-store';
 import { useDepartingItemsActions } from '@/lib/stores/departing-items-store';
 import { useFolders } from '@/lib/stores/folders-store';
@@ -30,9 +31,11 @@ import {
   summarizeBlockers,
 } from '@/lib/tasks/dispatch';
 import type { CodeStory } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import {
   bulkBarClass,
+  bulkBarSpacerClass,
   bulkBarStackClass,
   bulkBarWrapperClass,
   readinessLineClass,
@@ -43,6 +46,35 @@ const MOVE_DISABLED_HINT = 'Only tasks and unclassified items can be filed into 
 const SEND_DISABLED_HINT = 'An item with subtasks is dispatched from its own row menu';
 // Lower-cased mid-sentence — DISPATCH_READY_LABEL itself is the row's title-cased cue (ALF-178).
 const DISPATCH_DISABLED_HINT = `Nothing in the selection is ${DISPATCH_READY_LABEL.toLowerCase()}`;
+
+/** The wrapper's bottom padding, which the measured stack does not include. */
+const BAR_FOOT_PX = 16;
+
+/**
+ * The floating layer and the in-flow spacer that keeps it off the last inbox rows. Its own
+ * component so the measuring hook mounts with the element it measures.
+ */
+function BulkBarLayer({ children }: { children: React.ReactNode }) {
+  const stackRef = React.useRef<HTMLDivElement>(null);
+  const size = useElementSize(stackRef);
+  const measured: Record<string, string> =
+    size === undefined ? {} : { '--bulk-bar-height': `${String(size.height + BAR_FOOT_PX)}px` };
+  return (
+    <>
+      <div
+        aria-hidden
+        data-testid="bulk-bar-spacer"
+        className={bulkBarSpacerClass}
+        style={measured}
+      />
+      <div className={bulkBarWrapperClass}>
+        <div ref={stackRef} className={bulkBarStackClass}>
+          {children}
+        </div>
+      </div>
+    </>
+  );
+}
 
 /**
  * The Inbox header's "Select" / "Done" toggle. Pressing it enters multi-edit mode (rows become
@@ -246,156 +278,176 @@ export function InboxBulkBar() {
 
   if (!active || count === 0) return null;
 
+  // Touch has no tooltip, so a disabled action says why in text. Dispatch's reason is already
+  // the readiness line.
+  const disabledReasons = [
+    ...(allChildlessRoots ? [] : [`Classify: ${CLASSIFY_DISABLED_HINT}`]),
+    ...(allFileable ? [] : [`Move: ${MOVE_DISABLED_HINT}`]),
+    ...(anySelectedHasChildren ? [`Send: ${SEND_DISABLED_HINT}`] : []),
+  ];
+
   return (
     <>
-      {/* In-flow spacer: the bar is a fixed floating layer, so reserve room here where it used to
-          sit so it never covers the last inbox rows. */}
-      <div aria-hidden className="h-20" />
+      <BulkBarLayer>
+        <div role="region" aria-label="Bulk actions" className={bulkBarClass}>
+          <span className="mr-1 text-sm font-semibold text-accent-teal max-md:-order-2">
+            {count} selected
+          </span>
 
-      <div className={bulkBarWrapperClass}>
-        <div className={bulkBarStackClass}>
-          <div role="region" aria-label="Bulk actions" className={bulkBarClass}>
-            <span className="mr-1 text-sm font-semibold text-accent-teal">{count} selected</span>
+          {/* Dispatch — the primary action: each ready item to its own destination, in one
+            press. Enabled from one ready item; unready items are never sent. */}
+          <Button
+            variant="accent"
+            size="sm"
+            disabled={readyCount === 0}
+            title={readyCount === 0 ? DISPATCH_DISABLED_HINT : undefined}
+            onClick={() => {
+              void handleDispatch();
+            }}
+          >
+            Dispatch
+          </Button>
 
-            {/* Dispatch — the primary action: each ready item to its own destination, in one
-              press. Enabled from one ready item; unready items are never sent. */}
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={readyCount === 0}
-              title={readyCount === 0 ? DISPATCH_DISABLED_HINT : undefined}
-              onClick={() => {
-                void handleDispatch();
-              }}
-            >
-              Dispatch
-            </Button>
-
-            {/* Classify as — every selected row must be a childless root (the shape gate the
-              database can't enforce on a parent), whatever its current type — reclassifying a
-              mis-triaged row is an ordinary correction (ALF-253). */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!allChildlessRoots}
-                  title={allChildlessRoots ? undefined : CLASSIFY_DISABLED_HINT}
-                >
-                  Classify as
-                  <ChevronDown size={14} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+          {/* Classify as — every selected row must be a childless root (the shape gate the
+            database can't enforce on a parent), whatever its current type — reclassifying a
+            mis-triaged row is an ordinary correction (ALF-253). */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!allChildlessRoots}
+                title={allChildlessRoots ? undefined : CLASSIFY_DISABLED_HINT}
+              >
+                Classify as
+                <ChevronDown size={14} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                onSelect={() => {
+                  void handleClassify('task');
+                }}
+              >
+                Task
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => {
+                  void handleClassify('code');
+                }}
+              >
+                Code
+              </DropdownMenuItem>
+              {wikiWritable && (
                 <DropdownMenuItem
                   onSelect={() => {
-                    void handleClassify('task');
+                    void handleClassify('knowledge');
                   }}
                 >
-                  Task
+                  Knowledge
                 </DropdownMenuItem>
+              )}
+              {researchConfigured && (
                 <DropdownMenuItem
                   onSelect={() => {
-                    void handleClassify('code');
+                    void handleClassify('research');
                   }}
                 >
-                  Code
+                  Research
                 </DropdownMenuItem>
-                {wikiWritable && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void handleClassify('knowledge');
-                    }}
-                  >
-                    Knowledge
-                  </DropdownMenuItem>
-                )}
-                {researchConfigured && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void handleClassify('research');
-                    }}
-                  >
-                    Research
-                  </DropdownMenuItem>
-                )}
-                {instapaperConfigured && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      void handleClassify('article');
-                    }}
-                  >
-                    Article
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            {/* Move to folder — tasks and unclassified rows (filing classifies the latter). */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!allFileable}
-                  title={allFileable ? undefined : MOVE_DISABLED_HINT}
-                >
-                  Move to folder
-                  <ChevronDown size={14} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
+              )}
+              {instapaperConfigured && (
                 <DropdownMenuItem
                   onSelect={() => {
-                    void handleMove(null);
+                    void handleClassify('article');
                   }}
                 >
-                  Inbox
+                  Article
                 </DropdownMenuItem>
-                {folders.map((folder) => (
-                  <DropdownMenuItem
-                    key={folder.id}
-                    onSelect={() => {
-                      void handleMove(folder.id);
-                    }}
-                  >
-                    {folder.name}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-            {/* Send to Code — story-per-item, so it disables when any selected row has children.
-              It stays the "choose the project and epic now" path (it hosts "+ New epic…");
-              Dispatch is the "use what's already set" path. Neither subsumes the other. */}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={anySelectedHasChildren}
-              title={anySelectedHasChildren ? SEND_DISABLED_HINT : undefined}
-              onClick={() => {
-                setShowGate(true);
-              }}
-            >
-              Send to Code…
-            </Button>
+          {/* Move to folder — tasks and unclassified rows (filing classifies the latter). */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!allFileable}
+                title={allFileable ? undefined : MOVE_DISABLED_HINT}
+              >
+                Move to folder
+                <ChevronDown size={14} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                onSelect={() => {
+                  void handleMove(null);
+                }}
+              >
+                Inbox
+              </DropdownMenuItem>
+              {folders.map((folder) => (
+                <DropdownMenuItem
+                  key={folder.id}
+                  onSelect={() => {
+                    void handleMove(folder.id);
+                  }}
+                >
+                  {folder.name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={exit}>
-              Done
-            </Button>
-          </div>
+          {/* Send to Code — story-per-item, so it disables when any selected row has children.
+            It stays the "choose the project and epic now" path (it hosts "+ New epic…");
+            Dispatch is the "use what's already set" path. Neither subsumes the other. */}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={anySelectedHasChildren}
+            title={anySelectedHasChildren ? SEND_DISABLED_HINT : undefined}
+            onClick={() => {
+              setShowGate(true);
+            }}
+          >
+            Send to Code…
+          </Button>
 
-          {/* The readiness line — what the selection is missing, grouped by reason with counts,
-              derived live so it updates as rows are selected, corrected in the panel, or
-              dropped. It arrives BEFORE the press, and after a partial dispatch it is simply
-              what remains. */}
-          {readinessLine !== null && (
-            <div role="status" className={readinessLineClass}>
-              {readinessLine}
-            </div>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto max-md:-order-1 max-md:justify-self-end"
+            onClick={exit}
+          >
+            Done
+          </Button>
         </div>
-      </div>
+
+        {/* The readiness line — what the selection is missing, grouped by reason with counts,
+            derived live so it updates as rows are selected, corrected in the panel, or
+            dropped. It arrives BEFORE the press, and after a partial dispatch it is simply
+            what remains. */}
+        {readinessLine !== null && (
+          <div role="status" className={readinessLineClass}>
+            {readinessLine}
+          </div>
+        )}
+
+        {disabledReasons.length > 0 && (
+          <div
+            data-testid="bulk-bar-reasons"
+            className={cn(readinessLineClass, 'hidden touch:block')}
+          >
+            {disabledReasons.map((reason) => (
+              <p key={reason}>{reason}</p>
+            ))}
+          </div>
+        )}
+      </BulkBarLayer>
 
       <GateDialog
         open={showGate}

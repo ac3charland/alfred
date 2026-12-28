@@ -30,6 +30,18 @@ describe('folderActionsClass', () => {
   });
 });
 
+describe('folder row on touch', () => {
+  it('keeps the menu visible, drops the drag handle and keeps the folder icon', () => {
+    expect(folderActionsClass).toContain('touch:opacity-100');
+    expect(folderDragHandleClass).toContain('touch:hidden');
+    expect(folderIconClass).toContain('touch:group-hover/folder:opacity-100');
+  });
+
+  it('spaces the menu button off the link so its hit area does not cover it', () => {
+    expect(folderActionsClass).toContain('touch:ml-2');
+  });
+});
+
 describe('folderDragHandleClass', () => {
   it('is desktop-only — touch reorders through the row menu instead', () => {
     expect(folderDragHandleClass).toContain('hidden');
