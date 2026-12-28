@@ -599,21 +599,34 @@ describe('DayEditor — touch mode', () => {
       screen.getByLabelText('Glasses of water'),
       yesNo('Outside for light').yes,
       yesNo('Outside for light').no,
-      screen.getByRole('button', { name: /More options/ }),
       screen.getByRole('button', { name: 'Done' }),
     ]) {
-      expect(control).toHaveClass('h-11');
+      // The atoms own the 44px; a local height would be a second copy of it.
+      expect(control).toHaveClass('touch:min-h-11');
+      expect(control).not.toHaveClass('h-11');
     }
-    expect(screen.getByRole('button', { name: /More options/ })).toHaveClass('w-11');
+    // The ⋯ keeps its dense box and grows only its hit area.
+    expect(screen.getByRole('button', { name: /More options/ })).toHaveClass('tap-target');
     expect(screen.getByRole('button', { name: 'Done' })).toHaveClass('w-full');
   });
 
-  it('gives a number field a decimal keypad whose return key says done', () => {
+  it('gives a number field a numeric keypad whose return key says done', () => {
     renderTouch({ criteria: [GLASSES] });
     const field = screen.getByLabelText('Glasses of water');
-    expect(field).toHaveAttribute('inputmode', 'decimal');
+    expect(field).toHaveAttribute('inputmode', 'numeric');
     expect(field).toHaveAttribute('enterkeyhint', 'done');
     expect(field).toHaveClass('w-[72px]', 'text-base', 'font-mono');
+  });
+
+  // A numeric keypad has no decimal point, so a fractional target keeps the decimal one.
+  it('keeps the decimal keypad for a fractional target', () => {
+    renderTouch({ criteria: [{ ...GLASSES, target: 2.5 }] });
+    expect(screen.getByLabelText('Glasses of water')).toHaveAttribute('inputmode', 'decimal');
+  });
+
+  it('shows a count’s target in its empty field', () => {
+    renderTouch({ criteria: [GLASSES] });
+    expect(screen.getByLabelText('Glasses of water')).toHaveAttribute('placeholder', '3');
   });
 
   it('gives the ⋯ menu’s item a thumb-sized row', async () => {
@@ -621,7 +634,7 @@ describe('DayEditor — touch mode', () => {
     renderTouch();
     await user.click(screen.getByRole('button', { name: /More options/ }));
     expect(await screen.findByRole('menuitem', { name: 'Mark as skipped…' })).toHaveClass(
-      'min-h-11',
+      'touch:min-h-11',
     );
   });
 
@@ -638,9 +651,9 @@ describe('DayEditor — touch mode', () => {
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     const skip = screen.getByRole('button', { name: 'Skip this day' });
     expect(reason).toHaveFocus();
-    expect(reason).toHaveClass('h-11', 'w-full', 'text-base');
-    expect(cancel).toHaveClass('h-11', 'flex-1');
-    expect(skip).toHaveClass('h-11', 'flex-1');
+    expect(reason).toHaveClass('touch:min-h-11', 'w-full', 'text-base');
+    expect(cancel).toHaveClass('touch:min-h-11', 'flex-1');
+    expect(skip).toHaveClass('touch:min-h-11', 'flex-1');
 
     await user.type(reason, 'flu');
     await user.click(skip);

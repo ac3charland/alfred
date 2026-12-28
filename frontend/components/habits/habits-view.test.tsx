@@ -54,9 +54,12 @@ describe('HabitsView', () => {
     renderView([]);
 
     expect(screen.getByText('No habits yet')).toBeInTheDocument();
-    // Two ways in: the page header and the empty state's own action.
-    const [, fromEmptyState] = screen.getAllByRole('button', { name: /new habit/i });
+    // Two ways in on a desktop: the page header and the empty state's own action. A phone shows
+    // only the second, so the two identical buttons never stack.
+    const [fromHeader, fromEmptyState] = screen.getAllByRole('button', { name: /new habit/i });
     if (fromEmptyState === undefined) throw new Error('the empty state offers no way to create');
+    expect(fromHeader).toHaveClass('touch:hidden');
+    expect(fromEmptyState).not.toHaveClass('touch:hidden');
     await user.click(fromEmptyState);
 
     expect(screen.getByLabelText('Habit name')).toBeInTheDocument();
@@ -86,6 +89,26 @@ describe('HabitsView', () => {
     for (const label of ['met', 'partial', 'missed', 'skipped', 'not logged', 'not tracked']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+  });
+
+  // A long unbroken name must wrap inside its card rather than widen the page, and the ⋯ must
+  // stay at the top right instead of dropping onto a line of its own.
+  it('lets a long name wrap beside a menu that holds its place', () => {
+    renderView([MORNING]);
+
+    const heading = screen.getByRole('heading', { name: 'Morning routine' });
+    expect(heading).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+    expect(heading.parentElement).toHaveClass('contents', 'touch:flex', 'touch:min-w-0');
+    expect(heading.parentElement).toHaveClass('touch:flex-1', 'touch:flex-wrap');
+    expect(heading.closest('header')).toHaveClass('touch:flex-nowrap', 'touch:items-start');
+    expect(screen.getByRole('button', { name: 'Options for Morning routine' })).toHaveClass(
+      'shrink-0',
+    );
+  });
+
+  it('keeps the legend readable on a phone', () => {
+    renderView([MORNING]);
+    expect(screen.getByText('not tracked').closest('ul')).toHaveClass('touch:text-xs');
   });
 
   it('opens the create dialog from the page header', async () => {
@@ -177,6 +200,10 @@ describe('HabitsView — archive and the Archived section', () => {
     renderView([RETIRED]);
 
     await user.click(screen.getByRole('button', { name: 'Archived (1)' }));
+    // Unarchive sits beside the ⋯, whose 44px hit area needs the extra room.
+    expect(screen.getByRole('button', { name: 'Unarchive' }).closest('li')).toHaveClass(
+      'touch:gap-3',
+    );
     await user.click(screen.getByRole('button', { name: 'Unarchive' }));
 
     expect(await screen.findByRole('heading', { name: 'Evening pages' })).toBeInTheDocument();

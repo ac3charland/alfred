@@ -138,7 +138,7 @@ export function HistoryGrid({
           aria-hidden="true"
           data-testid="history-weekdays"
           className={cn(
-            'grid shrink-0 gap-1.5 py-2 pr-1 text-right text-[10px] text-muted-foreground',
+            'grid shrink-0 gap-1.5 py-2 pr-1 text-right text-[10px] text-muted-foreground touch:text-xs',
             GRID_ROWS,
           )}
         >

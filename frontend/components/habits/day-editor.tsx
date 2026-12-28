@@ -126,7 +126,7 @@ function YesNo({
   const answer = (pick: boolean) => {
     onCommit(value === pick ? undefined : pick);
   };
-  const half = 'h-11 min-w-[72px] justify-center px-3 text-[15px]';
+  const half = 'min-w-[72px] text-[15px]';
   return (
     <div role="group" aria-label={label} className="flex shrink-0 gap-2">
       {/* The glyphs sit beside the words, so the answer never rests on colour alone. */}
@@ -174,7 +174,12 @@ function CriterionRow({
     ? 'flex min-h-14 items-center justify-between gap-3 border-b border-border py-2 last:border-b-0'
     : 'flex items-center justify-between gap-3 border-b border-border py-1.5 last:border-b-0';
   const label = (
-    <span className={touch ? 'min-w-0 text-[15px] text-foreground' : 'text-xs text-foreground'}>
+    <span
+      className={cn(
+        'min-w-0 text-foreground [overflow-wrap:anywhere]',
+        touch ? 'text-[15px]' : 'text-xs',
+      )}
+    >
       {criterion.label}
     </span>
   );
@@ -315,10 +320,18 @@ function MeasuredField({
       onKeyDown={(event_) => {
         if (event_.key === 'Enter') commit();
       }}
-      {...(touch && !isTime ? { inputMode: 'decimal', enterKeyHint: 'done' } : {})}
+      // The sheet covers the card, so an empty number field says what it is aiming for. A numeric
+      // keypad has no decimal point, so a fractional target keeps the decimal one.
+      {...(touch && criterion.kind !== 'boolean' && !isTime
+        ? {
+            inputMode: Number.isInteger(criterion.target) ? 'numeric' : 'decimal',
+            enterKeyHint: 'done',
+            placeholder: String(criterion.target),
+          }
+        : {})}
       className={
         touch
-          ? cn('h-11 px-2 text-base font-mono', isTime ? 'min-w-[104px]' : 'w-[72px]')
+          ? cn('px-2 text-base font-mono', isTime ? 'min-w-[104px]' : 'w-[72px]')
           : 'w-[92px] px-1.5 py-0.5 text-xs font-mono'
       }
     />
@@ -505,7 +518,9 @@ export function DayEditor({
           <div className="flex min-w-0 flex-col">
             <span className="text-base font-semibold text-foreground">{formatShortDate(date)}</span>
             {habitName !== undefined && (
-              <span className="text-[13px] text-muted-foreground">{habitName}</span>
+              <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                {habitName}
+              </span>
             )}
           </div>
           {verdict}
@@ -537,17 +552,13 @@ export function DayEditor({
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <IconButton
-              size="sm"
-              className={touch ? 'h-11 w-11' : undefined}
-              aria-label={`More options for ${formatShortDate(date)}`}
-            >
+            <IconButton size="sm" aria-label={`More options for ${formatShortDate(date)}`}>
               <MoreHorizontal size={touch ? 18 : 13} />
             </IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              className={touch ? 'min-h-11 text-[15px]' : undefined}
+              className={touch ? 'text-[15px]' : undefined}
               onSelect={() => {
                 setMode('skip');
               }}
@@ -561,7 +572,7 @@ export function DayEditor({
       {/* Nothing here needs saving — every change commits itself. Done is the thumb-sized way out
           a sheet with no visible exit would otherwise lack. */}
       {touch && (
-        <Button variant="secondary" className="mt-3 h-11 w-full shrink-0" onClick={onClose}>
+        <Button variant="secondary" className="mt-3 w-full shrink-0" onClick={onClose}>
           Done
         </Button>
       )}

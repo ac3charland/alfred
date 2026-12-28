@@ -127,6 +127,7 @@ export function CriterionEditor({
             if (event_.key === 'Enter') save();
           }}
           placeholder="be up by"
+          enterKeyHint="done"
           className="w-[140px] px-1.5 py-0.5 text-xs"
         />
       </div>
@@ -156,6 +157,14 @@ export function CriterionEditor({
               // is whatever the label above already calls the things being counted.
               unit={kind === 'duration' ? DURATION_UNIT : undefined}
               value={target}
+              // A time has its own picker. A numeric keypad has no decimal point, so a
+              // fractional target being edited keeps the decimal one.
+              {...(kind === 'time'
+                ? {}
+                : {
+                    inputMode: Number.isInteger(initialTarget ?? 0) ? 'numeric' : 'decimal',
+                    enterKeyHint: 'done',
+                  })}
               onChange={(event_) => {
                 setTarget(event_.target.value);
               }}
