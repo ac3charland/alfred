@@ -121,7 +121,7 @@ export function BoardDndProvider({
               <StoryRef color={projectColor} className="text-xs">
                 {activeStory.ref}
               </StoryRef>
-              <span className="mt-1 line-clamp-2 block text-sm text-foreground">
+              <span className="mt-1 line-clamp-2 block text-sm text-foreground touch:[display:-webkit-box] touch:[overflow-wrap:anywhere]">
                 {activeStory.title}
               </span>
             </div>

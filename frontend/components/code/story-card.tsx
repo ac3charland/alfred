@@ -93,10 +93,12 @@ export function StoryCard({ story, projectColor, onOpen, onOpenSession }: StoryC
             </span>
           ) : null}
         </span>
-        <span className="mt-1 line-clamp-2 block text-sm text-foreground">{story.title}</span>
+        <span className="mt-1 line-clamp-2 block text-sm text-foreground touch:[display:-webkit-box] touch:[overflow-wrap:anywhere]">
+          {story.title}
+        </span>
       </ClickableCard>
       {phases.length > 0 || reviewPrUrl !== null ? (
-        <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+        <div className="flex flex-wrap gap-1.5 px-3 pb-2 touch:gap-2">
           {phases.map((phase) => (
             <LaunchButton
               key={phase}

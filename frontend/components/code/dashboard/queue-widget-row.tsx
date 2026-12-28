@@ -29,12 +29,15 @@ export function QueueWidgetRow({ story, projectColor }: QueueWidgetRowProperties
     <li>
       <ViewLink
         href={storyBoardHref(story.project_id ?? '', story.ref ?? '')}
-        className="flex min-w-0 items-center gap-2 rounded px-1.5 py-1 hover:bg-secondary/60"
+        className="flex min-w-0 items-center gap-2 rounded px-1.5 py-1 hover:bg-secondary/60 touch:min-h-11 touch:flex-wrap touch:gap-y-1 touch:py-2"
       >
         <StoryRef color={projectColor} className="shrink-0 text-xs">
           {story.ref}
         </StoryRef>
-        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{story.title}</span>
+        {/* On touch the title leads on lines of its own, above the ref and state. */}
+        <span className="min-w-0 flex-1 truncate text-sm text-foreground touch:order-first touch:line-clamp-2 touch:basis-full touch:whitespace-normal touch:[overflow-wrap:anywhere]">
+          {story.title}
+        </span>
         <StateChip state={story.factory_state} />
       </ViewLink>
     </li>

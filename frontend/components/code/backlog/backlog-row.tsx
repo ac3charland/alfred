@@ -2,6 +2,7 @@
 
 import {
   ArrowDownToLine,
+  ArrowUpDown,
   ArrowUpToLine,
   ChevronDown,
   ChevronUp,
@@ -11,13 +12,21 @@ import {
 import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/atoms/dropdown-menu';
 import { IconButton } from '@/components/atoms/icon-button';
 import { StoryRef } from '@/components/atoms/story-ref';
 import { StateChip } from '@/components/code/state-chip';
 import { ViewLink } from '@/components/tasks/view-link';
 import { storyBoardHref } from '@/lib/code/board-links';
 import { type ProjectColor, projectBadgeClasses } from '@/lib/code/project-color';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import type { CodeStory } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 export interface BacklogRowProperties {
   /** The ranked story to render. */
@@ -49,7 +58,8 @@ export interface BacklogRowProperties {
  * neighbour, double chevrons to jump to the top/bottom of the story's own PROJECT, and
  * arrow-to-line icons to jump to the top/bottom of the WHOLE Backlog — kept OUTSIDE the link so
  * there are no nested interactive elements (mirroring how `story-card` separates its clickable
- * body from its launch buttons).
+ * body from its launch buttons). On touch the six collapse into one "Reorder" menu: six 44px
+ * targets would starve the title, and a stray tap under a scrolling thumb silently re-ranks.
  *
  * Forwards a ref to the root `<li>` so the Backlog's `useFlipList` can animate the reorder.
  *
@@ -74,10 +84,79 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
   const storyRef = story.ref;
   const href = storyBoardHref(story.project_id ?? '', storyRef ?? '');
 
-  // The reorder chevrons enlarge to a real ≥44px tap target on mobile (their own box, not an
-  // invisible overlay — stacked up/down would otherwise collide), back to today's 20px at md+.
-  const reorderButtonClass = 'h-11 w-11 md:h-5 md:w-5';
-  const reorderIconClass = 'h-5 w-5 md:h-3.5 md:w-3.5';
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  const name = storyRef ?? '';
+
+  // One list behind both renderings, in the desktop cluster's column pairs, so the menu and the
+  // buttons cannot drift apart on handlers or disabled rules.
+  const actions = [
+    [
+      {
+        label: 'Move up',
+        ariaLabel: `Move ${name} up`,
+        title: 'Swap with the story above',
+        Icon: ChevronUp,
+        disabled: prevRef === null,
+        run: () => {
+          if (storyRef !== null && prevRef !== null) reorder(storyRef, prevRef);
+        },
+      },
+      {
+        label: 'Move down',
+        ariaLabel: `Move ${name} down`,
+        title: 'Swap with the story below',
+        Icon: ChevronDown,
+        disabled: nextRef === null,
+        run: () => {
+          if (storyRef !== null && nextRef !== null) reorder(storyRef, nextRef);
+        },
+      },
+    ],
+    [
+      {
+        label: 'To top of project',
+        ariaLabel: `Move ${name} to top of project`,
+        title: "Move to the top of this story's project",
+        Icon: ChevronsUp,
+        disabled: isProjectTop,
+        run: () => {
+          if (storyRef !== null) moveInProject(storyRef, true);
+        },
+      },
+      {
+        label: 'To bottom of project',
+        ariaLabel: `Move ${name} to bottom of project`,
+        title: "Move to the bottom of this story's project",
+        Icon: ChevronsDown,
+        disabled: isProjectBottom,
+        run: () => {
+          if (storyRef !== null) moveInProject(storyRef, false);
+        },
+      },
+    ],
+    [
+      {
+        label: 'To top of list',
+        ariaLabel: `Move ${name} to top of list`,
+        title: 'Move to the top of the whole Backlog',
+        Icon: ArrowUpToLine,
+        disabled: prevRef === null,
+        run: () => {
+          if (storyRef !== null && prevRef !== null) move(storyRef, true);
+        },
+      },
+      {
+        label: 'To bottom of list',
+        ariaLabel: `Move ${name} to bottom of list`,
+        title: 'Move to the bottom of the whole Backlog',
+        Icon: ArrowDownToLine,
+        disabled: nextRef === null,
+        run: () => {
+          if (storyRef !== null && nextRef !== null) move(storyRef, false);
+        },
+      },
+    ],
+  ];
 
   return (
     <li
@@ -95,104 +174,74 @@ export const BacklogRow = React.forwardRef<HTMLLIElement, BacklogRowProperties>(
         {/* On mobile the title takes the head line's full remaining width and *wraps* at
           text-base (no longer truncated to "Disabl…"); at md+ it truncates on a single line
           exactly as today. */}
-        <span className="min-w-0 flex-1 break-words text-base text-foreground md:truncate md:text-sm">
+        <span className="min-w-0 flex-1 break-words text-base text-foreground touch:[overflow-wrap:anywhere] md:truncate md:text-sm">
           {story.title}
         </span>
         {/* Project / epic / status badges: on mobile they wrap to a full-width footer line
           below the title; at md+ `display:contents` dissolves the wrapper so they sit inline
           to the title's right again — today's single crowded line. */}
-        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 md:contents">
-          <Badge variant="plain" className={projectBadgeClasses(projectColor)}>
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-3 gap-y-1 md:contents">
+          <Badge
+            variant="plain"
+            className={cn(
+              projectBadgeClasses(projectColor),
+              'touch:min-w-0 touch:max-w-full touch:shrink touch:truncate',
+            )}
+          >
             {story.project_name ?? story.project_key}
           </Badge>
-          <Badge variant="secondary">
-            <span>{story.epic_name}</span>
-            <span className="ml-1 font-mono text-muted-foreground/70">{story.epic_ref}</span>
+          <Badge
+            variant="secondary"
+            className="touch:flex touch:min-w-0 touch:max-w-full touch:shrink"
+          >
+            <span className="touch:min-w-0 touch:truncate">{story.epic_name}</span>
+            <span className="ml-1 font-mono text-muted-foreground/70 touch:shrink-0">
+              {story.epic_ref}
+            </span>
           </Badge>
           <StateChip state={story.factory_state} />
         </div>
       </ViewLink>
 
-      <div className="flex shrink-0 items-center gap-0.5 pr-1.5 md:pr-1.5">
-        <div className="flex flex-col">
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} up`}
-            title="Swap with the story above"
-            disabled={prevRef === null}
-            onClick={() => {
-              if (storyRef !== null && prevRef !== null) reorder(storyRef, prevRef);
-            }}
-          >
-            <ChevronUp size={14} className={reorderIconClass} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} down`}
-            title="Swap with the story below"
-            disabled={nextRef === null}
-            onClick={() => {
-              if (storyRef !== null && nextRef !== null) reorder(storyRef, nextRef);
-            }}
-          >
-            <ChevronDown size={14} className={reorderIconClass} />
-          </IconButton>
+      {isTouch ? (
+        <div className="shrink-0 pr-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton size="lg" className="size-11" aria-label={`Reorder ${name}`}>
+                <ArrowUpDown size={18} />
+              </IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {actions.flat().map(({ label, title, Icon, disabled, run }) => (
+                <DropdownMenuItem key={label} title={title} disabled={disabled} onSelect={run}>
+                  <Icon size={14} />
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-        <div className="flex flex-col">
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} to top of project`}
-            title="Move to the top of this story's project"
-            disabled={isProjectTop}
-            onClick={() => {
-              if (storyRef !== null) moveInProject(storyRef, true);
-            }}
-          >
-            <ChevronsUp size={14} className={reorderIconClass} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} to bottom of project`}
-            title="Move to the bottom of this story's project"
-            disabled={isProjectBottom}
-            onClick={() => {
-              if (storyRef !== null) moveInProject(storyRef, false);
-            }}
-          >
-            <ChevronsDown size={14} className={reorderIconClass} />
-          </IconButton>
+      ) : (
+        // `touch:hidden` covers the server render, which cannot know the device.
+        <div className="flex shrink-0 items-center gap-0.5 pr-1.5 touch:hidden">
+          {actions.map((pair) => (
+            <div key={pair[0]?.label} className="flex flex-col">
+              {pair.map(({ label, ariaLabel, title, Icon, disabled, run }) => (
+                <IconButton
+                  key={label}
+                  size="sm"
+                  aria-label={ariaLabel}
+                  title={title}
+                  disabled={disabled}
+                  onClick={run}
+                >
+                  <Icon size={14} />
+                </IconButton>
+              ))}
+            </div>
+          ))}
         </div>
-        <div className="flex flex-col">
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} to top of list`}
-            title="Move to the top of the whole Backlog"
-            disabled={prevRef === null}
-            onClick={() => {
-              if (storyRef !== null && prevRef !== null) move(storyRef, true);
-            }}
-          >
-            <ArrowUpToLine size={14} className={reorderIconClass} />
-          </IconButton>
-          <IconButton
-            size="sm"
-            className={reorderButtonClass}
-            aria-label={`Move ${storyRef ?? ''} to bottom of list`}
-            title="Move to the bottom of the whole Backlog"
-            disabled={nextRef === null}
-            onClick={() => {
-              if (storyRef !== null && nextRef !== null) move(storyRef, false);
-            }}
-          >
-            <ArrowDownToLine size={14} className={reorderIconClass} />
-          </IconButton>
-        </div>
-      </div>
+      )}
     </li>
   );
 });

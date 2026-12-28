@@ -50,7 +50,7 @@ export function QueueWidget({
 
   return (
     <SurfaceCard>
-      <ViewLink href={href} className="group flex items-center gap-2">
+      <ViewLink href={href} className="group flex items-center gap-2 touch:min-h-11">
         <Icon size={15} className="shrink-0 text-accent-teal" />
         <span className="text-sm font-medium text-foreground group-hover:underline">{title}</span>
         <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">

@@ -1,6 +1,6 @@
 /**
  * How the story detail renders: the centred `dialog` card on a wide screen, or the full-screen
- * `sheet` on a phone (below `md`). One body component takes it as a prop rather than being two
+ * `sheet` on touch (`TOUCH_QUERY`). One body component takes it as a prop rather than being two
  * component trees, so the two can't drift on behaviour.
  */
 export type DetailLayout = 'dialog' | 'sheet';
