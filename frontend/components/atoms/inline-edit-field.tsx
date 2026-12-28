@@ -111,7 +111,7 @@ export function InlineEditField({
         aria-label={confirmLabel}
         disabled={requireValue && isEmpty}
         className={cn(
-          'tap-target h-6 w-6 border-accent-teal bg-accent-teal text-background',
+          'h-6 w-6 border-accent-teal bg-accent-teal text-background',
           confirmClassName,
         )}
       >

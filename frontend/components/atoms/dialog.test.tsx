@@ -690,6 +690,17 @@ describe('FormDialog on phones and touch', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('adds no close for a dialog that opts out', () => {
+    match(TOUCH_QUERY);
+    render(
+      <FormDialog open onOpenChange={jest.fn()} touchClose={false} aria-describedby={undefined}>
+        <DialogPrimitive.Title>Go to</DialogPrimitive.Title>
+      </FormDialog>,
+    );
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveClass('pt-12');
+  });
+
   it('adds no second close when the content draws its own', () => {
     match(TOUCH_QUERY);
     open(<DialogCloseButton />);

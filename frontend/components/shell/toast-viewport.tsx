@@ -69,12 +69,7 @@ export function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () =>
           {toast.action.label}
         </Button>
       )}
-      <CloseButton
-        variant="icon"
-        className="tap-target"
-        aria-label="Dismiss notification"
-        onClick={onDismiss}
-      >
+      <CloseButton variant="icon" aria-label="Dismiss notification" onClick={onDismiss}>
         <X size={14} />
       </CloseButton>
     </div>

@@ -155,6 +155,8 @@ export interface FormDialogProperties
   onOpenChange: (open: boolean) => void;
   /** Extra classes for the overlay — pass `z-[55]` here to match a deeper stacking context. */
   overlayClassName?: string;
+  /** `false` drops the close button a touch device otherwise gets. Default `true`. */
+  touchClose?: boolean;
 }
 
 /**
@@ -170,6 +172,7 @@ export interface FormDialogProperties
  *
  * On touch a dialog whose content draws no {@link DialogCloseButton} gets one in a band above it.
  * It follows the content in the DOM so it never takes the initial focus from the first field.
+ * `touchClose={false}` opts out, for a dialog with no padding to hold the band.
  */
 export function FormDialog({
   open,
@@ -177,6 +180,7 @@ export function FormDialog({
   maxWidth,
   className,
   overlayClassName,
+  touchClose = true,
   style,
   children,
   ...contentProps
@@ -195,7 +199,7 @@ export function FormDialog({
       setCloseButtons((count) => count - 1);
     };
   }, []);
-  const needsClose = isTouch && closeButtons === 0;
+  const needsClose = touchClose && isTouch && closeButtons === 0;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
