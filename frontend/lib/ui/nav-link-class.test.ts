@@ -23,4 +23,8 @@ describe('navLinkClass', () => {
     expect(result).toContain('hover:bg-secondary/50');
     expect(result).not.toContain('font-medium');
   });
+
+  it('is a 44px row on touch', () => {
+    expect(navLinkClass(false).split(' ')).toContain('touch:min-h-11');
+  });
 });

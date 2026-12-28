@@ -38,13 +38,17 @@
     --ring: #4fd1e0;
 
     --radius: 0.5rem;
+
+    /* Native select lists, date/number pickers, scrollbars and the phone keyboard follow this,
+       not the variables above. */
+    color-scheme: dark;
   }
 
   /* The shell's top bar is sticky (h-14, ALF-304): a scroll-into-view or hash jump lands its
      target below the bar instead of under it. Scoped to pages that render the bar, so pages
      without it (login, Storybook) keep scrolling targets flush to the top. */
   :root:has([data-shell-header]) {
-    scroll-padding-top: 3.5rem;
+    scroll-padding-top: calc(3.5rem + env(safe-area-inset-top));
   }
 }
 
@@ -238,6 +242,29 @@
 }
 @utility title-glow-teal {
   text-shadow: 0 0 14px rgba(79, 209, 224, 0.5);
+}
+
+/* ── Touch hit area ──────────────────────────────────────────────────────── */
+/* A centred, invisible ≥44px hit area for a control that keeps its dense visual size, under the
+   same condition as `touch:`. Neighbours closer than their hit areas need `touch:` spacing, or
+   the later one in the DOM takes the overlap. An `overflow-hidden` on the control clips it. */
+@utility tap-target {
+  @media (width < 48rem) or (pointer: coarse) {
+    /* Zero specificity, so a caller's `absolute` still positions the control. */
+    :where(&) {
+      position: relative;
+    }
+
+    &::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 2.75rem);
+      height: max(100%, 2.75rem);
+      transform: translate(-50%, -50%);
+    }
+  }
 }
 
 /* ── Base body styles ────────────────────────────────────────────────────── */

@@ -39,3 +39,10 @@ describe('UnitField', () => {
     expect(field).toBeDisabled();
   });
 });
+
+describe('UnitField on touch', () => {
+  it('inherits the 44px floor from TextField', () => {
+    render(<UnitField aria-label="Weight" unit="kg" />);
+    expect(screen.getByRole('textbox', { name: 'Weight' })).toHaveClass('touch:min-h-11');
+  });
+});

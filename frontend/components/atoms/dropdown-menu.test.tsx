@@ -104,8 +104,60 @@ describe('DropdownMenu', () => {
         </DropdownMenuContent>
       </DropdownMenu>,
     );
-    const subTrigger = screen.getByText('Move to…');
+    const subTrigger = screen.getByRole('menuitem', { name: 'Move to…' });
     expect(subTrigger).toHaveClass('focus:bg-secondary');
     expect(screen.getByRole('menuitem', { name: 'Inbox' })).toBeInTheDocument();
+  });
+});
+
+describe('menus on a small screen', () => {
+  const renderOpen = () =>
+    render(
+      <DropdownMenu open>
+        <DropdownMenuTrigger>open</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>A very long folder name</DropdownMenuItem>
+          <DropdownMenuCheckboxItem>A long filter label</DropdownMenuCheckboxItem>
+          <DropdownMenuSub open>
+            <DropdownMenuSubTrigger>Move to</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent data-testid="sub">
+              <DropdownMenuItem asChild>
+                <a href="/x">Linked</a>
+              </DropdownMenuItem>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+
+  it('bounds both panels to the room available and scrolls them', () => {
+    renderOpen();
+    for (const panel of [screen.getAllByRole('menu')[0], screen.getByTestId('sub')]) {
+      expect(panel).toHaveClass(
+        'max-h-(--radix-dropdown-menu-content-available-height)',
+        'max-w-[calc(100vw-1rem)]',
+        'overflow-y-auto',
+        'overflow-x-hidden',
+        'overscroll-contain',
+      );
+      expect(panel).not.toHaveClass('overflow-hidden');
+    }
+  });
+
+  it('gives every row a touch height and a truncating label', () => {
+    renderOpen();
+    for (const [role, name] of [
+      ['menuitem', 'A very long folder name'],
+      ['menuitemcheckbox', 'A long filter label'],
+      ['menuitem', 'Move to'],
+    ] as const) {
+      expect(screen.getByRole(role, { name })).toHaveClass('touch:min-h-11', 'min-w-0');
+      expect(screen.getByText(name)).toHaveClass('truncate');
+    }
+  });
+
+  it('leaves an asChild row as the single child itself', () => {
+    renderOpen();
+    expect(screen.getByRole('menuitem', { name: 'Linked' })).toHaveAttribute('href', '/x');
   });
 });

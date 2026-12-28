@@ -30,6 +30,7 @@ const CARD_CHIP_CHROME = cn(
   'transition-colors duration-100 motion-reduce:transition-none',
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue',
   'disabled:cursor-not-allowed disabled:opacity-70',
+  'touch:min-h-11 touch:justify-center touch:px-3',
 );
 
 type CardChipButtonProperties = React.ButtonHTMLAttributes<HTMLButtonElement> & {

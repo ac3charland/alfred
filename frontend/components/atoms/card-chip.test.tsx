@@ -85,3 +85,21 @@ describe('CardChip', () => {
     expect(screen.getByRole('button')).toBeDisabled();
   });
 });
+
+describe('CardChip on touch', () => {
+  it('is at least 44px tall with wider padding', () => {
+    render(<CardChip tone="accent">Refine</CardChip>);
+    expect(screen.getByRole('button', { name: 'Refine' })).toHaveClass(
+      'touch:min-h-11',
+      'touch:px-3',
+    );
+  });
+  it('sizes the link form the same', () => {
+    render(
+      <CardChip tone="link" href="/pr">
+        Review PR
+      </CardChip>,
+    );
+    expect(screen.getByRole('link', { name: 'Review PR' })).toHaveClass('touch:min-h-11');
+  });
+});

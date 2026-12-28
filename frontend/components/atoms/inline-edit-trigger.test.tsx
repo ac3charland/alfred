@@ -42,3 +42,13 @@ describe('InlineEditTrigger', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('InlineEditTrigger on touch', () => {
+  it('is a 44px target that reveals hover-only icons', () => {
+    render(<InlineEditTrigger>Edit</InlineEditTrigger>);
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(
+      'touch:min-h-11',
+      'touch:[&>svg]:opacity-100',
+    );
+  });
+});

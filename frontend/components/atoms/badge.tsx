@@ -72,7 +72,15 @@ export const Badge = React.forwardRef<HTMLButtonElement, BadgeProperties>(
   ({ className, variant, interactive, asButton = false, ...properties }, reference) => {
     const classes = cn(badgeVariants({ variant, interactive }), className);
     if (asButton) {
-      return <button ref={reference} type="button" className={classes} {...properties} />;
+      // The pill stays dense beside its neighbours; on touch only its hit area grows.
+      return (
+        <button
+          ref={reference}
+          type="button"
+          className={cn('tap-target', classes)}
+          {...properties}
+        />
+      );
     }
     return <span className={classes} {...properties} />;
   },

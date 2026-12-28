@@ -60,3 +60,10 @@ describe('CheckboxButton', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('CheckboxButton on touch', () => {
+  it('widens its hit area without resizing the box', () => {
+    render(<CheckboxButton aria-label="Confirm" />);
+    expect(screen.getByRole('button', { name: 'Confirm' })).toHaveClass('tap-target');
+  });
+});
