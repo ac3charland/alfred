@@ -150,7 +150,7 @@ export function CommsHeader({
       <div className="flex flex-wrap items-center justify-between gap-3">
         {heading}
         {accounts.length > 0 && (
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-col items-end gap-1 touch:items-start">
             <div className="flex flex-wrap items-center gap-3" data-testid="account-dots">
               {accounts.map((account) => (
                 <AccountDot key={account.id} account={account} now={accountsNow} />

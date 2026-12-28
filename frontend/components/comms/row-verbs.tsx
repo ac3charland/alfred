@@ -107,6 +107,11 @@ export function RowVerbs({
         />
       </div>
 
+      {link.href === undefined && (
+        // A title tooltip is out of a finger's reach.
+        <p className="hidden text-xs text-muted-foreground touch:block">{link.unavailable}</p>
+      )}
+
       {!thread && (
         <div className="flex flex-wrap items-center gap-3">
           <Button
