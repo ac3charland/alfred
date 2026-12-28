@@ -85,18 +85,21 @@ export function DocsView({
         <h3 className={SECTION_HEADING_CLASS}>
           {heading} · {listed.length}
         </h3>
-        {listed.map((entry) => (
-          <DocRow
-            key={entry.doc.id}
-            entry={entry}
-            now={now}
-            selected={selectedId === entry.doc.id}
-            onSelect={select}
-            onExit={onExit}
-            onRead={read}
-            onImplement={() => implement(entry)}
-          />
-        ))}
+        {/* On touch the rows give up their own inset, to line up with the heading. */}
+        <div className="flex flex-col gap-2 touch:-mx-3">
+          {listed.map((entry) => (
+            <DocRow
+              key={entry.doc.id}
+              entry={entry}
+              now={now}
+              selected={selectedId === entry.doc.id}
+              onSelect={select}
+              onExit={onExit}
+              onRead={read}
+              onImplement={() => implement(entry)}
+            />
+          ))}
+        </div>
       </section>
     );
 

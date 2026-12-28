@@ -12,6 +12,7 @@ import {
   toWikiIndexRow,
   wikiFixtureSet,
 } from '@/lib/wiki/fixtures';
+import { wikiPageHref } from '@/lib/wiki/sections';
 
 import { WikiView } from './wiki-view';
 
@@ -127,6 +128,33 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+describe('WikiView — on a phone', () => {
+  it('wraps an unbroken token anywhere in the view rather than panning', () => {
+    renderAt('/wiki');
+    const searchbox = screen.getByRole('searchbox', { name: 'Search the wiki' });
+    expect(searchbox.closest(String.raw`.\[overflow-wrap\:anywhere\]`)).not.toBeNull();
+    expect(searchbox).toHaveAttribute('enterkeyhint', 'search');
+  });
+
+  it('gives a page row a 44px target', () => {
+    renderAt('/wiki/sources');
+    const rows = screen
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('href')?.startsWith('/wiki/sources/'));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const link of rows) expect(link).toHaveClass('touch:min-h-11');
+  });
+
+  it('gives the back link a 44px target', () => {
+    const page = FIXTURES.pages.find((candidate) => candidate.section === 'concepts');
+    renderAt(wikiPageHref(page?.path ?? ''));
+    expect(screen.getByRole('link', { name: 'Concepts' })).toHaveClass(
+      'touch:inline-block',
+      'touch:py-3',
+    );
+  });
 });
 
 describe('WikiView — the header', () => {
