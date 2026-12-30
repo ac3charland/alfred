@@ -46,6 +46,18 @@ function getOpenedUrls(page: Page): Promise<string[]> {
   return page.evaluate(() => (globalThis as OpenCaptureWindow).__openedUrls ?? []);
 }
 
+const SENTINEL = 'untouched by the launch';
+
+/** Put a known value on the clipboard, so a launch that writes to it shows up. */
+async function seedClipboard(page: Page): Promise<void> {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.evaluate((text) => navigator.clipboard.writeText(text), SENTINEL);
+}
+
+function readClipboard(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
 test('a needs_refinement story launches a refinement session and advances to In Refinement', async ({
   page,
   seed,
@@ -78,6 +90,7 @@ test('a needs_refinement story launches a refinement session and advances to In 
   await stubWindowOpen(page);
 
   await page.goto(`/code/${PROJECT_ID}`);
+  await seedClipboard(page);
 
   // The card sits in Needs Refinement and shows the Refine launch button.
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });
@@ -101,6 +114,7 @@ test('a needs_refinement story launches a refinement session and advances to In 
   await expect.poll(() => getOpenedUrls(page)).toHaveLength(1);
   const opened = await getOpenedUrls(page);
   const url = opened[0] ?? '';
+  expect(await readClipboard(page)).toBe(SENTINEL);
   expect(url).toContain('https://claude.ai/code?repo=ac3charland%2Falfred');
   const prompt = new URL(url).searchParams.get('q') ?? '';
   expect(prompt).toContain('ALF-3: Draft the inbound filter spec');
@@ -389,6 +403,7 @@ test('an epic launches an epic-refinement session from its 3-dot menu, changing 
   await stubWindowOpen(page);
 
   await page.goto(`/code/${PROJECT_ID}`);
+  await seedClipboard(page);
 
   await page.getByRole('button', { name: 'Epic actions' }).click();
   await page.getByRole('menuitem', { name: /refine epic in claude code/i }).click();
@@ -396,6 +411,7 @@ test('an epic launches an epic-refinement session from its 3-dot menu, changing 
   await expect.poll(() => getOpenedUrls(page)).toHaveLength(1);
   const opened = await getOpenedUrls(page);
   const url = opened[0] ?? '';
+  expect(await readClipboard(page)).toBe(SENTINEL);
   expect(url).toContain('https://claude.ai/code?repo=ac3charland%2Falfred');
   const prompt = new URL(url).searchParams.get('q') ?? '';
   expect(prompt).toContain('ALF-12: Communication Firewall');
@@ -441,6 +457,7 @@ test('a specced epic launches the one-shot implementation session from its 3-dot
   await stubWindowOpen(page);
 
   await page.goto(`/code/${PROJECT_ID}`);
+  await seedClipboard(page);
 
   await page.getByRole('button', { name: 'Epic actions' }).click();
   await page.getByRole('menuitem', { name: /implement epic in claude code/i }).click();
@@ -448,6 +465,7 @@ test('a specced epic launches the one-shot implementation session from its 3-dot
   await expect.poll(() => getOpenedUrls(page)).toHaveLength(1);
   const opened = await getOpenedUrls(page);
   const url = opened[0] ?? '';
+  expect(await readClipboard(page)).toBe(SENTINEL);
   expect(url).toContain('https://claude.ai/code?repo=ac3charland%2Falfred');
   const prompt = new URL(url).searchParams.get('q') ?? '';
   expect(prompt).toContain('ALF-12: Communication Firewall');

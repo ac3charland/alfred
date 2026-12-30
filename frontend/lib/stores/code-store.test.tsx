@@ -86,12 +86,12 @@ jest.mock('@/lib/supabase/client', () => ({
   },
 }));
 
-// Capture showToast so the notification tests can assert what (if anything) the handler fires.
 /** The prompt carried by the launch URL the (spied) `window.open` received. */
 function openedPrompt(openSpy: jest.SpiedFunction<typeof globalThis.open>): string {
   return new URL(String(openSpy.mock.calls[0]?.[0])).searchParams.get('q') ?? '';
 }
 
+// Capture showToast so the notification tests can assert what (if anything) the handler fires.
 const mockShowToast = jest.fn();
 jest.mock('@/lib/stores/toast-store', () => ({
   ...jest.requireActual<typeof import('@/lib/stores/toast-store')>('@/lib/stores/toast-store'),
