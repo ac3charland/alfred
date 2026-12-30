@@ -184,6 +184,23 @@ describe('Swimlane', () => {
       expect(within(region).getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument();
     });
 
+    it('scrolls back to the control on folding, never on expanding', async () => {
+      // jsdom has no layout, so scrollIntoView is absent; stand one in and read its calls.
+      const scrollIntoView = jest.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const user = userEvent.setup();
+      const region = renderLane();
+
+      await user.click(within(region).getByRole('button', { name: 'Show 3 more' }));
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      const fold = within(region).getByRole('button', { name: 'Show less' });
+      await user.click(fold);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+      expect(scrollIntoView.mock.contexts).toEqual([fold]);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
     it('offers no control when the lane holds 3 or fewer', () => {
       const region = renderLane({ lane: laneOf('ready_for_dev', 'Ready for Dev', 3) });
 

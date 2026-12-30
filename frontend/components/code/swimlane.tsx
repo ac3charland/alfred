@@ -2,6 +2,7 @@
 
 import { useDroppable } from '@dnd-kit/core';
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 
 import { Button } from '@/components/atoms/button';
 import { useBoardDrag } from '@/components/code/board/board-dnd-provider';
@@ -79,7 +80,8 @@ export function Swimlane({
   const isDropTarget = isOver && accepts;
 
   // The Done lane is capped to its latest few completions until "Show more" reveals another
-  // batch; every other lane renders every card (the counter stays at its initial value, unread).
+  // batch; every other lane renders every card (CSS caps it on touch, below), leaving the
+  // counter at its initial value, unread.
   const [visibleCount, setVisibleCount] = React.useState(DONE_INITIAL_VISIBLE);
   const collapsible = lane.state === 'done';
   const shownStories = collapsible ? lane.stories.slice(0, visibleCount) : lane.stories;
@@ -92,6 +94,19 @@ export function Swimlane({
   const isOverCap = (story: CodeStory, rank: number) =>
     !collapsible && rank >= TOUCH_LANE_CAP && story.factory_state !== 'blocked';
   const overCapCount = lane.stories.filter((story, rank) => isOverCap(story, rank)).length;
+  const capToggle = React.useRef<HTMLButtonElement>(null);
+  const toggleCap = () => {
+    // Commit first, so the scroll measures the folded lane.
+    flushSync(() => {
+      setExpanded(!expanded);
+    });
+    // Folding removes cards above the control, which can leave the whole lane off screen (iOS
+    // Safari has no scroll anchoring). jsdom lacks `scrollIntoView`, so feature-detect it.
+    const node = capToggle.current;
+    if (expanded && typeof node?.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'center' });
+    }
+  };
 
   return (
     <section
@@ -141,13 +156,12 @@ export function Swimlane({
         ) : null}
         {overCapCount > 0 ? (
           <Button
+            ref={capToggle}
             variant="ghost"
             size="sm"
             aria-expanded={expanded}
             className={laneCapToggleClass}
-            onClick={() => {
-              setExpanded((current) => !current);
-            }}
+            onClick={toggleCap}
           >
             {expanded ? 'Show less' : `Show ${String(overCapCount)} more`}
           </Button>

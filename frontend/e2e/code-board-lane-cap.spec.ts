@@ -110,3 +110,55 @@ test('shows every card and no control on a desktop', async ({ page, seed }) => {
   expect(await visibleTitles(page)).toEqual(ALL);
   await expect(lane(page).getByRole('button', { name: /show/i })).toBeHidden();
 });
+
+test.describe('folding a long lane on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // Tall enough, expanded, that "Show less" sits several screens below the lane's heading.
+  const LONG_LANE = Array.from({ length: 14 }, (_, index) => ({
+    id: `long-${String(index)}`,
+    number: index + 2,
+    title: `Long lane story ${String(index + 1)}`,
+  }));
+
+  test('keeps the folded lane on screen', async ({ page, seed }) => {
+    await seed({
+      projects: [PROJECT],
+      // Enough epics below that the page can't run out of room: with little underneath, the
+      // browser clamps the scroll and lands on the control by luck.
+      epics: [
+        EPIC,
+        ...Array.from({ length: 6 }, (_, index) =>
+          makeEpic(`Later work ${String(index + 1)}`, {
+            id: `later-${String(index)}`,
+            project_id: 'p1',
+            ref_number: 90 + index,
+            ref: `ALF-${String(90 + index)}`,
+          }),
+        ),
+      ],
+      items: LONG_LANE.map(({ id, title }) => makeItem(title, { id, item_type: 'code' })),
+      codeItems: LONG_LANE.map(({ id, number }) =>
+        makeCodeStory({
+          item_id: id,
+          project_id: 'p1',
+          epic_id: 'e1',
+          ref_number: number,
+          ref: `ALF-${String(number)}`,
+          priority: number,
+          factory_state: 'ready_for_dev',
+        }),
+      ),
+    });
+    await page.goto('/code/p1');
+    // Chromium's scroll anchoring would hold the view by itself; iOS Safari has none.
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+    const first = lane(page).first();
+
+    await first.getByRole('button', { name: 'Show 11 more' }).tap();
+    await first.getByRole('button', { name: 'Show less' }).tap();
+
+    await expect(first.getByRole('button', { name: 'Show 11 more' })).toBeInViewport();
+    await expect(first.getByText('Long lane story 3', { exact: true })).toBeInViewport();
+  });
+});
