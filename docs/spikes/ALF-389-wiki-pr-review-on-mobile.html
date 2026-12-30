@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-389 — Reviewing knowledge wiki PRs on a phone</title><style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · FINDINGS — what a findings document adds to the house stylesheet ═══ */
+#landed>.side~*+*{margin-top:.75rem}
+.detail aside{margin:0 0 .9rem;padding:.75rem 1rem;background:var(--wash);border-left:3px solid var(--rule)}
+.detail aside>h3:first-child{margin-top:0}
+.detail aside>:last-child{margin-bottom:0}
+
+</style>
+</head>
+<body>
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>Alfred · Spike findings</span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>389</span><span class="sep"> — </span><span class="ttl">Reviewing knowledge wiki PRs on a phone</span></h1>
+  <p class="change" id="answer">Review ingest PRs in Alfred’s Wiki module: changed pages rendered, changed paragraphs marked, tap one to comment, then merge. Until then, use GitHub’s mobile website, not its app.</p>
+</header>
+
+<section class="sec" id="landed">
+  <h2 class="side">Where we landed</h2>
+  <p><strong>Try GitHub’s website on PR #76 first.</strong> It has a rendered view that I can’t find in the app. If that is comfortable enough, stop there. If not, cut one story: <em>“Review ingest PRs in the Wiki module”</em>, with comments and merge included, because a preview alone covers half of what you do.</p>
+  <ol class="list">
+    <li><h3>You comment, not just read</h3>
+      <p class="pick">You left 40 remarks on 18 of 66 ingest PRs, nearly all on concept pages.</p>
+      <p class="why">39 of 40; the session usually answers within a minute. <a href="#why">Section 1</a></p></li>
+    <li><h3>It can be built from what exists</h3>
+      <p class="pick">Every changed paragraph maps to a line GitHub accepts comments on.</p>
+      <p class="why">2,392 of 2,392 changed blocks, replayed over every ingest PR. <a href="#shape">Section 3</a></p></li>
+    <li><h3>It needs your approval</h3>
+      <p class="pick">Commenting and merging from Alfred breaks the epic’s “no write path” rule.</p>
+      <p class="why">It also needs one more permission on the wiki token. <a href="#cost">Section 5</a></p></li>
+    <li><h3>A better viewer won’t clear the queue</h3>
+      <p class="pick">119 folders are waiting: about 40 more PRs of 3,100 changed words each.</p>
+      <p class="why">#76 has been open since 16 November and blocks every later batch. <a href="#queue">Section 2</a></p></li>
+  </ol>
+</section>
+
+<section id="diagram" aria-label="How it fits">
+  <figure class="fig">
+    <svg class="dg" viewBox="0 0 520 200" role="img" aria-label="The ingest session opens a PR in the wiki repo. Alfred's proposed review screen reads the PR, sends comments back to it, which wake the session, and merges it, which starts the next batch.">
+      <rect x="10" y="20" width="130" height="50" rx="4"/><text x="75" y="42" text-anchor="middle">Ingest session</text><text class="s" x="75" y="58" text-anchor="middle">writes the pages</text>
+      <rect x="195" y="20" width="130" height="50" rx="4"/><text x="260" y="42" text-anchor="middle">Pull request</text><text class="s" x="260" y="58" text-anchor="middle">private wiki repo</text>
+      <g class="new"><rect x="195" y="130" width="130" height="50" rx="4"/><text x="260" y="152" text-anchor="middle">Review screen</text><text class="s" x="260" y="168" text-anchor="middle">Alfred, Wiki module</text></g>
+      <rect x="380" y="20" width="130" height="50" rx="4"/><text x="445" y="42" text-anchor="middle">main</text><text class="s" x="445" y="58" text-anchor="middle">starts the next batch</text>
+      <path d="M140 38H190m-6 -4l6 4l-6 4"/><path d="M195 56H145m6 -4l-6 4l6 4"/><text class="lb" x="167" y="88" text-anchor="middle">comments wake it</text>
+      <path class="hot" d="M245 70V125m-4 -6l4 6l4 -6"/><text class="lb" x="238" y="108" text-anchor="end">pages, changes</text>
+      <path class="hot" d="M275 130V75m-4 6l4 -6l4 6"/><text class="lb" x="284" y="108">comment, merge</text>
+      <path d="M325 45H375m-6 -4l6 4l-6 4"/>
+    </svg>
+    <figcaption><b>Fig. 1.</b>Only the review screen is new. The PR stays the record, and the session reacts to it as it does today.</figcaption>
+  </figure>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>The evidence</h2>
+  <p>Everything below is for whoever builds on this. Acting on the answer needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="why">
+  <h2>What a review actually involves</h2>
+  <p>Measured on 2026-12-30 over all 66 ingest PRs in <code>ac3charland/knowledge</code> (#2 to #76, branches named <code>claude/ingest-*</code>). That repo is private and this one is public, so only counts appear here. “Since #60” is the 16 PRs opened once a batch was limited to 3 sources; it is what a review looks like now.</p>
+  <div class="scroll"><table>
+    <tr><th>Per PR, median</th><th>All 66</th><th>Since #60</th></tr>
+    <tr><td>Wiki pages touched</td><td>8.5</td><td>18 (9 new, 9 updated)</td></tr>
+    <tr><td>Words on those pages</td><td>1,660</td><td>6,691</td></tr>
+    <tr><td>Words in new or changed paragraphs</td><td>908</td><td>3,141</td></tr>
+    <tr><td>…of which on concept pages</td><td>490</td><td>2,051</td></tr>
+    <tr><td>Other changed files (filed sources, index, log)</td><td colspan="2">Moves and generated text; nothing you have commented on</td></tr>
+    <tr><td>Hours from opening to merge</td><td>0.5</td><td>21 (longest: 559)</td></tr>
+  </table></div>
+  <p>Three things follow for the design.</p>
+  <ul>
+    <li><strong>Marking what changed matters as much as rendering.</strong> On updated pages only 18% of the words are in changed paragraphs. Rendering alone, which is what a link to the page on the PR’s branch gives, makes you hunt for them.</li>
+    <li><strong>Commenting is the job.</strong> Of the 40 remarks, 38 start a thread: 29 on a line and 9 on a whole page. They are short verdicts, such as cut this, rename this, or not a tension. The session replied to all 40, with a median of 1 minute and a longest of 21. It still did so on #69, which was 23 days old.</li>
+    <li><strong>Concept pages come first.</strong> 39 of 40 remarks are on them and one is on an entity page. Of the 29 line remarks, 26 are on a paragraph that mentions a tension, a distinction or “the wiki’s reading”. Those paragraphs are about a third of the changed words (a median of 1,013 of 3,141 since #60). Source pages have never drawn a remark.</li>
+  </ul>
+  <p>Not known: which of those reviews happened on a phone. GitHub’s API doesn’t say.</p>
+</section>
+
+<section id="queue">
+  <h2>The queue behind the viewer</h2>
+  <p>Only one batch runs at a time, by design (the epic’s <em>kickoff</em> decision). PR #76 has been ready since 2026-11-16 and merges cleanly, but nothing has been ingested since, and <code>inbox/</code> has grown to 119 folders. At 3 per batch that is about 40 PRs, or roughly 125,000 changed words to read.</p>
+  <p>Once you start commenting, you usually finish: the median time from first remark to merge is 14.5 minutes. The delay is in starting. An awkward viewer is a plausible cause, but this data can’t separate it from bigger batches or a busy month. The wait did grow when the word count did.</p>
+  <p>So the viewer should also say that a PR is waiting. It should open on the judgement paragraphs, so a five-minute review is possible. If the queue still doesn’t move, the next question is how much review each batch needs, not how it’s displayed.</p>
+</section>
+
+<section id="shape">
+  <h2>Technical shape</h2>
+  <h3>What is already there</h3>
+  <ul>
+    <li><code>WikiMarkdown</code> (<code>frontend/components/wiki/wiki-markdown.tsx</code>) renders a page from a body and a path, and already works on phones. Its links resolve against the stored snapshot of <code>main</code>, so links to pages the PR creates would show as broken. The review screen must supply an index that includes the PR’s own pages.</li>
+    <li>Raw citations link to <code>blob/main</code> (<code>frontend/lib/wiki/github-url.ts</code>). A batch’s sources aren’t in <code>raw/</code> on main until it merges, so these links need the PR’s commit instead.</li>
+    <li>The frontmatter parser is in the Worker (<code>workers/src/wiki/page.ts</code>), not the frontend. The screen needs a title, a summary and the number of frontmatter lines.</li>
+    <li><code>frontend/lib/wiki/writer/</code> has the server-only token, its “not configured” state and typed GitHub errors. The Playwright mock already stands in for GitHub.</li>
+  </ul>
+  <h3>Reading: live, with no new table</h3>
+  <p>A server route fetches on open: the open PRs filtered to <code>claude/ingest-*</code> branches, the PR’s file list, then the text of both versions of each changed page in one GraphQL query, as <code>workers/src/wiki/graphql.ts</code> does today. That is about four requests. The largest PR so far had 82 files, inside one page of 100. Storing PR pages in Supabase would add a webhook path and stale copies for something with one reader.</p>
+  <h3>Marking and commenting</h3>
+  <p>Split each version of the page into markdown blocks (paragraphs, list items, headings). A block is changed if its text, ignoring line wraps, isn’t in the old version. The parser gives each block’s start and end line; adding the frontmatter’s line count gives the line in the file. A tap posts to the line in that block that the diff added.</p>
+  <p>I tested this with a throwaway script over all 66 PRs, using the repo’s own <code>remark-parse</code> and <code>remark-gfm</code>:</p>
+  <ul>
+    <li>All 2,392 changed blocks contain at least one added line, so each has a valid place to comment.</li>
+    <li>Of your 29 line remarks, 28 fall inside a changed block. The other is on a page’s <code>summary</code>, which is frontmatter, so the page header needs to be tappable too.</li>
+    <li>Unchanged paragraphs are different: GitHub’s website and app accept comments on them, but its changelog calls API support “currently limited”. Fall back to a page-level comment that quotes the paragraph. None of your line remarks needed this.</li>
+    <li>The 9 page-level remarks map to GitHub’s file-level comment (<code>subject_type: file</code>).</li>
+  </ul>
+  <p>I didn’t post a comment or merge through the API: this session had read access to the wiki repo, and both would have changed a real PR.</p>
+  <h3>The four calls</h3>
+  <div class="scroll"><table>
+    <tr><th>Action</th><th>GitHub call</th><th>Token permission</th></tr>
+    <tr><td>List PRs, read files</td><td><code>GET /pulls</code>, <code>GET /pulls/{n}/files</code></td><td>Pull requests: read</td></tr>
+    <tr><td>Read and post remarks</td><td><code>GET</code> and <code>POST /pulls/{n}/comments</code> with <code>commit_id</code>, <code>path</code>, <code>line</code>, <code>side: RIGHT</code></td><td>Pull requests: write (new)</td></tr>
+    <tr><td>Reply</td><td>the same, with <code>in_reply_to</code></td><td>Pull requests: write (new)</td></tr>
+    <tr><td>Merge</td><td><code>PUT /pulls/{n}/merge</code> with <code>sha</code></td><td>Contents: write (already held)</td></tr>
+  </table></div>
+  <ul>
+    <li><strong>Always send <code>sha</code> when merging.</strong> The session pushes fixes in response to remarks. With <code>sha</code>, GitHub answers 409 if the PR moved since you read it.</li>
+    <li><strong>Post as you, with a personal token.</strong> The session acts only on comments from people with write access, so a bot identity could be ignored. Pushes made with an Action’s own <code>GITHUB_TOKEN</code> also don’t start workflows, and the merge has to start the next batch.</li>
+    <li><strong>Tell the two voices apart by footer.</strong> Your remarks and Claude’s replies share one GitHub login. All 40 replies carried the “Claude Code” footer and none of yours did.</li>
+    <li><strong>Refuse any PR that isn’t an open, ready <code>claude/ingest-*</code> PR</strong> on the server, so these routes can’t merge anything else.</li>
+  </ul>
+  <h3>The screen, in outline</h3>
+  <p>A “1 batch to review” row on the Wiki landing page, then one long page: flagged picks and questions from the PR description, changed concept pages, then entity and source pages collapsed. New pages show in full; updated pages show changed paragraphs with the rest folded. Merge sits at the end. The drawn design belongs to refinement.</p>
+</section>
+
+<section id="alternatives">
+  <h2>Alternatives</h2>
+  <aside><h3>GitHub’s website on the phone: try this first</h3><p>GitHub’s changelog says the new “Files changed” page has a source/rendered toggle for markdown (July 2025) and small-screen support (June 2025), and became the default in January 2026. I found nothing saying the app has that toggle. GitHub’s documentation says commit comments can only be added in the source view, so you would probably read in one view and comment in the other. I couldn’t test it: it needs your login and your phone. The iPhone may also open GitHub links in the app; pasting the address into Safari avoids that.</p></aside>
+  <aside><h3>Links to rendered pages in the PR description</h3><p>One edit to the ingest skill’s template would turn its bare page paths into links to each page on the PR’s branch. It is cheap and worth doing if you stay on GitHub. It shows whole pages with no change marks: 6,691 words to find 3,141. In the app, it opens the viewer you dislike.</p></aside>
+  <aside><h3>A read-only preview in Alfred</h3><p>This avoids the epic’s write rule and the new permission. But for each remark you would find the same paragraph again in GitHub’s app, which is the painful part. It is a reasonable first commit, not a finished story.</p></aside>
+  <aside><h3>A preview website for each PR</h3><p>GitHub Pages can only be private for organizations on Enterprise Cloud. Another host would need its own login, and still couldn’t comment.</p></aside>
+  <aside><h3>Send the batch to Instapaper</h3><p>Good typography and already connected, but it has no change marks and no route back to the PR. It would also copy the private wiki to another service.</p></aside>
+  <aside><h3>Have the ingest session publish a review page</h3><p>The session could publish a private Claude artifact. That puts a second copy outside the PR, costs usage on every batch, and depends on what a Routine can publish. Not tested.</p></aside>
+  <aside><h3>Obsidian or a git client on the phone</h3><p>Not tested. These read a branch’s files, but PR comments and merging would still happen on GitHub.</p></aside>
+</section>
+
+<section id="cost">
+  <h2>Cost &amp; open questions</h2>
+  <ul>
+    <li><strong>Size:</strong> one ordinary Alfred story, with no migration and no Worker change. The work is the block comparison, three or four routes, one screen and its tests. No running cost beyond a few GitHub requests per visit.</li>
+    <li><strong>The epic rule needs your decision.</strong> ALF-259 says Alfred writes only <code>inbox/</code> folders and the reading room has no write path. Its purpose, that no model writes through Alfred and nothing merges itself, still holds when you tap the button. The epic should be amended before the story is built.</li>
+    <li><strong>The token gains power.</strong> <code>WIKI_GITHUB_TOKEN</code> needs “Pull requests: read and write”, set by you. It could already merge, since that comes under Contents: write.</li>
+    <li><strong>Is GitHub’s mobile website good enough?</strong> Only you can say. Reviewing #76 there would answer it, and would also restart the queue.</li>
+    <li><strong>One remark at a time, or batched?</strong> You post them singly today and each wakes the session. That can push a fix while you’re still reading, so the screen must cope with the PR changing underneath it.</li>
+    <li><strong>Should Alfred nudge you when a batch is ready?</strong> The daily digest could carry it. Worth deciding in refinement, since the delay is in starting.</li>
+  </ul>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ol>
+    <li>Wiki repo (private), 2026-12-30: PR, file, review and comment data for all 66 ingest PRs through <code>gh api</code>; every <code>refs/pull/*/head</code> fetched and compared with its merge base; <code>.claude/skills/ingest/SKILL.md</code>, <code>.github/workflows/kickoff.yml</code>, <code>CLAUDE.md</code>. Word counts exclude frontmatter and link targets. The scripts were throwaway and aren’t committed.</li>
+    <li>Alfred: <code>docs/specs/epics/ALF-259.html</code>; <code>frontend/components/wiki/wiki-markdown.tsx</code>, <code>wiki-page-view.tsx</code>; <code>frontend/lib/wiki/links.ts</code>, <code>github-url.ts</code>, <code>writer/config.ts</code>, <code>writer/commit.ts</code>; <code>frontend/lib/stores/wiki-store.tsx</code>; <code>workers/src/wiki/sync.ts</code>, <code>graphql.ts</code>, <code>page.ts</code>; <code>frontend/.env.example</code>.</li>
+    <li>GitHub docs: <a href="https://docs.github.com/en/repositories/working-with-files/using-files/working-with-non-code-files">rendered views of prose, and commenting only in source view</a>; <a href="https://docs.github.com/en/get-started/using-github/github-mobile">GitHub Mobile</a> (silent on rendered diffs).</li>
+    <li>GitHub REST docs: <a href="https://docs.github.com/en/rest/pulls/comments?apiVersion=2022-11-28">review comments</a>; <a href="https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28">merging, and <code>sha</code></a>; <a href="https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens?apiVersion=2022-11-28">token permissions</a> (read through a summary of a long page; confirm when setting the token).</li>
+    <li>GitHub docs: <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/changing-the-visibility-of-your-github-pages-site">private Pages sites</a>; <a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow">which tokens start workflows</a>.</li>
+    <li id="src-changelog">GitHub changelog: <a href="https://github.blog/changelog/2025-06-26-improved-pull-request-files-changed-experience-now-in-public-preview/">new Files changed page</a>; <a href="https://github.blog/changelog/2025-07-31-pull-request-files-changed-public-preview-experience-july-31-updates/">rendered markdown toggle</a>; <a href="https://github.blog/changelog/2025-09-25-pull-request-files-changed-public-preview-now-supports-commenting-on-unchanged-lines/">comments on unchanged lines, and the API limit</a>; <a href="https://github.blog/changelog/2026-01-22-improved-pull-request-files-changed-page-on-by-default/">on by default</a>; <a href="https://github.blog/changelog/2026-02-03-github-mobile-comment-on-unchanged-lines-in-pull-request-files">the app’s comments on unchanged lines</a>.</li>
+  </ol>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
