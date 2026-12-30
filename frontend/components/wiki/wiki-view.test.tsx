@@ -38,6 +38,7 @@ jest.mock('@/lib/api-client', () => ({
   fetchWikiPages: jest.fn(),
   fetchWikiPageBody: jest.fn(),
   searchWikiBodies: jest.fn(),
+  fetchWikiIngestPull: jest.fn(),
 }));
 
 // A pathname backed by a tiny store and driven by the pushState spy, so a click on an in-app link
@@ -69,6 +70,7 @@ jest.mock('next/navigation', () => ({
 
 const mockFetchPages = jest.mocked(api.fetchWikiPages);
 const mockFetchBody = jest.mocked(api.fetchWikiPageBody);
+const mockFetchIngest = jest.mocked(api.fetchWikiIngestPull);
 
 const NOW = new Date('2026-10-03T16:00:00.000Z');
 const REPO = 'ac3charland/knowledge';
@@ -119,6 +121,7 @@ beforeEach(() => {
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
   mockFetchPages.mockReturnValue(new Promise(() => {}));
   mockFetchBody.mockReturnValue(new Promise(() => {}));
+  mockFetchIngest.mockReturnValue(new Promise(() => {}));
   pushState = jest
     .spyOn(globalThis.history, 'pushState')
     .mockImplementation((_state, _unused, url) => {
@@ -190,6 +193,53 @@ describe('WikiView — the header', () => {
     });
 
     expect(screen.queryByText(/The last sync failed/)).not.toBeInTheDocument();
+  });
+});
+
+describe('WikiView — the latest ingest PR', () => {
+  const URL_8 = 'https://github.com/ac3charland/knowledge/pull/8';
+
+  it.each([
+    ['open', 'Latest ingest PR #8 · awaiting your review', 'text-accent-violet'],
+    ['merged', 'Latest ingest PR #8 · merged', 'text-muted-foreground'],
+    ['closed', 'Latest ingest PR #8 · closed unmerged', 'text-muted-foreground'],
+  ] as const)('links to an %s PR from the top of the view', async (state, name, colour) => {
+    mockFetchIngest.mockResolvedValue({ pull: { number: 8, url: URL_8, state } });
+    renderAt('/wiki', { writable: true });
+
+    const link = await screen.findByRole('link', { name });
+
+    expect(link).toHaveAttribute('href', URL_8);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveClass(colour, 'touch:min-h-11');
+  });
+
+  it.each(['/wiki/concepts', '/wiki/concepts/habit-stacking', '/wiki/concepts/not-yet'])(
+    'is there on %s too',
+    async (pathname) => {
+      mockFetchIngest.mockResolvedValue({ pull: { number: 8, url: URL_8, state: 'open' } });
+      renderAt(pathname, { writable: true });
+
+      expect(await screen.findByRole('link', { name: /Latest ingest PR #8/ })).toBeInTheDocument();
+    },
+  );
+
+  it('is there before the first sync has brought any page', async () => {
+    mockFetchIngest.mockResolvedValue({ pull: { number: 8, url: URL_8, state: 'open' } });
+    renderAt('/wiki', { pages: [], sync: null, writable: true });
+
+    expect(await screen.findByRole('link', { name: /Latest ingest PR #8/ })).toBeInTheDocument();
+  });
+
+  it('shows nothing when the wiki has no ingest PR', async () => {
+    mockFetchIngest.mockResolvedValue({ pull: null });
+    renderAt('/wiki', { writable: true });
+
+    await waitFor(() => {
+      expect(mockFetchIngest).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole('link', { name: /Latest ingest PR/ })).not.toBeInTheDocument();
   });
 });
 

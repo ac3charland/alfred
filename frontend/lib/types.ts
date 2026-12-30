@@ -397,6 +397,13 @@ export interface WikiSeed {
   sync: WikiSync | null;
 }
 
+/** The wiki repo's latest ingest PR, as `GET /api/wiki/ingest-pull` reports it. */
+export interface WikiIngestPull {
+  number: number;
+  url: string;
+  state: 'open' | 'merged' | 'closed';
+}
+
 /** What `GET /api/wiki/page?path=` returns: the body, pinned to the blob it was parsed from. */
 export interface WikiPageBody {
   path: string;
