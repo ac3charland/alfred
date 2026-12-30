@@ -76,9 +76,6 @@ test('a needs_refinement story launches a refinement session and advances to In 
 
   // Stub window.open before any app script runs: record the URL, open nothing.
   await stubWindowOpen(page);
-  // The launch copies the prompt to the clipboard as the mobile paste-fallback; grant the
-  // permission so the copy succeeds (and the confirming toast fires) under headless Chromium.
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
   await page.goto(`/code/${PROJECT_ID}`);
 
@@ -108,12 +105,6 @@ test('a needs_refinement story launches a refinement session and advances to In 
   const prompt = new URL(url).searchParams.get('q') ?? '';
   expect(prompt).toContain('ALF-3: Draft the inbound filter spec');
   expect(prompt).toContain('phase: refinement');
-
-  // The prompt is also copied to the clipboard — a paste-fallback for the mobile Claude app,
-  // which opens the universal link but drops the `q` prompt — and a toast confirms it.
-  await expect(page.getByText('Prompt copied to clipboard')).toBeVisible();
-  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboard).toBe(prompt);
 });
 
 test('a needs_refinement story can SKIP refinement: bypass launches development and advances straight to In Development', async ({
@@ -396,7 +387,6 @@ test('an epic launches an epic-refinement session from its 3-dot menu, changing 
   await seed({ projects: [project], epics: [epic], items: [item], codeItems: [story] });
 
   await stubWindowOpen(page);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
   await page.goto(`/code/${PROJECT_ID}`);
 
@@ -412,9 +402,6 @@ test('an epic launches an epic-refinement session from its 3-dot menu, changing 
   expect(prompt).toContain('phase: epic-refinement');
   expect(prompt).toContain('.claude/skills/epic-refinement/SKILL.md');
   expect(prompt).toContain('Everything about how alfred talks to me.');
-
-  // The prompt is copied for the mobile paste-fallback, exactly as the story launch does.
-  await expect(page.getByText('Prompt copied to clipboard')).toBeVisible();
 
   // The story card has NOT moved — an epic launch writes no state at all.
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });
@@ -452,7 +439,6 @@ test('a specced epic launches the one-shot implementation session from its 3-dot
   await seed({ projects: [project], epics: [epic], items: [item], codeItems: [story] });
 
   await stubWindowOpen(page);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
   await page.goto(`/code/${PROJECT_ID}`);
 
@@ -469,8 +455,6 @@ test('a specced epic launches the one-shot implementation session from its 3-dot
   expect(prompt).toContain('docs/specs/epics/ALF-12.html');
   expect(prompt).toContain('.claude/skills/implement-epic/SKILL.md');
   expect(prompt).toContain('Everything about how alfred talks to me.');
-
-  await expect(page.getByText('Prompt copied to clipboard')).toBeVisible();
 
   // The epic's own stories are untouched: the one-shot builds the epic spec, not the board.
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });
@@ -686,7 +670,6 @@ test('the board header sets the project’s cloud environment, and launches pres
 
   await seed({ projects: [project], epics: [epic], items: [item], codeItems: [story] });
   await stubWindowOpen(page);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 
   await page.goto(`/code/${PROJECT_ID}`);
 

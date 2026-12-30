@@ -7,9 +7,12 @@ import {
   buildImplementationUrl,
   buildRefinementUrl,
   buildSpikeUrl,
-  promptFromLaunchUrl,
 } from '@/lib/code/links';
 import type { CodeStory, Epic, Project } from '@/lib/types';
+
+function promptOf(url: string): string {
+  return new URL(url).searchParams.get('q') ?? '';
+}
 
 const PROJECT: Project = {
   cloud_environment: null,
@@ -85,7 +88,7 @@ describe('laneOfPrompt', () => {
     ['epic-refinement', buildEpicRefinementUrl(PROJECT, EPIC)],
     ['epic-implementation', buildEpicImplementationUrl(PROJECT, EPIC)],
   ])('reads %s from its builder’s prompt', (lane, url) => {
-    expect(laneOfPrompt(promptFromLaunchUrl(url))).toBe(lane);
+    expect(laneOfPrompt(promptOf(url))).toBe(lane);
   });
 
   it('covers every lane', () => {
@@ -97,13 +100,13 @@ describe('laneOfPrompt', () => {
       buildBypassUrl(PROJECT, STORY),
       buildEpicRefinementUrl(PROJECT, EPIC),
       buildEpicImplementationUrl(PROJECT, EPIC),
-    ].map((url) => laneOfPrompt(promptFromLaunchUrl(url)));
+    ].map((url) => laneOfPrompt(promptOf(url)));
     expect(new Set(lanes)).toEqual(new Set(LAUNCH_LANES));
     expect(lanes).toHaveLength(LAUNCH_LANES.length);
   });
 
   it('reads a prompt pasted with CRLF line endings', () => {
-    const prompt = promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY)).replaceAll('\n', '\r\n');
+    const prompt = promptOf(buildSpikeUrl(PROJECT, STORY)).replaceAll('\n', '\r\n');
     expect(laneOfPrompt(prompt)).toBe('spike');
   });
 

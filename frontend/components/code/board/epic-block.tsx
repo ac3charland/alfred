@@ -102,13 +102,12 @@ export function EpicBlock({
   // "View spec" only exists once a refinement PR has recorded one.
   const hasSpec = epic.spec_path !== null;
 
-  // The epic launches: build the phase's prompt, copy it, open the tab. Unlike the story launch
-  // there is no state write to await first — an epic has no lifecycle, for either phase. A
-  // rejection means the epic or its project vanished from the store; swallow it so no unhandled
-  // rejection surfaces.
-  const launchEpic = async (phase: EpicLaunchPhase) => {
+  // The epic launches: build the phase's prompt and open the tab. Unlike the story launch there
+  // is no state write to await first — an epic has no lifecycle, for either phase. A throw means
+  // the epic or its project vanished from the store; swallow it so no uncaught error surfaces.
+  const launchEpic = (phase: EpicLaunchPhase) => {
     try {
-      await openEpicSession(epic.id, phase);
+      openEpicSession(epic.id, phase);
     } catch {
       // Nothing was written, so there is nothing to undo.
     }
@@ -254,7 +253,7 @@ export function EpicBlock({
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => {
-                  void launchEpic('epic-refinement');
+                  launchEpic('epic-refinement');
                 }}
               >
                 <Sparkles size={13} />
@@ -263,7 +262,7 @@ export function EpicBlock({
               {hasSpec ? (
                 <DropdownMenuItem
                   onSelect={() => {
-                    void launchEpic('epic-implementation');
+                    launchEpic('epic-implementation');
                   }}
                 >
                   <Rocket size={13} />

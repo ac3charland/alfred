@@ -9,7 +9,6 @@ import {
   buildImplementationUrl,
   buildRefinementUrl,
   buildSpikeUrl,
-  promptFromLaunchUrl,
   sessionUrl,
 } from './links';
 
@@ -1111,22 +1110,8 @@ describe('the cloud environment param', () => {
 
   it('keeps the prompt round-tripping when an environment is set', () => {
     const url = buildRefinementUrl(makeProject({ cloud_environment: 'alfred' }), story);
-    expect(promptFromLaunchUrl(url)).toBe(parse(url).prompt);
+    expect(parse(url).prompt).toContain('ALF-42: Verify the GitHub webhook HMAC signature');
     expect(parse(url).repo).toBe('ac3charland/alfred');
-  });
-});
-
-describe('promptFromLaunchUrl', () => {
-  it('round-trips the exact (decoded) prompt a builder embedded in `q`', () => {
-    const story = makeStory();
-    const url = buildRefinementUrl(makeProject(), story);
-    // What the link would prefill IS what we hand to the clipboard fallback — byte-for-byte.
-    expect(promptFromLaunchUrl(url)).toBe(parse(url).prompt);
-    expect(promptFromLaunchUrl(url)).toContain('ALF-42: Verify the GitHub webhook HMAC signature');
-  });
-
-  it('returns an empty string when the URL carries no `q`', () => {
-    expect(promptFromLaunchUrl('https://claude.ai/code?repo=ac3charland/alfred')).toBe('');
   });
 });
 
