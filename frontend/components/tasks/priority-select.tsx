@@ -10,7 +10,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/atoms/dropdown-menu';
+import { SheetOptionList, SheetPicker } from '@/components/atoms/picker-sheet';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { PRIORITY_OPTIONS, type TaskPriority } from '@/lib/priority';
+import { priorityOptions } from '@/lib/tasks/label-options';
 import { cn } from '@/lib/utils';
 
 interface PriorityMenuProperties {
@@ -19,13 +22,13 @@ interface PriorityMenuProperties {
   /** Persist a level, or `null` to clear. */
   onChange: (next: TaskPriority | null) => void;
   /** The trigger element (rendered via Radix `asChild`). */
-  children: React.ReactNode;
+  children: React.ReactElement;
   align?: 'start' | 'center' | 'end';
 }
 
 /**
- * The shared priority dropdown — "No priority" plus the three {@link PRIORITY_OPTIONS} levels,
- * check-marking the active one. Wraps any trigger (`children`) so the By-Priority row's chip can
+ * The shared priority picker — "No priority" plus the three {@link PRIORITY_OPTIONS} levels,
+ * check-marking the active one, as a dropdown or, on touch, a bottom sheet. Wraps any trigger (`children`) so the By-Priority row's chip can
  * re-prioritise in place from one menu.
  */
 export function PriorityMenu({
@@ -34,6 +37,24 @@ export function PriorityMenu({
   children,
   align = 'start',
 }: PriorityMenuProperties) {
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  if (isTouch) {
+    return (
+      <SheetPicker trigger={children} title="Priority">
+        {(close) => (
+          <SheetOptionList
+            options={priorityOptions()}
+            value={value}
+            separatorAfter={0}
+            onSelect={(next) => {
+              onChange(PRIORITY_OPTIONS.find((o) => o.value === next)?.value ?? null);
+              close();
+            }}
+          />
+        )}
+      </SheetPicker>
+    );
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>

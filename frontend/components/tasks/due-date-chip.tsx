@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
 import { Chip } from '@/components/atoms/chip';
+import { SheetPicker } from '@/components/atoms/picker-sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
 import { DueDatePicker } from '@/components/tasks/due-date-picker';
 import {
@@ -15,6 +16,7 @@ import {
   parseDueDate,
 } from '@/lib/date-utils';
 import { useHydrated } from '@/lib/hooks/use-hydrated';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useNow } from '@/lib/hooks/use-now';
 import { cn } from '@/lib/utils';
 
@@ -163,7 +165,8 @@ DueTrigger.displayName = 'DueTrigger';
  * The one due-date chip, used in both places (ALF-94): the compact badge on a task row and the
  * larger chip in the detail panel. Same red/amber/blue urgency colouring in both, and — when given
  * `onSelect` + `onClear` — clickable in both, opening the shared {@link DueDatePicker} to pick or
- * clear a date or set a time (auto-save; a day pick closes the popover, a time commit doesn't).
+ * clear a date or set a time (auto-save; a day pick closes the picker, a time commit doesn't). A
+ * touch device gets the picker in a bottom sheet, anywhere else a popover.
  * Without those handlers it's a display-only pill. A timed chip reads date +
  * time ("Today 3 PM"). `size` picks the geometry so it stays consistent with its neighbours in
  * each place; the pill geometry itself lives in the shared {@link Badge} / {@link Chip} atoms.
@@ -180,6 +183,7 @@ export function DueDateChip({
   'aria-label': ariaLabel,
 }: DueDateChipProperties) {
   const [open, setOpen] = React.useState(false);
+  const isTouch = useMediaQuery(TOUCH_QUERY);
   const dueTime = dueDate === null ? null : normalizeDueTime(rawDueTime);
   // The device's clock format is the browser's to know; until hydration ends, render the label
   // the server can reproduce (en-US), then the device's own straight after.
@@ -211,23 +215,38 @@ export function DueDateChip({
   // Display-only when the caller doesn't wire the auto-save handlers.
   if (inert || onSelect === undefined || onClear === undefined) return trigger;
 
+  const picker = (close: () => void) => (
+    <DueDatePicker
+      dueDate={dueDate}
+      dueTime={dueTime}
+      onSelect={(iso) => {
+        onSelect(iso);
+        close();
+      }}
+      onClear={() => {
+        onClear();
+        close();
+      }}
+      onSetTime={onSetTime}
+      fill={isTouch}
+    />
+  );
+
+  if (isTouch) {
+    return (
+      <SheetPicker trigger={trigger} title="Due date">
+        {picker}
+      </SheetPicker>
+    );
+  }
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent>
-        <DueDatePicker
-          dueDate={dueDate}
-          dueTime={dueTime}
-          onSelect={(iso) => {
-            onSelect(iso);
-            setOpen(false);
-          }}
-          onClear={() => {
-            onClear();
-            setOpen(false);
-          }}
-          onSetTime={onSetTime}
-        />
+        {picker(() => {
+          setOpen(false);
+        })}
       </PopoverContent>
     </Popover>
   );

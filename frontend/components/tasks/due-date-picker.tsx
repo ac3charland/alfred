@@ -22,6 +22,8 @@ export interface DueDatePickerProperties {
    * picker has no time row.
    */
   onSetTime?: ((time: string | null) => void) | undefined;
+  /** Take the container's full width (the bottom sheet). */
+  fill?: boolean;
 }
 
 const HH_MM = /^\d{2}:\d{2}$/;
@@ -170,9 +172,11 @@ export function DueDatePicker({
   onSelect,
   onClear,
   onSetTime,
+  fill,
 }: DueDatePickerProperties) {
   return (
     <Calendar
+      fill={fill}
       // A reconciled row carries a timestamp; the grid matches calendar dates.
       selected={dueDate === null ? null : dueDate.slice(0, 10)}
       onSelect={onSelect}
