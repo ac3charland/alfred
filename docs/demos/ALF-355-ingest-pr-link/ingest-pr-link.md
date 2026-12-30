@@ -14,7 +14,7 @@ Every wiki view now links to the knowledge repo's latest `claude/ingest-*` PR, r
 | --- | --- |
 | A link at the top of the wiki to the latest ingest PR, picked out while it awaits review | [Awaiting review](#awaiting-review) |
 | The newest ingest PR in any state, labelled | [Awaiting review](#awaiting-review), [Settled](#settled) |
-| On every wiki view, not only the landing | [On a section and on a phone](#on-a-section-a-page-and-a-phone) |
+| On every wiki view, not only the landing | [On a section, a page and a phone](#on-a-section-a-page-and-a-phone) |
 | Only ingest branches count (a newer PR #9 from another branch is skipped) | [Awaiting review](#awaiting-review) |
 | Added · no link when there is no ingest PR | [No ingest PR](#no-ingest-pr) |
 
