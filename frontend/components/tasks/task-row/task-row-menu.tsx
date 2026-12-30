@@ -95,6 +95,8 @@ interface TaskRowMenuProperties {
   onDispatch: () => void;
   onMoveToFolder: (targetFolderId?: string) => void;
   onDelete: () => void;
+  /** The ⋯ button, for the delete confirm and the picker sheet to hand focus back to. */
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
   /**
    * The label writes, the same bundle `RowMetaCluster` takes — one set of handlers, one store
    * action per field, whichever surface the value is edited from.
@@ -155,6 +157,7 @@ export function TaskRowMenu({
   onDispatch,
   onMoveToFolder,
   onDelete,
+  triggerRef,
   editing,
 }: TaskRowMenuProperties) {
   const isTouch = useMediaQuery(TOUCH_QUERY);
@@ -171,7 +174,6 @@ export function TaskRowMenu({
   const [sheetOpen, setSheetOpen] = React.useState(false);
   // "Custom…" swaps the sheet's due-date list for the calendar in place.
   const [sheetCalendar, setSheetCalendar] = React.useState(false);
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
 
   const isSaving = isTempId(node.id);
   const currentDue = node.due_date === null ? null : node.due_date.slice(0, 10);
