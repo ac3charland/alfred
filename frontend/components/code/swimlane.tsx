@@ -13,7 +13,12 @@ import type { BoardLane } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-import { laneBaseClass, laneDropActiveClass } from './swimlane.styles';
+import {
+  laneBaseClass,
+  laneCapToggleClass,
+  laneCappedCardClass,
+  laneDropActiveClass,
+} from './swimlane.styles';
 
 /**
  * The Done lane opens collapsed to its latest few completions and reveals more on demand (ALF-81):
@@ -22,6 +27,12 @@ import { laneBaseClass, laneDropActiveClass } from './swimlane.styles';
  */
 const DONE_INITIAL_VISIBLE = 3;
 const DONE_REVEAL_STEP = 5;
+
+/**
+ * How many cards an unfinished lane shows on a touch screen before it is expanded (ALF-391). A
+ * phone shows about one lane at a time, so a long one pushes every epic below it off screen.
+ */
+const TOUCH_LANE_CAP = 3;
 
 export interface SwimlaneProperties {
   /** The lane to render: one happy-path state, its label, and the stories in it. */
@@ -45,6 +56,10 @@ export interface SwimlaneProperties {
  * (ALF-155), through the same optimistic write the detail modal's status menu makes. It lights
  * up only for a drag it would actually accept — a card from its own epic that isn't already in
  * this state — so the highlight never promises a move the drop refuses.
+ *
+ * On a touch screen every lane but Done opens capped to its highest-priority cards, plus any
+ * blocked one (ALF-391). The cap is CSS rather than a media-query hook so the server-rendered
+ * board arrives already capped instead of collapsing at hydration.
  *
  * An empty lane shows a faint placeholder so the column reads as "nothing here yet" rather
  * than looking broken.
@@ -71,6 +86,13 @@ export function Swimlane({
   const hiddenCount = lane.stories.length - shownStories.length;
   const revealNext = Math.min(DONE_REVEAL_STEP, hiddenCount);
 
+  const [expanded, setExpanded] = React.useState(false);
+  // `rank` is the card's place in the lane, which the store orders by priority. A blocked card is
+  // never capped: the epic's "N blocked" badge must not point at a card that isn't on screen.
+  const isOverCap = (story: CodeStory, rank: number) =>
+    !collapsible && rank >= TOUCH_LANE_CAP && story.factory_state !== 'blocked';
+  const overCapCount = lane.stories.filter((story, rank) => isOverCap(story, rank)).length;
+
   return (
     <section
       ref={setNodeRef}
@@ -90,7 +112,7 @@ export function Swimlane({
         {lane.stories.length === 0 ? (
           <p className="px-1 py-2 text-xs text-muted-foreground/50">No stories</p>
         ) : (
-          shownStories.map((story) => {
+          shownStories.map((story, rank) => {
             const openProperty = onOpenStory ? { onOpen: onOpenStory } : {};
             const sessionProperty = onOpenSession ? { onOpenSession } : {};
             return (
@@ -98,6 +120,7 @@ export function Swimlane({
                 key={story.item_id}
                 story={story}
                 projectColor={projectColor}
+                className={!expanded && isOverCap(story, rank) ? laneCappedCardClass : undefined}
                 {...openProperty}
                 {...sessionProperty}
               />
@@ -114,6 +137,19 @@ export function Swimlane({
             }}
           >
             Show {revealNext} more
+          </Button>
+        ) : null}
+        {overCapCount > 0 ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={expanded}
+            className={laneCapToggleClass}
+            onClick={() => {
+              setExpanded((current) => !current);
+            }}
+          >
+            {expanded ? 'Show less' : `Show ${String(overCapCount)} more`}
           </Button>
         ) : null}
       </div>
