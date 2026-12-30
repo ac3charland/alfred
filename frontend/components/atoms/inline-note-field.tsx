@@ -88,7 +88,7 @@ export function InlineNoteField({
       )}
       <Pencil
         size={12}
-        className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/notes:opacity-100 motion-reduce:transition-none"
+        className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/notes:opacity-100 motion-reduce:transition-none touch:opacity-100"
       />
     </InlineEditTrigger>
   );

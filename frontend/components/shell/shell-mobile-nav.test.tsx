@@ -127,3 +127,20 @@ describe('ShellMobileNav', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
+
+describe('ShellMobileNav scrolling', () => {
+  it('scrolls the nav inside a flex-column drawer wider than the desktop sidebar', async () => {
+    renderMobileNav();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const drawer = screen.getByRole('dialog', { name: 'Navigation' });
+    expect(drawer).toHaveClass('flex', 'flex-col', 'w-[min(85vw,20rem)]');
+    expect(drawer.lastElementChild).toHaveClass(
+      'min-h-0',
+      'flex-1',
+      'overflow-y-auto',
+      'overscroll-contain',
+      'pb-[env(safe-area-inset-bottom)]',
+    );
+  });
+});

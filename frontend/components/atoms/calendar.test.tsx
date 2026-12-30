@@ -119,3 +119,20 @@ describe('Calendar', () => {
     });
   });
 });
+
+describe('Calendar on touch', () => {
+  it('reaches 44px on days, month arrows and footer buttons, widening to fit', () => {
+    const { container } = render(
+      <Calendar selected="2025-07-02" onSelect={jest.fn()} onClear={jest.fn()} />,
+    );
+
+    expect(container.firstElementChild).toHaveClass('w-64', 'touch:w-[21.5rem]');
+    expect(screen.getByRole('button', { name: 'July 2, 2025' })).toHaveClass('h-8', 'touch:h-11');
+    for (const name of ['Previous month', 'Next month']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('touch:size-11');
+    }
+    for (const name of ['Clear', 'Today']) {
+      expect(screen.getByRole('button', { name })).toHaveClass('touch:min-h-11');
+    }
+  });
+});

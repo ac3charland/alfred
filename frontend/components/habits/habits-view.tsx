@@ -84,6 +84,8 @@ export function HabitsView() {
         <Button
           size="sm"
           variant="accent"
+          // The empty state offers the same button just below; a phone needs only one.
+          className={cn(habits.length === 0 && 'touch:hidden')}
           onClick={() => {
             setIsCreating(true);
           }}
@@ -131,7 +133,7 @@ export function HabitsView() {
               </li>
             ))}
           </ul>
-          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground touch:text-xs">
             {LEGEND.map((entry) => (
               <li key={entry.label} className="flex items-center gap-1.5">
                 <span

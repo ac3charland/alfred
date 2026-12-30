@@ -24,8 +24,9 @@ interface PostListProperties {
 export function PostList({ posts, now, variant = 'list' }: PostListProperties) {
   const { selectedId, select, onExit } = useRowSelection(posts);
 
+  // On touch the rows give up their own inset, so their text starts where the heading's does.
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 touch:-mx-3">
       {posts.map((post) => (
         <PostRow
           key={post.id}

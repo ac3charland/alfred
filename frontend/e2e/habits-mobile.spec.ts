@@ -112,11 +112,16 @@ test('logs a day through the sheet with Yes and a time, and it survives a reload
     sheet.getByLabel('Up by 6:15', { exact: true }),
     light.getByRole('button', { name: 'Yes' }),
     light.getByRole('button', { name: 'No' }),
-    sheet.getByRole('button', { name: /More options/ }),
     sheet.getByRole('button', { name: 'Done' }),
   ]) {
     expect(await heightOf(control)).toBeGreaterThanOrEqual(44);
   }
+
+  // The footer's ⋯ keeps its small glyph box: what reaches 44px is its `tap-target` area.
+  const hitHeight = await sheet
+    .getByRole('button', { name: /More options/ })
+    .evaluate((button) => Number.parseFloat(getComputedStyle(button, '::before').height));
+  expect(hitHeight).toBeGreaterThanOrEqual(44);
 
   await sheet.getByLabel('Up by 6:15', { exact: true }).fill('06:04');
   await light.getByRole('button', { name: 'Yes' }).tap();

@@ -47,7 +47,7 @@ export function HabitMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton size="sm" aria-label={`Options for ${name}`}>
+        <IconButton size="sm" className="shrink-0" aria-label={`Options for ${name}`}>
           <MoreHorizontal size={14} />
         </IconButton>
       </DropdownMenuTrigger>

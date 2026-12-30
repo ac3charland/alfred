@@ -80,6 +80,11 @@ function NewProjectForm({
     void submit();
   };
 
+  const submitOnReturn = (event: React.KeyboardEvent) => {
+    if (event.key === 'Enter' && canSubmit) handleSubmit();
+  };
+  const hints = { autoComplete: 'off', enterKeyHint: 'done', onKeyDown: submitOnReturn } as const;
+
   return (
     <>
       <DialogTitle className="text-base font-semibold text-foreground">New project</DialogTitle>
@@ -91,6 +96,7 @@ function NewProjectForm({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor="new-project-name">Name</FieldLabel>
           <TextField
+            {...hints}
             id="new-project-name"
             ref={nameRef}
             value={name}
@@ -105,7 +111,13 @@ function NewProjectForm({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor="new-project-github">GitHub link</FieldLabel>
           <TextField
+            {...hints}
             id="new-project-github"
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={githubUrl}
             onChange={(event_) => {
               setGithubUrl(event_.target.value);
@@ -121,7 +133,11 @@ function NewProjectForm({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor="new-project-key">Ticket key</FieldLabel>
           <TextField
+            {...hints}
             id="new-project-key"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
             value={key}
             maxLength={3}
             onChange={(event_) => {
@@ -148,7 +164,11 @@ function NewProjectForm({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor="new-project-environment">Cloud environment (optional)</FieldLabel>
           <TextField
+            {...hints}
             id="new-project-environment"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             value={cloudEnvironment}
             maxLength={CLOUD_ENVIRONMENT_MAX}
             onChange={(event_) => {

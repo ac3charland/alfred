@@ -356,3 +356,56 @@ describe('EpicBlock — the 3-dot menu', () => {
     expect(screen.queryByRole('button', { name: /epic actions/i })).not.toBeInTheDocument();
   });
 });
+
+describe('EpicBlock header on touch', () => {
+  const renderHeader = (stories: CodeStory[] = []) =>
+    render(
+      <ToastProvider>
+        <CodeProvider
+          initialProjects={[PROJECT]}
+          initialEpics={[makeEpic()]}
+          initialStories={stories}
+        >
+          <EpicBlock
+            board={{
+              epic: makeEpic(),
+              lanes: [],
+              abandonedStories: [],
+              blockedCount: stories.length,
+            }}
+            projectColor="blue"
+            collapsed
+            onToggleCollapse={jest.fn()}
+            visibleStates={[]}
+            showAbandoned={false}
+            onOpenStory={jest.fn()}
+            onOpenSession={jest.fn()}
+          />
+        </CodeProvider>
+      </ToastProvider>,
+    );
+
+  it('wraps a long name and keeps the ref whole', () => {
+    renderHeader();
+    const name = screen.getByText('Communication Firewall');
+    expect(name).toHaveClass('touch:min-w-0', 'touch:[overflow-wrap:anywhere]');
+    expect(name.parentElement).toHaveClass('contents', 'touch:flex', 'touch:flex-wrap');
+    expect(screen.getByText('ALF-12')).toHaveClass('touch:shrink-0', 'touch:whitespace-nowrap');
+  });
+
+  it('gives both header buttons a 44px box', () => {
+    renderHeader();
+    for (const label of ['New story in Communication Firewall', 'Epic actions']) {
+      expect(screen.getByRole('button', { name: label })).toHaveClass('touch:size-11');
+    }
+  });
+
+  it('drops the blocked badge onto its own line', () => {
+    renderHeader([makeStory({ factory_state: 'blocked' })]);
+    expect(screen.getByText('1 blocked').parentElement).toHaveClass(
+      'contents',
+      'touch:order-last',
+      'touch:basis-full',
+    );
+  });
+});

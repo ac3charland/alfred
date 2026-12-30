@@ -13,7 +13,7 @@ import { WikiLandingView } from './wiki-landing-view';
 import { WikiPageView } from './wiki-page-view';
 import { parseWikiRoute } from './wiki-route';
 import { WikiSectionView } from './wiki-section-view';
-import { backLinkClass } from './wiki.styles';
+import { backLinkClass, wikiViewClass } from './wiki.styles';
 
 /** The module's root; everything else hangs off it as `/wiki/<section>[/<name>]`. */
 export const WIKI_PREFIX = '/wiki';
@@ -58,7 +58,7 @@ export function WikiView({ now, reducedMotion }: WikiViewProperties) {
   const clock = now ?? liveNow;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className={wikiViewClass}>
       <WikiHeader now={clock} />
       {pages.length === 0 ? (
         <EmptyState

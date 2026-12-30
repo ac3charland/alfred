@@ -4,7 +4,7 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import type { LaunchPhase } from '@/lib/code/launch';
-import { MOBILE_QUERY } from '@/lib/hooks/use-media-query';
+import { TOUCH_QUERY } from '@/lib/hooks/use-media-query';
 import { CodeProvider, PRIORITY_SYNC_DEBOUNCE_MS, useProjectBoard } from '@/lib/stores/code-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
 import type { CodeItem, CodeSessionLink, CodeStory, Epic, Project } from '@/lib/types';
@@ -292,17 +292,17 @@ describe('StoryDetailModal', () => {
     expect(picked.dialog.getByText('ALF-42')).not.toHaveClass('text-accent-teal');
   });
 
-  it('gives the close button a ≥44px tap target on mobile, back to compact at md+', () => {
+  it('gives the close button a ≥44px tap target on touch, compact otherwise', () => {
     // The dismiss is the shared DialogCloseButton, so the modal inherits the target rather than
-    // carrying its own copy: h-11/w-11 = 44px on mobile, md:* restores the compact hit area.
+    // carrying its own copy: touch:h-11/w-11 = 44px; a fine pointer keeps the compact box.
     const { dialog } = renderModal(makeStory());
 
     expect(dialog.getByRole('button', { name: 'Close' })).toHaveClass(
-      'h-11',
-      'w-11',
-      'md:h-auto',
-      'md:w-auto',
-      'md:p-1',
+      'h-auto',
+      'w-auto',
+      'p-1',
+      'touch:h-11',
+      'touch:w-11',
     );
   });
 
@@ -1337,7 +1337,7 @@ describe('StoryDetailModal on a phone', () => {
   beforeEach(() => {
     // Only the phone query matches; jest.setup stubs every other query to `false`.
     globalThis.matchMedia = (query: string) =>
-      Object.assign(originalMatchMedia(query), { matches: query === MOBILE_QUERY });
+      Object.assign(originalMatchMedia(query), { matches: query === TOUCH_QUERY });
     mockMoveCode.mockResolvedValue([]);
     mockMoveCodeInProject.mockResolvedValue([]);
     mockUpdateCodeState.mockResolvedValue({
@@ -1350,6 +1350,21 @@ describe('StoryDetailModal on a phone', () => {
 
   afterEach(() => {
     globalThis.matchMedia = originalMatchMedia;
+  });
+
+  describe('touch targets', () => {
+    it('gives the epic breadcrumb and the PR links a 44px row', () => {
+      renderModalWithEpics(makeStory({ refinement_pr_url: 'https://github.com/a/b/pull/1' }), [
+        EPIC,
+        { ...EPIC, id: 'e2', name: 'Capture', ref: 'ALF-2' },
+      ]);
+      expect(screen.getByRole('button', { name: 'Change epic' })).toHaveClass(
+        'touch:min-h-11',
+        'touch:text-left',
+      );
+      expect(screen.getByRole('link', { name: 'Refinement PR' })).toHaveClass('touch:min-h-11');
+      expect(screen.getByRole('button', { name: 'More story actions' })).toHaveClass('touch:w-11');
+    });
   });
 
   describe('the sheet', () => {
@@ -2023,7 +2038,7 @@ describe('StoryDetailModal session links', () => {
     ['the phone sheet', true],
   ])('lists every session of the story newest first, each opening it, in %s', (_name, phone) => {
     globalThis.matchMedia = (query: string) =>
-      Object.assign(originalMatchMedia(query), { matches: phone && query === MOBILE_QUERY });
+      Object.assign(originalMatchMedia(query), { matches: phone && query === TOUCH_QUERY });
     const { dialog } = renderModal(makeStory(), { sessions: SESSIONS });
 
     expect(sessionLinks()).toEqual(

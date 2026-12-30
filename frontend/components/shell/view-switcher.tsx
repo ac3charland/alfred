@@ -54,7 +54,7 @@ const segmentClass = (module: ModuleId, active: boolean) =>
     // `flex-1` (basis: 0) — every segment is the same width regardless of module, so the icon a
     // user clicked never moves when another module is opened (ALF-270). `min-w-0` is still the
     // floor: a sixth module narrows every cell instead of overflowing the control.
-    'relative flex-1 min-w-0 flex items-center justify-center rounded-md py-1.5',
+    'relative flex-1 min-w-0 flex items-center justify-center rounded-md py-1.5 touch:min-h-11',
     'transition-colors duration-100 motion-reduce:transition-none',
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-surface',
     active

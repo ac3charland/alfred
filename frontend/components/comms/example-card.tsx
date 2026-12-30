@@ -32,14 +32,14 @@ export function ExampleCard({ correction }: { correction: CommCorrection }) {
     <li className={cn(SETTINGS_CARD, isPruned && PRUNED_CARD)}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm text-foreground">
+          <p className="truncate text-sm text-foreground touch:line-clamp-3 touch:whitespace-normal touch:[overflow-wrap:anywhere]">
             <span className="font-medium">{senderLabel}</span>
             <span className="text-muted-foreground"> · {correction.account_label}</span>
             {correction.subject !== null && correction.subject !== '' && (
               <span className="text-muted-foreground"> · {correction.subject}</span>
             )}
           </p>
-          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground/70">
+          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground/70 [overflow-wrap:anywhere]">
             {correction.purged_at === null
               ? (correction.body_excerpt ?? 'No text was captured for this one.')
               : 'Purged — the message and its text are gone.'}

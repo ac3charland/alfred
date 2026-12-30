@@ -1,3 +1,5 @@
+import { cn } from '@/lib/utils';
+
 /**
  * The app-shell root frame's sizing, extracted so the viewport-height choice is locked by a
  * unit test (the shell itself is a Server Component that's awkward to render in jsdom).
@@ -17,18 +19,39 @@ export const shellRootClass = 'flex min-h-dvh bg-background';
  * the scroller (see `shellRootClass`), so `sticky top-0` pins it and `h-dvh` holds it to one
  * visible viewport — its nav then scrolls inside its own `overflow-y-auto` pane. `self-start`
  * stops the flex row stretching it back to the page's full height, which would unpin it. 224px
- * (`md:w-56`) matches the mobile drawer's width.
+ * wide, plus the left safe-area inset a sideways phone adds (0 on a desktop).
  */
-export const sidebarClass =
-  'hidden md:sticky md:top-0 md:flex md:h-dvh md:w-56 md:shrink-0 md:flex-col md:self-start border-r border-border bg-surface';
+export const sidebarClass = cn(
+  'hidden md:sticky md:top-0 md:flex md:h-dvh md:shrink-0 md:flex-col md:self-start border-r border-border bg-surface',
+  'md:w-[calc(14rem+env(safe-area-inset-left))] pl-[env(safe-area-inset-left)]',
+  'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]',
+);
 
 /**
  * The top bar (ALF-304): pinned to the viewport top while the document scrolls beneath it.
  * `z-20` lifts it over in-list layers (the `z-10` drop gaps) but keeps it under the bulk bar
  * (`z-40`) and dialogs (`z-50`); `bg-surface` is opaque so content doesn't show through.
  */
-export const shellHeaderClass =
-  'sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-surface px-4';
+export const shellHeaderClass = cn(
+  'sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface',
+  // 3.5rem of bar below the notch.
+  'h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)]',
+  // From md the sidebar is what meets the left edge, and takes that inset itself.
+  'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] md:pl-4',
+);
+
+/** The header's right-hand icons, spread on touch so their 44px hit areas don't overlap. */
+export const shellHeaderActionsClass = 'flex items-center gap-1 touch:gap-2';
+
+/**
+ * The page's content column. It clips sideways on touch so one too-wide child can never pan the
+ * whole page; inner scrollers (the board's lanes) keep their own `overflow-x-auto`.
+ */
+export const shellMainClass = cn(
+  'flex min-w-0 flex-1 flex-col overflow-y-auto touch:overflow-x-clip',
+  'pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)]',
+  'md:pl-0',
+);
 
 /**
  * The desktop sidebar's "Press ⌘K to go anywhere" affordance (ALF-207). It must sit at the bottom

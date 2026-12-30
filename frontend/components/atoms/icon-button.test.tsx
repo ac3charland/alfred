@@ -138,3 +138,14 @@ describe('IconButton', () => {
     expect(IconButton.displayName).toBe('IconButton');
   });
 });
+
+describe('IconButton on touch', () => {
+  it.each(['sm', 'md', 'lg'] as const)('widens the %s hit area without resizing it', (size) => {
+    render(<IconButton aria-label="Menu" size={size} />);
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveClass('tap-target');
+  });
+  it('shows a pressed state', () => {
+    render(<IconButton aria-label="Menu" />);
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveClass('active:opacity-80');
+  });
+});

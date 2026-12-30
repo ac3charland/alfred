@@ -1,4 +1,10 @@
-import { hintClass, rowShellClass, verbButtonClass, verbRowClass } from './post-row.styles';
+import {
+  hintClass,
+  rowCollapseInnerClass,
+  rowShellClass,
+  verbButtonClass,
+  verbRowClass,
+} from './post-row.styles';
 
 /** The resting row: nothing selected, nothing open, nothing dimmed. */
 const AT_REST = { selected: false, expanded: false, dimmed: false };
@@ -48,11 +54,10 @@ describe('rowShellClass', () => {
 });
 
 describe('hintClass', () => {
-  it('shows the key from desktop up and never below it', () => {
-    expect(hintClass).toContain('hidden');
-    expect(hintClass).toContain('md:inline-flex');
-    // Not `sm:` — a phone in landscape clears that breakpoint and still has no keyboard.
-    expect(hintClass).not.toContain('sm:inline-flex');
+  // By `touch:`, not by width: a phone in landscape is wide and still has no keyboard.
+  it('shows the key everywhere but on touch', () => {
+    expect(hintClass.split(' ')).toEqual(expect.arrayContaining(['inline-flex', 'touch:hidden']));
+    expect(hintClass).not.toContain('md:');
   });
 
   it('wears the search box’s hint treatment', () => {
@@ -71,5 +76,14 @@ describe('the verb row on a phone', () => {
 
   it('trims each verb’s padding below md and restores the sm button’s from md up', () => {
     expect(verbButtonClass.split(' ')).toEqual(['px-2.5', 'md:px-3']);
+  });
+});
+
+describe('rowCollapseInnerClass', () => {
+  // Inside a clipping box, an unbroken token would otherwise be cut off with no ellipsis.
+  it('lets an unbroken token wrap inside the row', () => {
+    expect(rowCollapseInnerClass.split(' ')).toEqual(
+      expect.arrayContaining(['min-w-0', '[overflow-wrap:anywhere]']),
+    );
   });
 });
