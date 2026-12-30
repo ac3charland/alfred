@@ -66,3 +66,13 @@ describe('EditableTextField', () => {
     expect(screen.queryByLabelText('Edit title')).not.toBeInTheDocument();
   });
 });
+
+describe('EditableTextField on touch', () => {
+  it('is a 44px target that reveals hover-only icons', () => {
+    render(<EditableTextField value="Title" label="Edit title" onSave={jest.fn()} />);
+    expect(screen.getByRole('button', { name: 'Title' })).toHaveClass(
+      'touch:min-h-11',
+      'touch:[&>svg]:opacity-100',
+    );
+  });
+});

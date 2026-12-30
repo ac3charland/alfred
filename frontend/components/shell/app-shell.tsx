@@ -13,7 +13,9 @@ import { ViewSwitcher } from '@/components/shell/view-switcher';
 import { AlfredLink } from '@/components/tasks/alfred-link';
 
 import {
+  shellHeaderActionsClass,
   shellHeaderClass,
+  shellMainClass,
   shellRootClass,
   sidebarClass,
   sidebarShortcutHintClass,
@@ -56,7 +58,7 @@ export function AppShell({
             <div className="flex items-baseline justify-between gap-2 min-w-0">
               <AlfredLink
                 aria-label="alfred — back to capture"
-                className="font-serif text-xl text-foreground tracking-tight transition-colors duration-150 hover:text-accent-teal motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background rounded-sm"
+                className="tap-target font-serif text-xl text-foreground tracking-tight transition-colors duration-150 hover:text-accent-teal motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background rounded-sm"
               >
                 alfred
               </AlfredLink>
@@ -88,7 +90,7 @@ export function AppShell({
               <ShellMobileNav />
               <AlfredLink
                 aria-label="alfred — back to capture"
-                className="font-serif text-xl text-foreground transition-colors duration-150 hover:text-accent-teal motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background rounded-sm"
+                className="tap-target font-serif text-xl text-foreground transition-colors duration-150 hover:text-accent-teal motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background rounded-sm"
               >
                 alfred
               </AlfredLink>
@@ -100,14 +102,14 @@ export function AppShell({
             </div>
 
             {/* Mobile search icon (hidden at md+), then the account menu (email + Sign out) */}
-            <div className="flex items-center gap-1">
+            <div className={shellHeaderActionsClass}>
               <MobileSearch />
               <AccountMenu email={email} />
             </div>
           </header>
 
           {/* Page content */}
-          <main className="flex-1 overflow-y-auto flex flex-col">{children}</main>
+          <main className={shellMainClass}>{children}</main>
         </div>
       </div>
       <CommandPalette />

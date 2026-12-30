@@ -74,11 +74,12 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
   };
 
   return (
-    <div className="w-64 p-2">
+    <div className="w-64 p-2 touch:w-[21.5rem] touch:max-w-full">
       {/* Header: month + year, with prev/next navigation. */}
       <div className="flex items-center justify-between px-1 pb-2">
         <IconButton
           size="sm"
+          className="touch:size-11"
           aria-label="Previous month"
           onClick={() => {
             step(-1);
@@ -91,6 +92,7 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
         </span>
         <IconButton
           size="sm"
+          className="touch:size-11"
           aria-label="Next month"
           onClick={() => {
             step(1);
@@ -106,7 +108,7 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
           <span
             key={index}
             aria-hidden="true"
-            className="flex h-6 items-center justify-center text-[11px] font-medium text-[#5A677C]"
+            className="flex h-6 items-center justify-center text-[11px] font-medium touch:text-xs text-[#5A677C]"
           >
             {label}
           </span>
@@ -131,7 +133,7 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
                 onSelect(cell.iso);
               }}
               className={cn(
-                'flex h-8 items-center justify-center rounded-md text-[13px] transition-colors motion-reduce:transition-none',
+                'flex h-8 items-center justify-center rounded-md text-[13px] transition-colors motion-reduce:transition-none touch:h-11',
                 outOfRange ? 'cursor-not-allowed' : 'hover:bg-white/[0.07]',
                 isSelected
                   ? 'bg-accent-blue font-semibold text-background'
@@ -158,7 +160,7 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
           <button
             type="button"
             onClick={onClear}
-            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
+            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06] touch:min-h-11 touch:px-3"
           >
             Clear
           </button>
@@ -167,7 +169,7 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
             onClick={() => {
               onSelect(today);
             }}
-            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06]"
+            className="rounded px-2 py-1 text-xs font-medium text-accent-blue hover:bg-white/[0.06] touch:min-h-11 touch:px-3"
           >
             Today
           </button>

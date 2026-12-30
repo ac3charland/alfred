@@ -27,8 +27,14 @@ test('a time set from the detail panel survives a reload and reads on the row an
   await page.goto('/?view=inbox');
 
   await expect(page.getByText('Call the dentist')).toBeVisible();
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Open details' }).click();
+  // Retried: the faked clock disagrees with the server's render, so React repaints the tree as it
+  // hydrates and a click that lands first is lost.
+  const openDetails = page.getByRole('menuitem', { name: 'Open details' });
+  await expect(async () => {
+    await page.getByRole('button', { name: 'More actions' }).click({ timeout: 1000 });
+    await expect(openDetails).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await openDetails.click();
 
   const panelChip = page.getByRole('button', { name: 'Due date', exact: true });
   await panelChip.click();

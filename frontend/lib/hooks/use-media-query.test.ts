@@ -15,3 +15,23 @@ describe('TOUCH_QUERY', () => {
     expect(TOUCH_QUERY).toBe('(width < 48rem) or (pointer: coarse)');
   });
 });
+
+describe('the tap-target utility', () => {
+  const css = readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
+  const utility = /@utility tap-target \{[\s\S]*?\n\}/.exec(css)?.[0] ?? '';
+
+  it('is gated on the same condition as `touch:`, so desktop hit areas are untouched', () => {
+    expect(utility).toContain(`@media ${TOUCH_QUERY} {`);
+  });
+
+  it('centres a hit area of at least 44px without overriding a caller’s own positioning', () => {
+    // `:where` carries no specificity: an `absolute` button stays absolute.
+    expect(utility).toContain(':where(&)');
+    expect(utility).toContain('width: max(100%, 2.75rem);');
+    expect(utility).toContain('height: max(100%, 2.75rem);');
+  });
+
+  it('keeps native controls dark (selects, date pickers, scrollbars)', () => {
+    expect(css).toContain('color-scheme: dark;');
+  });
+});

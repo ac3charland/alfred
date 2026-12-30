@@ -16,7 +16,7 @@ const disclosureToggleVariants = cva('focus:outline-none focus-visible:ring-2', 
       // A muted inline expand/collapse text toggle (e.g. "Show completed (n)"): small,
       // low-contrast, teal focus ring. Children are the label.
       inline: cn(
-        'inline-flex items-center rounded-sm text-xs text-muted-foreground/70',
+        'inline-flex items-center rounded-sm text-xs text-muted-foreground/70 touch:min-h-11',
         'transition-colors duration-100 hover:text-foreground motion-reduce:transition-none',
         'focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background',
       ),

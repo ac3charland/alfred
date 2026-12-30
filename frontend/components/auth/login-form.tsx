@@ -62,7 +62,11 @@ export function LoginForm() {
         <Input
           id="email"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          inputMode="email"
+          enterKeyHint="next"
           required
           placeholder="you@example.com"
           value={email}
@@ -79,6 +83,8 @@ export function LoginForm() {
           id="password"
           type="password"
           autoComplete="current-password"
+          autoCapitalize="none"
+          enterKeyHint="go"
           required
           placeholder="••••••••"
           value={password}

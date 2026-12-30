@@ -22,6 +22,7 @@ export const Chip = React.forwardRef<HTMLButtonElement, ChipProperties>(
         'transition-colors motion-reduce:transition-none focus:outline-none',
         'focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1',
         'focus-visible:ring-offset-background',
+        'active:opacity-80 touch:min-h-11 touch:min-w-11 touch:justify-center',
         className,
       )}
       {...properties}

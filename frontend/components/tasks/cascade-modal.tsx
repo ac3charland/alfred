@@ -43,7 +43,7 @@ export function CascadeModal({
           <DialogTitle className="text-base font-semibold text-foreground">
             Complete with subtasks?
           </DialogTitle>
-          <DialogDescription className="mt-3 text-sm text-muted-foreground">
+          <DialogDescription className="mt-3 text-sm text-muted-foreground touch:[overflow-wrap:anywhere]">
             <span className="font-medium text-foreground">&ldquo;{taskTitle}&rdquo;</span> has{' '}
             {subtaskCount} subtask{subtaskCount === 1 ? '' : 's'} that will also be marked complete.
             This cannot be undone from this view.

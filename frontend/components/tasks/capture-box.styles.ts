@@ -13,7 +13,8 @@ export const captureSurfaceClass = cn(
 // `max-h` caps the box CaptureBox grows to fit its text (ALF-285): a long paste scrolls inside the
 // textarea rather than pushing the Capture button — and, on the landing screen, the page — off screen.
 export const captureTextareaClass = cn(
-  'rounded-2xl bg-transparent px-4 pt-4 pb-12',
+  // The deeper foot on touch clears the 44px Capture button.
+  'rounded-2xl bg-transparent px-4 pt-4 pb-12 touch:pb-14',
   'text-base',
   'max-h-[40dvh]',
 );

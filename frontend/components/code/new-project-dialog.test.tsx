@@ -70,3 +70,38 @@ describe('NewProjectDialog — the cloud environment (ALF-279)', () => {
     });
   });
 });
+
+describe('NewProjectDialog — phone keyboard', () => {
+  it('asks for a URL keyboard that neither capitalises nor corrects', () => {
+    renderDialog();
+    const link = screen.getByLabelText('GitHub link');
+    expect(link).toHaveAttribute('type', 'url');
+    expect(link).toHaveAttribute('inputmode', 'url');
+    expect(link).toHaveAttribute('autocapitalize', 'none');
+    expect(link).toHaveAttribute('autocorrect', 'off');
+    expect(screen.getByLabelText('Ticket key')).toHaveAttribute('autocapitalize', 'characters');
+    expect(screen.getByLabelText(/cloud environment/i)).toHaveAttribute('autocorrect', 'off');
+  });
+
+  it('creates the project on the return key', async () => {
+    const user = userEvent.setup();
+    const { onCreateProject } = renderDialog();
+    await fillRequired(user);
+
+    await user.type(screen.getByLabelText('Ticket key'), '{Enter}');
+
+    expect(screen.getByLabelText('Ticket key')).toHaveAttribute('enterkeyhint', 'done');
+    await waitFor(() => {
+      expect(onCreateProject).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('ignores the return key while the form is incomplete', async () => {
+    const user = userEvent.setup();
+    const { onCreateProject } = renderDialog();
+
+    await user.type(screen.getByLabelText('Name'), 'RealPlay{Enter}');
+
+    expect(onCreateProject).not.toHaveBeenCalled();
+  });
+});

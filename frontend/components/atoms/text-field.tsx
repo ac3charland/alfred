@@ -19,7 +19,7 @@ const TextField = React.forwardRef<HTMLInputElement, TextFieldProperties>(
       <input
         type={type}
         className={cn(
-          'rounded-sm border border-border bg-input px-2 py-1 text-sm text-foreground',
+          'rounded-sm border border-border bg-input px-2 py-1 text-sm text-foreground touch:min-h-11',
           'placeholder:text-muted-foreground',
           'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background',
           'disabled:cursor-not-allowed disabled:opacity-50',

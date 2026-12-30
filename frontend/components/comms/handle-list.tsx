@@ -5,8 +5,8 @@ import * as React from 'react';
 
 import { Button } from '@/components/atoms/button';
 import { IconButton } from '@/components/atoms/icon-button';
-import { TextField } from '@/components/atoms/text-field';
 import { ToggleButton } from '@/components/atoms/toggle-button';
+import { HandleInput } from '@/components/comms/handle-input';
 import { HANDLE_CHIP, SETTINGS_CAPTION } from '@/components/comms/settings.styles';
 import type { AddHandleInput } from '@/lib/api-client';
 import type { CommHandle } from '@/lib/types';
@@ -89,7 +89,7 @@ export function HandleDraftList({
     <div className="flex flex-col gap-2">
       <p className={SETTINGS_CAPTION}>Handles</p>
       {drafts.map((draft, index) => (
-        <div key={draft.key} className="flex items-center gap-2">
+        <div key={draft.key} className="flex items-center gap-2 touch:gap-3">
           <KindToggle
             value={draft.kind}
             label={`Handle ${String(index + 1)} kind`}
@@ -97,10 +97,10 @@ export function HandleDraftList({
               patch(draft.key, { kind });
             }}
           />
-          <TextField
-            className="flex-1"
+          <HandleInput
+            kind={draft.kind}
+            className="min-w-0 flex-1"
             aria-label={`Handle ${String(index + 1)}`}
-            placeholder={draft.kind === 'email' ? 'dana@example.com' : '+1 555 010 2233'}
             value={draft.handle}
             onChange={(event_) => {
               patch(draft.key, { handle: event_.target.value });
@@ -108,6 +108,7 @@ export function HandleDraftList({
           />
           <IconButton
             tone="danger"
+            className="shrink-0"
             aria-label={`Remove handle ${String(index + 1)}`}
             onClick={() => {
               onChange(drafts.filter((row) => row.key !== draft.key));
@@ -153,10 +154,12 @@ export function HandleChips({
     <ul className="flex flex-wrap items-center gap-1.5">
       {handles.map((handle) => (
         <li key={handle.id} className={HANDLE_CHIP}>
-          <span>{handle.handle}</span>
+          {/* Wrapped, not clipped: the address is the join key, so it has to be readable whole. */}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{handle.handle}</span>
           <IconButton
             size="sm"
             tone="danger"
+            className="shrink-0"
             aria-label={`Remove ${handle.handle}`}
             onClick={() => {
               onRemove(handle);
@@ -222,17 +225,19 @@ export function AddHandleField({
 
   return (
     <form
-      className="flex items-center gap-2"
+      // On a phone the address takes a line of its own, above the toggle and the buttons.
+      className="flex flex-wrap items-center gap-2"
+      noValidate
       onSubmit={(event_) => {
         event_.preventDefault();
         void submit();
       }}
     >
       <KindToggle value={kind} onChange={setKind} label={`New handle kind for ${personName}`} />
-      <TextField
-        className="flex-1"
+      <HandleInput
+        kind={kind}
+        className="min-w-0 flex-1 touch:order-first touch:basis-full"
         aria-label={`New handle for ${personName}`}
-        placeholder={kind === 'email' ? 'dana@example.com' : '+1 555 010 2233'}
         value={handle}
         onChange={(event_) => {
           setHandle(event_.target.value);

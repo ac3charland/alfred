@@ -98,6 +98,8 @@ interface TaskRowMenuProperties {
   onMoveDown: () => void;
   /** Open the row's inline add-subtask field (the leading, mobile-only entry — see ALF-118). */
   onAddSubtask: () => void;
+  /** Open the inline title editor — the only rename path on touch, which has no double-click. */
+  onRename: () => void;
   /** Open the row's inline detail panel (the primary, leading entry). */
   onOpenDetails: () => void;
   onClassify: (itemType: ClassifyTarget) => void;
@@ -120,10 +122,10 @@ interface TaskRowMenuProperties {
 
 /**
  * The task row's "More actions" dropdown. **"Open details" leads** (teal, the primary action —
- * it's how the detail is reached now), then a divider. On mobile a row that may host subtasks
+ * it's how the detail is reached now), then a divider. On touch a row that may host subtasks
  * shows **"Add subtask"** (or **"Add story"** on a code root) just below that divider — the
- * inline "+" button is desktop-only, so the affordance collapses into this menu below `md`
- * (ALF-118); the item is `md:hidden` so desktop never doubles up. Then the triage pair, in the
+ * inline "+" button is desktop-only, so the affordance collapses into this menu (ALF-118), as
+ * does **"Rename"**, since touch has no double-click. Then the triage pair, in the
  * order the Inbox is worked: **the label group** sets the labels, **Dispatch** acts on them —
  * one entry for every destination (a folder, the factory, a new epic), disabled with the
  * blocker as its hint until the labels are complete (ALF-185).
@@ -162,6 +164,7 @@ export function TaskRowMenu({
   onMoveUp,
   onMoveDown,
   onAddSubtask,
+  onRename,
   onOpenDetails,
   onClassify,
   onDispatch,
@@ -182,6 +185,8 @@ export function TaskRowMenu({
   const [calendarOpen, setCalendarOpen] = React.useState(false);
   // "Custom… was picked" — read by the menu's own close, which is when the calendar opens.
   const calendarPending = React.useRef(false);
+  // Likewise "Rename": the editor takes focus, which the closing menu would take back.
+  const renamePending = React.useRef(false);
 
   // The pure shape terms — what the node itself says, with no duplicate of the type derivation
   // that `useTaskRowFlags` already owns and passes in.
@@ -257,15 +262,20 @@ export function TaskRowMenu({
             button: the menu closes on select, so the popover cannot live inside it. */}
           <PopoverAnchor asChild>
             <IconButton ref={triggerRef} size="md" aria-label="More actions">
-              {/* Enlarged glyph on mobile (18px) to match the bigger add-subtask "+"; today's
-                14px at md+. */}
-              <MoreHorizontal size={14} className="h-[18px] w-[18px] md:h-3.5 md:w-3.5" />
+              {/* Enlarged glyph on touch. */}
+              <MoreHorizontal size={14} className="h-3.5 w-3.5 touch:h-[18px] touch:w-[18px]" />
             </IconButton>
           </PopoverAnchor>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
           onCloseAutoFocus={(event) => {
+            if (renamePending.current) {
+              renamePending.current = false;
+              event.preventDefault();
+              onRename();
+              return;
+            }
             if (!calendarPending.current) return;
             calendarPending.current = false;
             // The menu is done closing, so this is the moment the calendar can take the
@@ -287,13 +297,24 @@ export function TaskRowMenu({
 
           <DropdownMenuSeparator />
 
-          {/* Add subtask / Add story — mobile-only (`md:hidden`): the inline "+" button is hidden
-            below `md`, so its affordance lives here, below the divider under "Open details"
+          {/* Add subtask / Add story — touch-only: the inline "+" button is hidden on touch,
+            so its affordance lives here, below the divider under "Open details"
             (ALF-118). Rows that may host subtasks only — a code CHILD never shows it (1-deep). */}
           {canAddSubtask && (
-            <DropdownMenuItem className="md:hidden" onSelect={onAddSubtask}>
+            <DropdownMenuItem className="hidden touch:flex" onSelect={onAddSubtask}>
               <Plus size={16} className="text-muted-foreground" />
               {isCode ? 'Add story' : 'Add subtask'}
+            </DropdownMenuItem>
+          )}
+
+          {!isSaving && (
+            <DropdownMenuItem
+              className="hidden touch:flex"
+              onSelect={() => {
+                renamePending.current = true;
+              }}
+            >
+              Rename
             </DropdownMenuItem>
           )}
 

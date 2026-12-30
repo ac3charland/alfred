@@ -1722,7 +1722,7 @@ describe('TaskRow', () => {
   // ---------------------------------------------------------------------------
   // Add subtask from the ⋯ menu (mobile) — on mobile the inline "+" is hidden and its
   // affordance collapses into the dot menu's leading "Add subtask" item (ALF-118). The item
-  // is `md:hidden` (desktop keeps the visible "+", so the menu never doubles up), task-rows
+  // is touch-only (desktop keeps the visible "+", so the menu never doubles up), task-rows
   // only, and opens the same inline capture box the "+" does.
   // ---------------------------------------------------------------------------
 
@@ -1744,15 +1744,18 @@ describe('TaskRow', () => {
       expect(screen.getByRole('list', { name: 'Subtasks' })).toBeInTheDocument();
     });
 
-    it('renders the menu "Add subtask" item as mobile-only (md:hidden)', async () => {
+    it('renders the menu "Add subtask" item as touch-only', async () => {
       const user = userEvent.setup();
       renderTasks([BASE_ITEM]);
 
       await user.click(screen.getByRole('button', { name: /more actions/i }));
       await screen.findByRole('menu');
 
-      // Desktop keeps the visible "+", so this menu entry is hidden at md+ to avoid doubling up.
-      expect(screen.getByRole('menuitem', { name: 'Add subtask' })).toHaveClass('md:hidden');
+      // Desktop keeps the visible "+", so this menu entry is hidden there to avoid doubling up.
+      expect(screen.getByRole('menuitem', { name: 'Add subtask' })).toHaveClass(
+        'hidden',
+        'touch:flex',
+      );
     });
   });
 

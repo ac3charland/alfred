@@ -41,12 +41,12 @@ export function ProjectFilterMenu({
       projects.map((project) => ({
         value: project.id,
         label: (
-          <span className="flex items-center gap-1.5">
+          <span className="flex min-w-0 items-center gap-1.5">
             <GitBranch
               size={13}
               className={cn('shrink-0', projectTextClasses(projectColorFor(projects, project.id)))}
             />
-            {project.name}
+            <span className="touch:truncate">{project.name}</span>
           </span>
         ),
       })),

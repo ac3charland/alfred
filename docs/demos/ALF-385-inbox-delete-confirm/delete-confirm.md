@@ -71,3 +71,7 @@ The Completed view, before and after picking Delete (no dialog):
 The dialog at a phone width, with an unbroken 300-character capture (Storybook):
 
 ![](delete-confirm-image-10.png)
+
+The moved baseline, before | changed pixels | after: on a phone the dialog is now the shared bottom sheet, with a close button.
+
+![](delete-confirm-image-14.png)

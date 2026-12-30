@@ -52,10 +52,15 @@ home is never a judgement call — it's always `atoms/`.
 When the difference between two usages is only a color or size, prefer **adding a cva variant** to
 the existing component over forking a new one.
 
-**Inline editors dismiss on an outside `pointerdown`, never on blur** — `InlineEditField` already
-does this, so reuse it rather than re-deriving the dismiss. Blur false-cancels an editor opened from
-a Radix dropdown (Radix restores focus to the trigger on close, firing a spurious blur); pointerdown
-fires before focus moves, so it's safe there and lets Tab-out keep the editor open.
+**Inline editors dismiss on an outside press, never on blur** — `InlineEditField` and `useDismiss`
+already do this through `useOutsidePress`, so reuse them rather than re-deriving the dismiss. Blur
+false-cancels an editor opened from a Radix dropdown (Radix restores focus to the trigger on close,
+firing a spurious blur); a mouse `pointerdown` fires before focus moves, so it's safe there and lets
+Tab-out keep the editor open. A finger dismisses only on a completed tap (`mobile-design` skill).
+
+**Anything a phone user touches follows the `mobile-design` skill**: the atoms already carry the
+touch sizing, sheet and overflow behaviour, so a per-site `touch:` override usually means the atom
+needs the fix.
 
 **An embedded document (`<iframe srcDoc>`) can't be made clickable with an `onClick`** — the frame
 swallows the event, so nothing reaches the app. Make the frame's *region* the target instead: a

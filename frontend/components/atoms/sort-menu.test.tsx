@@ -48,3 +48,17 @@ describe('SortMenu', () => {
     expect(onChange).toHaveBeenCalledWith('up');
   });
 });
+
+describe('SortMenu on touch', () => {
+  it('gives the trigger and each row a 44px floor', async () => {
+    const user = userEvent.setup();
+    renderMenu('up');
+    const trigger = screen.getByRole('button', { name: 'Sort by: Up' });
+    expect(trigger).toHaveClass('touch:min-h-11');
+
+    await user.click(trigger);
+    for (const item of await screen.findAllByRole('menuitem')) {
+      expect(item).toHaveClass('touch:min-h-11');
+    }
+  });
+});
