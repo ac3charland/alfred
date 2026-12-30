@@ -15,11 +15,12 @@ There is no spec (skip-refinement): the rows are the plan agreed in the session.
 | Criterion | Shown by |
 | --- | --- |
 | P1 · on touch, each unfinished lane shows only its 3 highest-priority cards | [Before](#before), [Capped](#capped) |
-| P2 · "Show N more" shows the whole lane, "Show less" folds it back | [Capped](#capped), [Expanded](#expanded); folding returns to the Capped state, driven in `e2e/code-board-lane-cap.spec.ts` |
+| P2 · "Show N more" shows the whole lane, "Show less" folds it back | [Capped](#capped), [Expanded](#expanded), [Folded](#folded) |
 | P3 · a blocked card is never hidden, however low its priority | [Blocked card](#blocked-card) |
-| P4 · the Done lane keeps its own latest-3 and "Show 5 more" behaviour | [Done lane](#done-lane) |
+| P4 · the Done lane keeps its own latest-3 cap and reveal button | [Done lane](#done-lane) |
 | P5 · "touch" means a narrow screen or a finger, so tablets are capped too | [Tablet](#tablet) |
 | P6 · desktop is unchanged | [Desktop](#desktop) |
+| Added · folding a long lane scrolls back to it rather than leaving it off screen | [Folded](#folded) |
 
 ## Before
 
@@ -62,3 +63,9 @@ Done still lists its latest completions first, with the button it already had.
 1440px wide with a mouse: every card, no button.
 
 ![](lane-cap-image-7.png)
+
+## Folded
+
+A 14-card lane, expanded and then folded with "Show less", scroll anchoring off (as in iOS Safari). The 3 cards and the button are back on screen; before this was handled, the fold left the lane somewhere above the viewport.
+
+![](lane-cap-image-8.png)
