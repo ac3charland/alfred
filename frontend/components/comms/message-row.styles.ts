@@ -40,16 +40,20 @@ export function rowShellClass(selected: boolean, shelved: boolean): string {
 }
 
 /** Line one: who, through which account, when. The name carries the weight; the rest is context. */
-export const rowSenderClass = 'font-medium text-foreground';
+export const rowSenderClass = 'min-w-0 max-w-full truncate font-medium text-foreground';
 
 /** The muted middle of line one — the account label and the arrival time. */
 export const rowMetaClass = 'text-xs text-muted-foreground';
 
 /**
  * Line two: the ask. Clipped to one line, because the whole promise of the row is that it can
- * be read at a glance — a wrapping ask turns the queue back into a list of emails.
+ * be read at a glance — a wrapping ask turns the queue back into a list of emails. A phone's
+ * line is too short to carry the point, so touch gets two.
  */
-export const rowAskClass = 'truncate text-[13px] leading-snug text-muted-foreground';
+export const rowAskClass = cn(
+  'truncate text-[13px] leading-snug text-muted-foreground',
+  'touch:line-clamp-2 touch:whitespace-normal touch:[overflow-wrap:anywhere]',
+);
 
 /** The ask on the selected row, which is expanded and no longer competing for vertical space. */
 export const rowAskSelectedClass = 'text-[13px] leading-snug text-foreground';
@@ -61,7 +65,11 @@ export const rowAskSelectedClass = 'text-[13px] leading-snug text-foreground';
 export const conversationKidsClass = 'ml-3 flex flex-col border-l border-border/60 pl-2 mt-2';
 
 /** The detail panel beneath an expanded row. */
-export const detailClass = 'mt-3 flex flex-col gap-3 border-t border-border/60 pt-3';
+export const detailClass = cn(
+  'mt-3 flex flex-col gap-3 border-t border-border/60 pt-3',
+  // Inherited by the subject, address, body and reason: an unbroken run never widens the page.
+  '[overflow-wrap:anywhere]',
+);
 
 /** The body excerpt: pre-wrapped and capped, so a long thread scrolls inside the row. */
 export const detailBodyClass = cn(

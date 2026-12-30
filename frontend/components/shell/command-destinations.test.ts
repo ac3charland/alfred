@@ -54,7 +54,12 @@ describe('buildDestinations', () => {
       'Backlog',
     ]);
     expect(grouped.comms.map((d) => d.label)).toEqual(['Queue', 'People', 'Rubric', 'Examples']);
-    expect(grouped.reader.map((d) => d.label)).toEqual(['Reading list', 'Archive', 'Publications']);
+    expect(grouped.reader.map((d) => d.label)).toEqual([
+      'Reading list',
+      'Specs & spikes',
+      'Archive',
+      'Publications',
+    ]);
     expect(grouped.wiki.map((d) => d.label)).toEqual([
       'Wiki',
       'Concepts',
@@ -91,10 +96,11 @@ describe('buildDestinations', () => {
     expect(buildDestinations('zzz', [], []).comms).toHaveLength(0);
   });
 
-  it('emits the three Reader destinations with their hrefs and icon tokens', () => {
+  it('emits the Reader destinations with their hrefs and icon tokens', () => {
     const grouped = buildDestinations('', [], []);
     expect(grouped.reader.map((d) => [d.href, d.icon])).toEqual([
       ['/reader', 'reader'],
+      ['/reader/docs', 'docs'],
       ['/reader/archive', 'reader'],
       ['/reader/publications', 'reader'],
     ]);
@@ -217,7 +223,7 @@ describe('flattenDestinations', () => {
     expect(flat.map((d) => d.group)).toEqual([
       ...Array.from({ length: 11 }, () => 'go'),
       ...Array.from({ length: 4 }, () => 'comms'),
-      ...Array.from({ length: 3 }, () => 'reader'),
+      ...Array.from({ length: 4 }, () => 'reader'),
       ...Array.from({ length: 5 }, () => 'wiki'),
       'folders',
       'projects',

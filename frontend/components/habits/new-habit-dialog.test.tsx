@@ -44,6 +44,42 @@ async function addCriterion(
   await user.click(screen.getByRole('button', { name: 'Done' }));
 }
 
+describe('NewHabitDialog — on a phone', () => {
+  // Chips are 44px boxes on touch, so the wrapped lines need the room to stay apart.
+  it('spaces the sentence’s lines around thumb-sized chips', () => {
+    renderDialog();
+
+    const add = screen.getByRole('button', { name: 'Add a criterion' });
+    expect(add).toHaveClass('touch:min-h-11', 'touch:min-w-11');
+    expect(add.closest('p')).toHaveClass('touch:leading-[3.5]');
+  });
+
+  it('wraps a long criterion inside its chip', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await addCriterion(user, 'Yes / no', 'drink');
+
+    expect(screen.getByRole('button', { name: 'Edit criterion: drink' })).toHaveClass(
+      'max-w-full',
+      '[overflow-wrap:anywhere]',
+    );
+  });
+
+  it('asks for a number with a numeric keypad whose return key says done', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('button', { name: 'Add a criterion' }));
+
+    expect(screen.getByRole('button', { name: /A count/ })).toHaveClass('touch:min-h-11');
+    await user.click(screen.getByRole('button', { name: /A count/ }));
+
+    const target = screen.getByLabelText('At least');
+    expect(target).toHaveAttribute('inputmode', 'numeric');
+    expect(target).toHaveAttribute('enterkeyhint', 'done');
+    expect(screen.getByLabelText('Label')).toHaveAttribute('enterkeyhint', 'done');
+  });
+});
+
 describe('NewHabitDialog — the sentence', () => {
   it('reads as one sentence whose every slot is a labelled control', () => {
     renderDialog();

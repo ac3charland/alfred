@@ -28,7 +28,7 @@ export function ExternalAnchor({ href, children }: { href: string; children: Rea
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1.5 text-sm text-accent-blue hover:text-accent-blue/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+      className="inline-flex items-center gap-1.5 text-sm text-accent-blue hover:text-accent-blue/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background touch:min-h-11"
     >
       <ExternalLink size={13} className="shrink-0" />
       {children}

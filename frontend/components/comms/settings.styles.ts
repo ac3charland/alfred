@@ -29,7 +29,8 @@ export const PRIORITY_BADGE: Record<CommPersonPriority, string> = {
 
 /** A handle chip — an address or number, with its remove control sitting inside the pill. */
 export const HANDLE_CHIP =
-  'inline-flex items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-xs text-muted-foreground';
+  // On touch the pill is as tall as its × hit area, so wrapped chips' targets don't overlap.
+  'inline-flex min-w-0 max-w-full items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-xs text-muted-foreground touch:min-h-11 touch:px-3';
 
 /** A small caption above a group of controls. */
 export const SETTINGS_CAPTION =

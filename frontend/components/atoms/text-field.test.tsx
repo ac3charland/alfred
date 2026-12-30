@@ -96,3 +96,10 @@ describe('TextField', () => {
     expect(TextField.displayName).toBe('TextField');
   });
 });
+
+describe('TextField on touch', () => {
+  it('is at least 44px tall', () => {
+    render(<TextField aria-label="Title" />);
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveClass('touch:min-h-11');
+  });
+});

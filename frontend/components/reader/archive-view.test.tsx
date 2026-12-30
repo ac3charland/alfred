@@ -158,7 +158,8 @@ describe('ArchiveView — the read', () => {
     );
     expect(await screen.findByText(SLICE_LINE)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'unarchive everything' }));
+    // By text: a role query computes every name on 200 rows and takes the test past its timeout.
+    await user.click(screen.getByText('unarchive everything'));
 
     // The line describes rows; with none left it would be claiming to show 200 of nothing,
     // right beside the empty state.

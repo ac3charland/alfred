@@ -83,7 +83,7 @@ export function FolderView({ folderId }: FolderViewProperties) {
           <span className="truncate text-xs font-semibold tracking-widest uppercase text-muted-foreground/70">
             {folder.name}
           </span>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 touch:gap-3">
             {/* The capture toggle leads the cluster — making a task comes before the controls that
                 arrange them — in the same grey treatment as its neighbours. Present at every width:
                 the folder header has no overflow menu to fold into (unlike the row's "+") and its

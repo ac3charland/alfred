@@ -117,9 +117,8 @@ describe('BoardToolbar', () => {
       expect(within(button).getByText('Collapse all')).toHaveClass('sr-only', 'md:not-sr-only');
       // The glyph stands in for the text on a phone, and steps aside from `md` up.
       expect(button.querySelector('svg')).toHaveClass('md:hidden');
-      // Below `md` it takes the height of the `Button size="sm"` controls flanking it; from
-      // `md` up it relaxes back to the other pill toggles' height.
-      expect(button).toHaveClass('h-8', 'md:h-auto');
+      // As a lone glyph it needs the width as well as the atom's touch height.
+      expect(button).toHaveClass('touch:min-h-11', 'touch:min-w-11');
     });
 
     it('flips to "Open all" once every visible epic is collapsed', () => {
@@ -128,6 +127,14 @@ describe('BoardToolbar', () => {
       const button = screen.getByRole('button', { name: 'Open all' });
       expect(within(button).getByText('Open all')).toHaveClass('sr-only', 'md:not-sr-only');
       expect(screen.queryByRole('button', { name: 'Collapse all' })).not.toBeInTheDocument();
+    });
+
+    it('makes the icon-only controls 44px wide on touch', () => {
+      renderToolbar();
+
+      for (const name of [/project color/i, /board filters/i]) {
+        expect(screen.getByRole('button', { name })).toHaveClass('touch:min-w-11');
+      }
     });
 
     it('is absent when the board shows no epic', () => {

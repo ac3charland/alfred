@@ -6,7 +6,8 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CloseButton } from '@/components/atoms/close-button';
-import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
+import { MOBILE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
+import { type VisualViewportBox, useVisualViewport } from '@/lib/hooks/use-visual-viewport';
 import { cn } from '@/lib/utils';
 
 /**
@@ -51,6 +52,8 @@ const dialogContentVariants = cva(
     'shadow-[0_0_40px_0_rgba(79,209,224,0.08)]',
     'data-[state=open]:animate-in data-[state=closed]:animate-out',
     'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
+    // A card taller than the screen scrolls inside itself; body scroll is locked behind it.
+    'max-h-[calc(100dvh-2rem)] overflow-y-auto',
   ),
   {
     variants: {
@@ -66,6 +69,9 @@ const dialogContentVariants = cva(
   },
 );
 
+/** Lets a `FormDialog` know its content already draws a close, so it need not add its own. */
+const DialogCloseRegistry = React.createContext<(() => () => void) | null>(null);
+
 /**
  * The modal's "×" dismiss: the Radix `Close` wired (via `asChild`) to the shared
  * `CloseButton`'s `dialog` presentation, so every modal's close is one control — muted with a
@@ -73,6 +79,9 @@ const dialogContentVariants = cva(
  * opposite the title; pass `label` when "Close" isn't specific enough for the surface.
  */
 export function DialogCloseButton({ label = 'Close' }: { label?: string | undefined }) {
+  const register = React.useContext(DialogCloseRegistry);
+  // Layout effect, so the fallback close is gone before the first paint.
+  React.useLayoutEffect(() => register?.(), [register]);
   return (
     <DialogPrimitive.Close asChild>
       <CloseButton variant="dialog" aria-label={label}>
@@ -80,6 +89,62 @@ export function DialogCloseButton({ label = 'Close' }: { label?: string | undefi
       </CloseButton>
     </DialogPrimitive.Close>
   );
+}
+
+/** How far short of the visible viewport's top a bottom sheet stops at its tallest. */
+const BOTTOM_SHEET_TOP_GAP_PX = 16;
+
+/** The surface of a card rising from the bottom edge; its position is `bottomSheetPlacement`'s. */
+const bottomSheetClass = cn(
+  'fixed inset-x-0 z-50 mx-auto w-full',
+  'rounded-t-2xl border border-b-0 border-border bg-surface',
+  'shadow-[0_0_40px_0_rgba(79,209,224,0.08)] focus:outline-none',
+  'pb-[env(safe-area-inset-bottom)]',
+  'data-[state=open]:animate-in data-[state=closed]:animate-out',
+  'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
+);
+
+/**
+ * When the visible viewport changes and a text field inside `ref` has focus, scroll it into view:
+ * the surface just resized under it. `nearest` scrolls no further than needed, and the browser's
+ * own caret-following takes over as the user types. The first reading is not a change, so only a
+ * later one schedules the scroll.
+ */
+function useScrollFocusedFieldIntoView(
+  viewport: VisualViewportBox | null,
+  ref: React.RefObject<HTMLElement | null>,
+): void {
+  const lastViewport = React.useRef(viewport);
+  React.useEffect(() => {
+    if (lastViewport.current === viewport) return;
+    lastViewport.current = viewport;
+    if (viewport === null) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return;
+      if (ref.current?.contains(active) !== true) return;
+      // `scrollIntoView` is unimplemented under jsdom, so feature-detect it.
+      if (typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest' });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [viewport, ref]);
+}
+
+/**
+ * Where a bottom sheet sits: its bottom edge on the visible viewport's (iOS doesn't shrink the
+ * layout viewport for the keyboard), never taller than what is visible less the top gap.
+ * `undefined` where `visualViewport` is absent, so the caller falls back to CSS.
+ */
+function bottomSheetPlacement(viewport: VisualViewportBox | null) {
+  if (viewport === null) return;
+  return {
+    // The gap between the layout viewport's bottom and the visible part's: the keyboard's
+    // height on iOS, and 0 wherever the browser resizes the layout viewport instead.
+    bottom: Math.max(0, globalThis.innerHeight - (viewport.offsetTop + viewport.height)),
+    maxHeight: viewport.height - BOTTOM_SHEET_TOP_GAP_PX,
+  };
 }
 
 export interface FormDialogProperties
@@ -90,6 +155,8 @@ export interface FormDialogProperties
   onOpenChange: (open: boolean) => void;
   /** Extra classes for the overlay — pass `z-[55]` here to match a deeper stacking context. */
   overlayClassName?: string;
+  /** `false` drops the close button a touch device otherwise gets. Default `true`. */
+  touchClose?: boolean;
 }
 
 /**
@@ -98,6 +165,14 @@ export interface FormDialogProperties
  * `className` for per-dialog content tweaks (e.g. a scrollable `flex max-h-[85vh] flex-col`
  * body) and `overlayClassName` for the overlay's z-index. Controlled via `open` /
  * `onOpenChange`; forwards `onOpenAutoFocus` (and any other Content props).
+ *
+ * On a phone the card is instead a full-width sheet on the bottom of the visible viewport, so
+ * the keyboard never covers its actions. It is the same element either way: rotating the phone
+ * must not remount a half-filled form.
+ *
+ * On touch a dialog whose content draws no {@link DialogCloseButton} gets one in a band above it.
+ * It follows the content in the DOM so it never takes the initial focus from the first field.
+ * `touchClose={false}` opts out, for a dialog with no padding to hold the band.
  */
 export function FormDialog({
   open,
@@ -105,18 +180,55 @@ export function FormDialog({
   maxWidth,
   className,
   overlayClassName,
+  touchClose = true,
+  style,
   children,
   ...contentProps
 }: FormDialogProperties) {
+  const isPhone = useMediaQuery(MOBILE_QUERY);
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  const viewport = useVisualViewport();
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  useScrollFocusedFieldIntoView(viewport, contentRef);
+  const placement = isPhone ? bottomSheetPlacement(viewport) : undefined;
+
+  const [closeButtons, setCloseButtons] = React.useState(0);
+  const registerClose = React.useCallback(() => {
+    setCloseButtons((count) => count + 1);
+    return () => {
+      setCloseButtons((count) => count - 1);
+    };
+  }, []);
+  const needsClose = touchClose && isTouch && closeButtons === 0;
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogOverlay className={overlayClassName} />
         <DialogPrimitive.Content
-          className={cn(dialogContentVariants({ maxWidth }), className)}
+          ref={contentRef}
+          className={cn(
+            isPhone
+              ? cn(
+                  bottomSheetClass,
+                  'overflow-y-auto overscroll-contain p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+                  placement === undefined && 'bottom-0 max-h-[calc(100dvh-16px)]',
+                )
+              : dialogContentVariants({ maxWidth }),
+            needsClose && 'pt-12',
+            className,
+            // Last, so a call site's desktop width cannot narrow the sheet.
+            isPhone && 'max-w-none',
+          )}
+          style={placement === undefined ? style : { ...style, ...placement }}
           {...contentProps}
         >
-          {children}
+          <DialogCloseRegistry value={registerClose}>{children}</DialogCloseRegistry>
+          {needsClose && (
+            <div className="absolute right-2 top-1">
+              <DialogCloseButton />
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -132,6 +244,12 @@ export interface FullScreenDialogProperties
   title: React.ReactNode;
   /** Overrides the × dismiss's label when "Close" isn't specific enough for the surface. */
   closeLabel?: string | undefined;
+  /**
+   * What can be done with the document: in the header from `md` up, and below it in a bar at the
+   * bottom, within a thumb's reach. The bar runs the other way round, so the action nearest the ×
+   * on a desktop is the one furthest from the thumb's corner on a phone.
+   */
+  actions?: React.ReactNode;
   /** Extra classes for the overlay — pass `z-[55]` here to match a deeper stacking context. */
   overlayClassName?: string | undefined;
 }
@@ -154,18 +272,20 @@ export function FullScreenDialog({
   onOpenChange,
   title,
   closeLabel,
+  actions,
   className,
   overlayClassName,
   children,
   ...contentProps
 }: FullScreenDialogProperties) {
+  const isPhone = useMediaQuery(MOBILE_QUERY);
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogOverlay className={overlayClassName} />
         <DialogPrimitive.Content
           className={cn(
-            'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-surface',
+            'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col bg-surface pt-[env(safe-area-inset-top)]',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
             'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
             className,
@@ -175,12 +295,30 @@ export function FullScreenDialog({
           {...contentProps}
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
-            <DialogPrimitive.Title className="font-serif text-lg text-foreground">
+            <DialogPrimitive.Title
+              className={cn(
+                'font-serif text-lg text-foreground',
+                actions !== undefined && 'min-w-0 flex-1 truncate',
+              )}
+            >
               {title}
             </DialogPrimitive.Title>
+            {actions !== undefined && !isPhone && (
+              <div className="flex shrink-0 items-center gap-2">{actions}</div>
+            )}
             <DialogCloseButton label={closeLabel} />
           </div>
           <div className="min-h-0 flex-1">{children}</div>
+          {actions !== undefined && isPhone && (
+            <div
+              data-testid="full-screen-actions"
+              className="shrink-0 border-t border-border pb-[env(safe-area-inset-bottom)]"
+            >
+              <div className="flex flex-row-reverse items-center gap-2 px-4 py-2 empty:hidden *:flex-1">
+                {actions}
+              </div>
+            </div>
+          )}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -284,26 +422,7 @@ export function SheetDialog({
     [footer, claims, claim],
   );
 
-  // The keyboard just resized the sheet (or iOS panned the viewport to a focused field): bring
-  // the focused field back into view once the new height has laid out. `nearest` scrolls no
-  // further than needed, and the browser's own caret-following takes over as the user types.
-  // The first reading is not a change, so only a later one schedules the scroll.
-  const lastViewport = React.useRef(viewport);
-  React.useEffect(() => {
-    if (lastViewport.current === viewport) return;
-    lastViewport.current = viewport;
-    if (viewport === null) return;
-    const frame = requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return;
-      if (contentRef.current?.contains(active) !== true) return;
-      // `scrollIntoView` is unimplemented under jsdom, so feature-detect it.
-      if (typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest' });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [viewport]);
+  useScrollFocusedFieldIntoView(viewport, contentRef);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -312,7 +431,7 @@ export function SheetDialog({
         <DialogPrimitive.Content
           ref={contentRef}
           className={cn(
-            'fixed inset-x-0 z-50 flex w-screen flex-col bg-surface',
+            'fixed inset-x-0 z-50 flex w-screen flex-col bg-surface pt-[env(safe-area-inset-top)]',
             viewport === null && 'top-0 h-[100dvh]',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
             'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
@@ -348,9 +467,6 @@ export interface BottomSheetDialogProperties extends React.ComponentPropsWithout
   overlayClassName?: string | undefined;
 }
 
-/** How far short of the visible viewport's top the sheet stops at its tallest. */
-const BOTTOM_SHEET_TOP_GAP_PX = 16;
-
 /**
  * A modal card that rises from the bottom of the screen: the same
  * `Root → Portal → Overlay → Content` scaffold as `FormDialog`, spanning the width up to 28rem
@@ -381,15 +497,8 @@ export function BottomSheetDialog({
   const viewport = useVisualViewport();
   const contentRef = React.useRef<HTMLDivElement>(null);
 
-  // The gap between the layout viewport's bottom and the visible part's: the keyboard's height on
-  // iOS, and 0 wherever the browser resizes the layout viewport instead.
-  const placement =
-    viewport === null
-      ? undefined
-      : {
-          bottom: Math.max(0, globalThis.innerHeight - (viewport.offsetTop + viewport.height)),
-          maxHeight: viewport.height - BOTTOM_SHEET_TOP_GAP_PX,
-        };
+  useScrollFocusedFieldIntoView(viewport, contentRef);
+  const placement = bottomSheetPlacement(viewport);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -398,13 +507,9 @@ export function BottomSheetDialog({
         <DialogPrimitive.Content
           ref={contentRef}
           className={cn(
-            'fixed inset-x-0 z-50 mx-auto flex w-full max-w-md flex-col',
-            'rounded-t-2xl border border-b-0 border-border bg-surface',
-            'shadow-[0_0_40px_0_rgba(79,209,224,0.08)] focus:outline-none',
-            'pb-[env(safe-area-inset-bottom)]',
+            bottomSheetClass,
+            'flex max-w-md flex-col',
             placement === undefined && 'bottom-0 max-h-[calc(100dvh-16px)]',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out',
-            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
             className,
           )}
           style={placement === undefined ? style : { ...style, ...placement }}

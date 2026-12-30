@@ -454,6 +454,7 @@ describe('ReadingListView — the health surface', () => {
     jest.useFakeTimers();
     jest.setSystemTime(HEALTH_NOW);
     mockApi.fetchReaderPosts.mockResolvedValue([]);
+    mockApi.fetchReaderDocs.mockResolvedValue([]);
     const account = {
       ...LIVE_ACCOUNT,
       expected_interval_seconds: 60,
@@ -762,9 +763,9 @@ describe('ReadingListView — when a keystroke is not a verb', () => {
 // The keyboard hints.
 // ---------------------------------------------------------------------------------------------
 
-/** The exact treatment a hint wears — the search box's, from `md` rather than from `sm`. */
+/** The exact treatment a hint wears — the search box's, gone on touch. */
 const HINT_CLASS =
-  'hidden md:inline-flex rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground';
+  'inline-flex touch:hidden rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground';
 
 /** Every key hint currently on screen, in document order. */
 function hints(): HTMLElement[] {
@@ -818,7 +819,7 @@ describe('ReadingListView — the keyboard hints', () => {
 
     await user.keyboard('j');
 
-    // jsdom answers no media query, so the breakpoint itself is pinned by the class assertion
+    // jsdom answers no media query, so the variant itself is pinned by the class assertion
     // above; what matters here is that hiding the hints hides no verb with them.
     expect(screen.getByRole('button', { name: 'Send to Instapaper' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Original' })).toBeInTheDocument();

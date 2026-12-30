@@ -154,3 +154,37 @@ describe('InlineEditField', () => {
     });
   });
 });
+
+describe('InlineEditField on touch', () => {
+  const renderField = () => {
+    const onCancel = jest.fn();
+    render(
+      <>
+        <InlineEditField
+          value="Draft"
+          onChange={jest.fn()}
+          onSubmit={jest.fn()}
+          onCancel={onCancel}
+          confirmLabel="Save"
+          inputLabel="Title"
+        />
+        <p>elsewhere</p>
+      </>,
+    );
+    return { onCancel, user: userEvent.setup(), outside: screen.getByText('elsewhere') };
+  };
+
+  it('keeps the draft while a swipe starts outside, and cancels on a tap', async () => {
+    const { onCancel, user, outside } = renderField();
+    await user.pointer({ keys: '[TouchA>]', target: outside });
+    expect(onCancel).not.toHaveBeenCalled();
+    await user.pointer({ keys: '[/TouchA]', target: outside });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the keyboard for Done and gives the check a hit area', () => {
+    renderField();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveAttribute('enterkeyhint', 'done');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveClass('tap-target');
+  });
+});

@@ -35,7 +35,7 @@ const KIND_OPTIONS = SUMMARY_KIND_OPTIONS.map((option) => ({
   label: (
     <span className="flex flex-col">
       <span className="text-card-foreground">{option.label}</span>
-      <span className="text-[11px] text-muted-foreground">{option.description}</span>
+      <span className="text-[11px] text-muted-foreground touch:text-xs">{option.description}</span>
     </span>
   ),
 }));

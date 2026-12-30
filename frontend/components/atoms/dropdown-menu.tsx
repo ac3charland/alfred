@@ -12,16 +12,39 @@ const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
+/**
+ * Both menu panels stay on screen: a long list scrolls inside the room beside the trigger, and
+ * no label makes a panel wider than the viewport.
+ */
+const menuBoundsClass =
+  'max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto overflow-x-hidden overscroll-contain';
+
+/** Shared by every kind of row: a thumb-sized box on touch, and user text that cannot widen it. */
+const menuRowClass = 'min-w-0 [overflow-wrap:anywhere] touch:min-h-11 [&>span]:min-w-0';
+
+/**
+ * A bare string is an anonymous flex item, which cannot ellipsize, so give each one a box.
+ * Skipped under `asChild`, where the single child is the row itself.
+ */
+function truncatingLabels(children: React.ReactNode, asChild: boolean | undefined) {
+  if (asChild === true) return children;
+  return React.Children.map(children, (child) =>
+    typeof child === 'string' ? <span className="truncate">{child}</span> : child,
+  );
+}
+
 const DropdownMenuContent = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, sideOffset = 4, collisionPadding = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        'z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-surface p-1 shadow-md',
+        'z-50 min-w-[8rem] rounded-md border border-border bg-surface p-1 shadow-md',
+        menuBoundsClass,
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
@@ -41,6 +64,7 @@ const dropdownMenuItemVariants = cva(
     'transition-colors focus:bg-secondary',
     'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
     'motion-reduce:transition-none',
+    menuRowClass,
   ),
   {
     variants: {
@@ -63,12 +87,14 @@ export interface DropdownMenuItemProperties
 const DropdownMenuItem = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.Item>,
   DropdownMenuItemProperties
->(({ className, variant, ...props }, ref) => (
+>(({ className, variant, children, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(dropdownMenuItemVariants({ variant }), className)}
     {...props}
-  />
+  >
+    {truncatingLabels(children, props.asChild)}
+  </DropdownMenuPrimitive.Item>
 ));
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName;
 
@@ -89,6 +115,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
       'transition-colors focus:bg-secondary focus:text-secondary-foreground',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       'motion-reduce:transition-none',
+      menuRowClass,
       className,
     )}
     {...props}
@@ -98,7 +125,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
         <Check className="h-3.5 w-3.5" />
       </DropdownMenuPrimitive.ItemIndicator>
     </span>
-    {children}
+    {truncatingLabels(children, props.asChild)}
   </DropdownMenuPrimitive.CheckboxItem>
 ));
 DropdownMenuCheckboxItem.displayName = DropdownMenuPrimitive.CheckboxItem.displayName;
@@ -106,7 +133,7 @@ DropdownMenuCheckboxItem.displayName = DropdownMenuPrimitive.CheckboxItem.displa
 const DropdownMenuSubTrigger = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger>
->(({ className, ...props }, ref) => (
+>(({ className, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
@@ -115,23 +142,28 @@ const DropdownMenuSubTrigger = React.forwardRef<
       'data-[state=open]:bg-secondary data-[state=open]:text-secondary-foreground',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       'motion-reduce:transition-none',
+      menuRowClass,
       className,
     )}
     {...props}
-  />
+  >
+    {truncatingLabels(children, props.asChild)}
+  </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName;
 
 const DropdownMenuSubContent = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, sideOffset = 4, collisionPadding = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.SubContent
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        'z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-surface p-1 shadow-md',
+        'z-50 min-w-[8rem] rounded-md border border-border bg-surface p-1 shadow-md',
+        menuBoundsClass,
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',

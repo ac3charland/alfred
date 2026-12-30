@@ -126,6 +126,39 @@ describe('PostRow — an article from To Reader', () => {
     expect(within(send).getByText('i')).toBeInTheDocument();
   });
 
+  describe('waiting for its text, just sent from another post', () => {
+    const WAITING = {
+      title: 'Learning Dexterity at Scale',
+      site: 'arxiv.org',
+      word_count: 0,
+      html_extracted: false,
+      received_at: '2026-09-18T11:58:00.000Z',
+      created_at: NOW.toISOString(),
+    } as const;
+
+    it('shows its title and site, that it is being fetched, and no read time', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(screen.getByText('Learning Dexterity at Scale')).toBeInTheDocument();
+      expect(screen.getByText('arxiv.org')).toBeInTheDocument();
+      expect(screen.getByText('fetching…')).toBeInTheDocument();
+      expect(screen.queryByText(/min read/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Fetching the article from Instapaper — its summary lands here in a few minutes.',
+        ),
+      ).toHaveClass('italic');
+    });
+
+    it('holds Send, and keeps Archive, Add to Inbox and Original', () => {
+      renderReader(<PostRow post={article(WAITING)} now={NOW} />);
+
+      expect(verbRow()).toEqual(['Send to Instapaper', 'Archive', 'Add to Inbox', 'Original']);
+      expect(sendButton()).toBeDisabled();
+      expect(sendButton()).toHaveAttribute('title', "The article hasn't arrived yet.");
+    });
+  });
+
   it('shows the newsletter floor states unchanged on an article with no text', () => {
     renderReader(
       <PostRow
@@ -2211,5 +2244,31 @@ describe('PostRow — Add to Inbox', () => {
     const sent = mockApi.createItem.mock.calls[0]?.[0];
     expect(sent?.title).toBe('from the second');
     expect(sent?.notes).toContain('“Second post”');
+  });
+});
+
+describe('Add to Inbox', () => {
+  it.each([
+    [
+      'the post’s link when it has one',
+      'https://importai.substack.com/p/412',
+      '\nhttps://importai.substack.com/p/412',
+    ],
+    ['no link when it has none', null, ''],
+  ])('notes the title and author, and %s', async (_case, url, suffix) => {
+    mockApi.createItem.mockResolvedValue({ id: 'made' } as unknown as Item);
+    const user = userEvent.setup();
+    const row = post({ title: 'Import AI 412', author: 'Import AI', canonical_url: url });
+    renderReader(<PostRow post={row} now={NOW} selected={false} onSelect={jest.fn()} />, [row]);
+
+    await user.click(screen.getByRole('button', { name: 'Add to Inbox' }));
+    await user.keyboard('Look into it{Enter}');
+
+    expect(mockApi.createItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...(url !== null && { source_url: url }),
+        notes: `From the Reader: “Import AI 412” — Import AI${suffix}`,
+      }),
+    );
   });
 });

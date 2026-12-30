@@ -1,6 +1,6 @@
 'use client';
 
-import { Trash2 } from 'lucide-react';
+import { Pencil, Trash2 } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
@@ -52,7 +52,7 @@ export function PersonCard({
 
   return (
     <li className={SETTINGS_CARD}>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 touch:gap-4">
         <EditableTextField
           value={person.name}
           label={`Edit name for ${person.name}`}
@@ -62,6 +62,12 @@ export function PersonCard({
           }}
         >
           <span className="truncate text-sm font-medium text-foreground">{person.name}</span>
+          {/* Touch has no hover or cursor to say the name is a button. */}
+          <Pencil
+            size={12}
+            aria-hidden="true"
+            className="hidden shrink-0 text-muted-foreground touch:block"
+          />
         </EditableTextField>
 
         <PickerChip

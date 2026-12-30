@@ -127,6 +127,7 @@ export function CriterionEditor({
             if (event_.key === 'Enter') save();
           }}
           placeholder="be up by"
+          enterKeyHint="done"
           className="w-[140px] px-1.5 py-0.5 text-xs"
         />
       </div>
@@ -156,6 +157,13 @@ export function CriterionEditor({
               // is whatever the label above already calls the things being counted.
               unit={kind === 'duration' ? DURATION_UNIT : undefined}
               value={target}
+              // A time has its own picker; a target is a whole number.
+              {...(kind === 'time'
+                ? {}
+                : {
+                    inputMode: 'numeric',
+                    enterKeyHint: 'done',
+                  })}
               onChange={(event_) => {
                 setTarget(event_.target.value);
               }}

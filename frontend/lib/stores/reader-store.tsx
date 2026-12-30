@@ -10,6 +10,7 @@ import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { type SimpleAction, capturedFields, simpleReducer } from '@/lib/stores/reducer-actions';
 import { useToastActions } from '@/lib/stores/toast-store';
+import { useWriteGuard } from '@/lib/stores/use-write-guard';
 import type {
   FurtherReadingDestination,
   FurtherReadingSendResult,
@@ -229,7 +230,8 @@ export interface ReaderActions {
   /**
    * Save ticked Further reading links to Instapaper — into "To Reader" for the Reader, or to
    * Unread. Not optimistic, like the wiki send: the row takes the server's answer whole, with the
-   * links that landed marked. A partial send resolves (some links went) and toasts how many, with
+   * links that landed marked, and each link sent to the Reader joins the list as its own post,
+   * waiting for its article. A partial send resolves (some links went) and toasts how many, with
    * what stopped the rest; the caller keeps the unsent ones ticked. A send that saved nothing
    * toasts the route's sentence and rethrows. One send per post at a time.
    */
@@ -388,51 +390,7 @@ export function ReaderProvider({
     showToastRef.current = showToast;
   }, [showToast]);
 
-  /**
-   * Ids with a write in flight, as a REFCOUNT rather than a flag: two writes can overlap on one
-   * row (an Open stamp and an archive), and a read's answer must stay held back until the LAST
-   * of them settles, not the first.
-   */
-  const mutatingRef = React.useRef(new Map<string, number>());
-  /**
-   * One set per read currently in the air — the list refresh's and the archive's alike. Each is
-   * seeded, at the instant its read is ISSUED, with whatever was pending right then, and every
-   * write started afterwards is added to all of them. So each answer is held back for exactly
-   * the writes IT left too early to know about, and a write that settles and reconciles while a
-   * read is still out stays held back for that read (which `mutatingRef` alone would have
-   * forgotten by the time the answer landed) without holding back the next one.
-   */
-  const openReadsRef = React.useRef(new Set<Set<string>>());
-
-  /** Register a write: protected from every read already in the air, and from every later one. */
-  const beginWrite = React.useCallback((id: string) => {
-    const counts = mutatingRef.current;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-    for (const since of openReadsRef.current) since.add(id);
-  }, []);
-
-  /** The write has answered — one fewer reason to hold a read's row back. */
-  const endWrite = React.useCallback((id: string) => {
-    const counts = mutatingRef.current;
-    const left = (counts.get(id) ?? 1) - 1;
-    if (left > 0) counts.set(id, left);
-    else counts.delete(id);
-  }, []);
-
-  /**
-   * Issue a read: `keep()` names the ids whose local row wins over its answer, and `close()`
-   * stops it collecting once it has answered (or failed).
-   */
-  const beginRead = React.useCallback((): { keep: () => string[]; close: () => void } => {
-    const since = new Set(mutatingRef.current.keys());
-    openReadsRef.current.add(since);
-    return {
-      keep: () => [...new Set([...mutatingRef.current.keys(), ...since])],
-      close: () => {
-        openReadsRef.current.delete(since);
-      },
-    };
-  }, []);
+  const { beginWrite, endWrite, beginRead } = useWriteGuard();
 
   /**
    * The posts with a wiki send in the air, read synchronously by the action's guard — the
@@ -765,6 +723,13 @@ export function ReaderProvider({
         beginWrite(id);
         try {
           const result = await api.sendFurtherReading(id, { destination, urls: [...urls] });
+          // Rows this tab never held: a read already in the air left before they were written, and
+          // would drop them. Registering each as a write holds them back from exactly those reads.
+          for (const article of result.articles) {
+            beginWrite(article.id);
+            endWrite(article.id);
+          }
+          dispatch({ type: 'posts', action: { type: 'upsert', items: result.articles } });
           dispatch({ type: 'posts', action: { type: 'replace', id, item: result.post } });
           if (result.unsent.length > 0) {
             showToastRef.current(partialSendToast(destination, result));

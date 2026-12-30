@@ -174,6 +174,11 @@ describe('HistoryGrid — landing on the most recent week', () => {
     expect(scroller()).not.toContainElement(screen.getByTestId('history-weekdays'));
   });
 
+  it('enlarges the weekday letters on touch', () => {
+    renderGrid({});
+    expect(screen.getByTestId('history-weekdays')).toHaveClass('touch:text-xs');
+  });
+
   it('opens on the newest end, with the columns still running oldest to newest', () => {
     renderGrid({});
 

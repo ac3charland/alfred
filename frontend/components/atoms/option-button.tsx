@@ -18,6 +18,7 @@ const optionButtonVariants = cva(
     'flex w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm',
     'transition-colors duration-100 motion-reduce:transition-none',
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal',
+    'active:opacity-80 touch:min-h-11',
   ),
   {
     variants: {

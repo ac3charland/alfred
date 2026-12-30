@@ -75,7 +75,7 @@ export function PublicationsCandidates({
                 key={candidate.handle}
                 className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2"
               >
-                <div className="flex flex-col">
+                <div className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
                   <span className="text-sm font-medium text-foreground">
                     {candidate.name ?? candidate.handle}
                   </span>
@@ -91,6 +91,7 @@ export function PublicationsCandidates({
                     <Button
                       variant="accent"
                       size="sm"
+                      className="shrink-0"
                       disabled={pending.has(candidate.handle)}
                       aria-label={`Add ${candidate.name ?? candidate.handle} as…`}
                     >
@@ -109,7 +110,7 @@ export function PublicationsCandidates({
                       >
                         <span className="flex flex-col">
                           <span>{option.label}</span>
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-[11px] text-muted-foreground touch:text-xs">
                             {option.description}
                           </span>
                         </span>

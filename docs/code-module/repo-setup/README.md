@@ -106,8 +106,9 @@ Run once per project repo, in a local session (needs GitHub admin + the Worker s
    `.claude/skills/spike/`, the bug skill into `.claude/skills/bug/SKILL.md`, the
    adversarial-review skill into `.claude/skills/adversarial-review/SKILL.md`, and the shepherd
    skill into `.claude/skills/shepherd/SKILL.md`, and commit them.
-   Existing project repos re-copy the whole refinement or spike folder whenever that skill changes —
-   both, when the house stylesheet their templates share changes.
+   Existing project repos re-copy the shepherd skill, or the whole refinement or spike folder,
+   whenever that skill changes — both folders, when the house stylesheet their templates share
+   changes.
 3. **Add the GitHub webhook.** Repo → Settings → Webhooks → Add webhook:
    - **Payload URL:** the deployed Worker's `POST /github/webhook` route.
    - **Content type:** `application/json`.
@@ -134,6 +135,8 @@ that never leaves `in_development`). It affects the *whole repo*, not one PR.
    **silently** — nothing errors anywhere, which is exactly why it reads like a code bug.
 2. **The webhook exists but deliveries fail.** A wrong/blank secret (HMAC mismatch → the Worker
    returns 401), the wrong Payload URL, or `Pull requests` not selected under Events.
+3. **The PRs come from a fork.** The Worker answers 200 but ignores them: only a PR from the repo's own
+   branches moves a ticket.
 
 **Diagnose it** (needs repo admin) — list the repo's hooks and check `config.url` +
 `last_response`, per the `gh-cli` skill's "Inspecting & copying repo webhooks" section:

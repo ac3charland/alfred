@@ -531,7 +531,7 @@ describe('WikiPicks — what it looks like', () => {
     renderPicks();
 
     const box = within(tick(SURVEY)).getByTestId('wiki-pick-tick');
-    expect(box).toHaveClass('h-6', 'w-6', 'md:h-4', 'md:w-4', 'border-muted-foreground/50');
+    expect(box).toHaveClass('h-4', 'w-4', 'touch:h-6', 'touch:w-6', 'border-muted-foreground/50');
     expect(box).not.toHaveClass('bg-accent-teal');
     expect(within(tick(SURVEY)).queryByTestId('wiki-pick-tick-check')).toBeNull();
   });
@@ -543,7 +543,7 @@ describe('WikiPicks — what it looks like', () => {
     await user.click(tick(SURVEY));
 
     const box = within(tick(SURVEY)).getByTestId('wiki-pick-tick');
-    expect(box).toHaveClass('h-6', 'w-6', 'border-accent-teal', 'bg-accent-teal');
+    expect(box).toHaveClass('h-4', 'w-4', 'border-accent-teal', 'bg-accent-teal');
     expect(box).not.toHaveClass('border-muted-foreground/50');
     const check = within(tick(SURVEY)).getByTestId('wiki-pick-tick-check');
     expect(check).toHaveAttribute('width', '10');

@@ -70,6 +70,7 @@ function answer(
     post: post(sent),
     sent: saved,
     unsent,
+    articles: [],
     ...(failure === undefined ? {} : { failure }),
   };
 }
@@ -214,7 +215,7 @@ describe('FurtherReading — the checklist', () => {
     renderFurther();
 
     const box = within(tick(GAP)).getByTestId('further-reading-tick');
-    expect(box).toHaveClass('h-6', 'w-6', 'md:h-4', 'md:w-4', 'border-muted-foreground/50');
+    expect(box).toHaveClass('h-4', 'w-4', 'touch:h-6', 'touch:w-6', 'border-muted-foreground/50');
     expect(box).not.toHaveClass('bg-accent-teal');
 
     await user.click(tick(GAP));

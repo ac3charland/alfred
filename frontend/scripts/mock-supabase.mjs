@@ -22,7 +22,8 @@
  *                                     comm_verdicts,comm_people,comm_handles,comm_rubrics,
  *                                     comm_corrections,comm_classifier_health,
  *                                     reader_publications,reader_posts,reader_health,
- *                                     wiki_pages,wiki_sync,code_sessions,digest_pause}
+ *                                     wiki_pages,wiki_sync,code_sessions,digest_pause,
+ *                                     project_docs}
  *                                                             → CRUD + filters
  *     GET  /rest/v1/{task_items,v_code_stories,v_reader_candidates,v_reader_publications}
  *                                                             → computed views
@@ -37,6 +38,7 @@
  *                        comm_create_inbox_item}
  *                                                             → Comms RPCs
  *     POST /rest/v1/rpc/append_further_reading_sent           → Further reading sent marks
+ *     POST /rest/v1/rpc/send_doc_action_items                 → a document's action items → Inbox
  *     POST /rest/v1/rpc/{append_wiki_sent_ideas,append_wiki_sent_picks,send_items_to_wiki,
  *                        search_wiki_pages}
  *                                                             → Wiki RPCs
@@ -169,6 +171,9 @@ let wikiSync = [];
 // ── The session ledger (migration 0049): one row per coding session, keyed by session_id. ──
 /** @type {Record<string, unknown>[]} */
 let codeSessions = [];
+// ── Specs & spikes (migration 0064): the documents the Reader lists. ──
+/** @type {Record<string, unknown>[]} */
+let projectDocs = [];
 // The morning digest's pause (migration 0058): at most one row, `id` fixed to true.
 /** @type {Record<string, unknown>[]} */
 let digestPause = [];
@@ -477,6 +482,7 @@ function tableFor(name) {
   if (name === 'wiki_pages') return wikiPages;
   if (name === 'wiki_sync') return wikiSync;
   if (name === 'code_sessions') return codeSessions;
+  if (name === 'project_docs') return projectDocs;
   if (name === 'digest_pause') return digestPause;
   return;
 }
@@ -1036,6 +1042,43 @@ function newDigestPause(input) {
   };
 }
 
+/** A `project_docs` row (migration 0064). Defaults to merged findings waiting for a summary. */
+function newProjectDoc(input) {
+  const kind = input.kind ?? 'spike';
+  return {
+    id: randomUUID(),
+    project_id: null,
+    item_id: null,
+    kind,
+    path: '',
+    title: null,
+    state: 'merged',
+    pr_url: null,
+    pr_updated_at: null,
+    body: null,
+    sha: null,
+    needs_fetch: false,
+    session_id: null,
+    landed_at: null,
+    read_at: null,
+    seen_at: null,
+    updated_since_seen: false,
+    gist: null,
+    action_items: [],
+    sent_action_items: [],
+    summary_state: kind === 'spec' ? 'none' : 'pending',
+    attempts: 0,
+    last_error: null,
+    summarizing_since: null,
+    model_called_at: null,
+    summarized_at: null,
+    model: null,
+    prompt_version: null,
+    created_at: new Date().toISOString(),
+    ...input,
+  };
+}
+
 /** Build a function that picks the right row constructor for a real table. */
 function rowConstructorFor(name) {
   if (name === 'folders') return newFolder;
@@ -1060,6 +1103,7 @@ function rowConstructorFor(name) {
   if (name === 'wiki_sync') return newWikiSync;
   if (name === 'reader_health') return newReaderHealth;
   if (name === 'digest_pause') return newDigestPause;
+  if (name === 'project_docs') return newProjectDoc;
   return;
 }
 
@@ -1938,6 +1982,41 @@ function handleRpc(req, res, fn, body) {
     return;
   }
 
+  // One Inbox item per named action item not already sent, first ticked newest. The locking that
+  // makes it safe from two tabs is real-Postgres behaviour, proven by the integration suite.
+  if (fn === 'send_doc_action_items' && req.method === 'POST') {
+    const doc = projectDocs.find((row) => String(row.id) === String(body?.p_doc_id));
+    if (doc === undefined) {
+      sendJson(res, 200, null);
+      return;
+    }
+    const story = codeItems.find((row) => row.item_id === doc.item_id);
+    const project = projects.find((row) => row.id === doc.project_id);
+    const title = String(items.find((row) => row.id === doc.item_id)?.title ?? doc.title);
+    const from = `From the findings: “${title.replace(/^\s*spike:\s*/i, '')}”${
+      story === undefined ? '' : ` — ${String(story.ref)}`
+    }`;
+    const wanted = new Set(body?.p_titles);
+    const now = Date.now();
+    const created = doc.action_items
+      .filter((action) => wanted.has(action.title) && !doc.sent_action_items.includes(action.title))
+      .map((action, index) =>
+        newItem({
+          title: action.title,
+          notes: [action.notes, from].filter(Boolean).join('\n\n'),
+          source_url: `https://github.com/${project.repo_owner}/${project.repo_name}/blob/main/${doc.path}`,
+          item_type: 'code',
+          intended_project_id: doc.project_id,
+          created_at: new Date(now - index).toISOString(),
+        }),
+      );
+    items.push(...created);
+    doc.sent_action_items = [...doc.sent_action_items, ...created.map((item) => item.title)];
+    const { body: _text, ...listed } = doc;
+    sendJson(res, 200, { doc: listed, items: created });
+    return;
+  }
+
   // Stamp-then-delete for knowledge rows, all-or-nothing: every id must be an undispatched,
   // childless root knowledge item, or nothing goes. Returns how many were consumed. The
   // corrections-log side effect of the stamp is a real-Postgres trigger, proven by the database
@@ -2722,6 +2801,7 @@ function handleControl(req, res, url, body) {
     wikiPages = [];
     wikiSync = [];
     codeSessions = [];
+    projectDocs = [];
     digestPause = [];
     github = freshGithub();
     nextPriority = 1;
@@ -2797,6 +2877,9 @@ function handleControl(req, res, url, body) {
     codeSessions = Array.isArray(body?.codeSessions)
       ? body.codeSessions.map((r) => ({ ...r }))
       : [];
+    projectDocs = Array.isArray(body?.projectDocs)
+      ? body.projectDocs.map((d) => newProjectDoc(d))
+      : [];
     // At most one row, like the table's boolean key.
     digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
@@ -2827,6 +2910,7 @@ function handleControl(req, res, url, body) {
       wikiPages,
       wikiSync,
       codeSessions,
+      projectDocs,
     });
     return;
   }
@@ -2856,6 +2940,7 @@ function handleControl(req, res, url, body) {
       wikiPages,
       wikiSync,
       codeSessions,
+      projectDocs,
       github: githubState(),
     });
     return;
@@ -2940,7 +3025,9 @@ function handleInstapaper(req, res, url, raw) {
     return;
   }
   const bookmarkId = unarchive ? Number(params['bookmark_id']) : 1000 + instapaperRequests.length;
-  sendJson(res, 200, [{ type: 'bookmark', bookmark_id: bookmarkId }]);
+  sendJson(res, 200, [
+    { type: 'bookmark', bookmark_id: bookmarkId, ...(add ? { url: params['url'] ?? '' } : {}) },
+  ]);
 }
 
 // ── server ───────────────────────────────────────────────────────────────────

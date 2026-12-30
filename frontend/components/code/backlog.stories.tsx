@@ -295,8 +295,8 @@ export const AllProjectColours: Story = {
 /**
  * The ALF-86 mobile backlog: at a phone width each row gives its ref + full title its own line
  * (no more "Disabl…" truncation), drops the project / epic / status badges into a footer below,
- * and enlarges the reorder chevrons to ≥44px tap targets. Rendered in a phone-width frame at a
- * mobile viewport so the `md:`-gated restructure takes effect; the crop targets that frame.
+ * and folds the reorder buttons into one menu. Rendered in a phone-width frame at a
+ * mobile viewport so the `md:` / `touch:` restructure takes effect; the crop targets that frame.
  */
 export const MobileRows: Story = {
   decorators: [

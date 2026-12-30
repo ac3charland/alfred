@@ -94,6 +94,8 @@ function NewStoryForm({
         <FieldLabel htmlFor="new-story-title">Title</FieldLabel>
         <TextField
           id="new-story-title"
+          autoComplete="off"
+          enterKeyHint="done"
           ref={titleRef}
           value={title}
           onChange={(event_) => {

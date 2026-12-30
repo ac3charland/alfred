@@ -240,6 +240,9 @@ export interface ReaderEnv extends SupabaseEnv, GmailEnv, InstapaperEnv {
   READER_MODEL?: string;
   CLASSIFIER_MODEL?: string;
   READER_DAILY_CAP?: string;
+  READER_DOC_DAILY_CAP?: string;
+  /** Reads the project repos' documents. Without it the document leg is off. */
+  GITHUB_TOKEN?: string;
 }
 
 // ── The extraction/summarisation seam — one signature the extractor and the summariser meet at. ──
@@ -327,8 +330,9 @@ export interface SummaryUsage {
   outputTokens: number;
 }
 
-export type SummaryOutcome =
-  | { kind: 'done'; summary: StoredReaderSummary; usage?: SummaryUsage }
+/** What one model call came to, whatever it was asked to write. */
+export type SummaryOutcome<Summary = StoredReaderSummary> =
+  | { kind: 'done'; summary: Summary; usage?: SummaryUsage }
   /**
    * `explanation` carries the API's own `stop_details.explanation` when it supplied one — absent
    * when the response carried no explanation for the category, which the SDK types as possible.

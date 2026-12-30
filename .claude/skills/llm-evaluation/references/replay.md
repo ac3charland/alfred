@@ -9,8 +9,10 @@ use it to find where arms differ, and the ledger to decide.
 
 - [Set up the arms](#set-up-the-arms)
 - [Measure cost](#measure-cost)
+- [Which skills an arm read](#which-skills-an-arm-read)
 - [Judge the output](#judge-the-output)
 - [Replaying a review round](#replaying-a-review-round)
+- [Clean up](#clean-up)
 
 ## Set up the arms
 
@@ -88,6 +90,21 @@ use it to find where arms differ, and the ledger to decide.
   (`subagent_usage_partial`), so take subagent output as `get_session` output minus main-thread
   output.
 
+## Which skills an arm read
+
+To compare arms with and without a skill, first check the arm opened it: a skill reached only by a
+conditional pointer ("if reading the code doesn't explain it") can go unread in every arm.
+
+- Sessions read skills with Bash `cat`, `sed` and `grep`, rarely the Read or Skill tool, so a grep
+  of the transcript for `"file_path"` or `"skill"` entries misses them.
+- Have each arm report `grep -oE 'skills/[a-z-]+/[A-Za-z0-9_./-]+' <transcript> | sort | uniq -c`,
+  main and `subagents/*.jsonl`. It overcounts (CLAUDE.md, diffs and the arm's own edits mention
+  paths), but zero mentions means never opened.
+- Don't take the arm's own list of skills read: one named a skill it had only seen referenced.
+- Name the skill in no arm's prompt, and give the base branches neutral names (`-a`, `-b`).
+- A forced-read arm (one prompt rule: read the skill before reproducing, then report against its
+  steps) separates "it doesn't trigger" from "it doesn't help".
+
 ## Judge the output
 
 - Run a blind pairwise judge on the diffs against the replay base, with binary snapshots excluded.
@@ -132,3 +149,10 @@ To compare reviewer models or briefs on PRs whose review already ran (worked in 
   report labels major against the commit. A reviewer that sampled a GIF's frames reported a false major.
 - A child can stall in setup: it stays PENDING, with no events after the setup script's image pull.
   Archive it and relaunch.
+
+## Clean up
+
+- **Archive every arm once it is graded** (`archive_session`), without being asked, then check with
+  `list_sessions` (`children: true`) that none is left active. An archived session's transcript
+  stays readable, so the session ids in the findings' sources still resolve.
+- **Leave the `<spike-ref>/*` branches.** The findings cite them as evidence.

@@ -17,9 +17,10 @@ export const rowFadeClass =
 
 /**
  * A grid item's automatic minimum size is `min-content`, so without `min-w-0` a long title or
- * gist would force the collapse track wider than the card.
+ * gist would force the collapse track wider than the card. The box clips, so an unbroken token
+ * has to wrap or its tail is lost.
  */
-export const rowCollapseInnerClass = 'min-w-0';
+export const rowCollapseInnerClass = 'min-w-0 [overflow-wrap:anywhere]';
 
 /** The three things the card's chrome answers to, each independent of the other two. */
 export interface RowShellState {
@@ -52,19 +53,19 @@ export function rowShellClass({ selected, expanded, dimmed }: RowShellState): st
     expanded
       ? 'border-accent-green/60 bg-secondary/40'
       : 'border-transparent hover:bg-secondary/25',
-    selected && 'ring-1 ring-accent-green/60',
+    selected && 'ring-1 ring-inset ring-accent-green/60',
     dimmed && !expanded && !selected && 'opacity-70 hover:opacity-100',
   );
 }
 
 /**
  * The key that runs a verb, shown beside its label on the selected row only — hints anywhere else
- * would point at keystrokes that cannot reach those verbs. Hidden below `md` rather than below
- * `sm`: a phone in landscape clears `sm` and still has no keyboard. Marked `aria-hidden` at the
+ * would point at keystrokes that cannot reach those verbs. Hidden by `touch:` rather than by
+ * width: a phone in landscape is wide and still has no keyboard. Marked `aria-hidden` at the
  * call site, so the verb's accessible name stays the verb.
  */
 export const hintClass =
-  'hidden md:inline-flex rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground';
+  'inline-flex touch:hidden rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground';
 
 /**
  * The publication eyebrow — the module's own accent, so it always reads as Reader's, not a

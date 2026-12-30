@@ -42,6 +42,7 @@ export function ToggleButton({
       title={title}
       className={cn(
         'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-100 motion-reduce:transition-none',
+        'active:opacity-80 touch:min-h-11 touch:justify-center touch:px-3',
         'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         pressed ? PRESSED_TONE[tone] : 'border-border text-muted-foreground hover:text-foreground',
         className,

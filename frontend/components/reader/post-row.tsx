@@ -8,7 +8,8 @@ import { Button } from '@/components/atoms/button';
 import { ClickableCard } from '@/components/atoms/clickable-card';
 import { formatPostDate, formatReadMinutes } from '@/components/reader/reader-format';
 import { useAnimatedRowExit } from '@/lib/hooks/use-animated-row-exit';
-import { readerHotkeyAction } from '@/lib/reader/hotkeys';
+import { articleArrivalLine, isAwaitingArticle } from '@/lib/reader/article-arrival';
+import { readerCaptureNotes } from '@/lib/reader/capture';
 import { postOpenLink } from '@/lib/reader/open-link';
 import { type PostOverviewOf, overviewOf, summaryKindOf } from '@/lib/reader/overview';
 import { researchPhase, researchRetryable } from '@/lib/reader/research';
@@ -48,13 +49,15 @@ import {
 } from './post-row.styles';
 import { researchLine } from './research-line';
 import { RoundupOverview } from './roundup-overview';
+import { useRowHotkeys } from './use-row-hotkeys';
 
 /**
  * One row of the reading list: publication, arrival, title, gist — and once opened, the
  * overview. Its primary verb sends the post to the owner's Instapaper, which is where they read;
  * the original stays one quiet link away. An article that came in through Instapaper's To Reader
  * folder is the same row with its site as the eyebrow and "via Instapaper" closing the meta line —
- * every verb, Send included, is the one a newsletter row has.
+ * every verb, Send included, is the one a newsletter row has. One just sent from another post's
+ * Further reading is here before its text: a waiting line, no read time, and Send held.
  *
  * A research post is the same row in four more states. While its report is being written it is
  * the question with a waiting line, Send held (there is nothing to save yet) and a Session link —
@@ -320,6 +323,9 @@ export function PostRow({
   // goes: running, refused, or silent. It has no summary state worth reading until then.
   const awaitingReport = phase !== undefined && phase !== 'done';
   const noReport = researchRetryable(phase);
+  // An article sent to the Reader is on the list before its text is fetched.
+  const awaitingArticle = isAwaitingArticle(post);
+  const awaitingBody = awaitingReport || awaitingArticle;
   // A re-summarising row keeps its previous overview too: the panel is about the summary that is
   // being replaced, and pulling it out from under the owner mid-run would be the same blanking
   // the pending gist avoids.
@@ -368,81 +374,20 @@ export function PostRow({
     captureVerbRef.current?.focus();
   }, []);
 
-  // Bring the selected row into view when the keyboard walks onto it. `nearest` scrolls the
-  // least that makes the row visible, so a row already on screen doesn't jump under the owner.
-  React.useEffect(() => {
-    if (!selected) return;
-    const node = shellRef.current;
-    // `scrollIntoView` is unimplemented under jsdom, so feature-detect before calling.
-    if (node && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'nearest' });
-    }
-  }, [selected]);
-
-  // The verb hotkeys, live only while this row is the selected one — so exactly one row-level
-  // listener is ever attached, however long the list is. Navigation and Escape are the list's,
-  // since they have to work when nothing is selected at all.
-  React.useEffect(() => {
-    if (!selected) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      const action = readerHotkeyAction(event);
-      switch (action) {
-        case 'send': {
-          if (!sendable || unavailable !== undefined) break;
-          event.preventDefault();
-          beginSend();
-          break;
-        }
-        case 'open': {
-          // The link's own target and stamp, through the function the link shares — so the key
-          // and the link cannot drift apart. A post with nowhere to point has no link, and the
-          // key does nothing.
-          if (href === undefined) break;
-          event.preventDefault();
-          openOriginal('key');
-          break;
-        }
-        case 'archive': {
-          event.preventDefault();
-          beginArchive();
-          break;
-        }
-        case 'overview': {
-          if (!hasPanel) break;
-          event.preventDefault();
-          toggleOverview();
-          break;
-        }
-        case 'capture': {
-          // Default prevented so the `a` isn't typed into the field it just focused.
-          event.preventDefault();
-          openCapture();
-          break;
-        }
-        default: {
-          // `next` / `previous` / `deselect` belong to the list.
-          break;
-        }
-      }
-    };
-
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [
-    selected,
-    hasPanel,
-    sendable,
-    unavailable,
-    href,
-    beginSend,
-    openOriginal,
-    beginArchive,
-    toggleOverview,
-    openCapture,
-  ]);
+  useRowHotkeys(selected, shellRef, {
+    send: sendable && unavailable === undefined ? beginSend : undefined,
+    // The link's own target and stamp, through the function the link shares — so the key and the
+    // link cannot drift apart. A post with nowhere to point has no link, and the key does nothing.
+    open:
+      href === undefined
+        ? undefined
+        : () => {
+            openOriginal('key');
+          },
+    archive: beginArchive,
+    overview: hasPanel ? toggleOverview : undefined,
+    capture: openCapture,
+  });
 
   /** The key that runs a verb, beside its label — on the selected row only, desktop only. */
   const hint = (key: string) =>
@@ -503,18 +448,25 @@ export function PostRow({
                 <span className={eyebrowClass}>{postEyebrow(post, publications)}</span>
                 <span className={metaClass}>
                   {formatPostDate(post.received_at, now)}
-                  {/* No body until the report lands, so no read time to promise. */}
-                  {!awaitingReport && ` · ${formatReadMinutes(post.word_count)}`}
+                  {/* No body yet, so no read time to promise. */}
+                  {!awaitingBody && ` · ${formatReadMinutes(post.word_count)}`}
                   {isInstapaperPost(post) && ` · ${VIA_INSTAPAPER}`}
                 </span>
-                <PostMarkers state={state} phase={phase} sent={post.instapaper_sent_at !== null} />
+                <PostMarkers
+                  state={state}
+                  phase={phase}
+                  fetching={awaitingArticle}
+                  sent={post.instapaper_sent_at !== null}
+                />
               </div>
               <p className={titleClass}>{post.title}</p>
               {alertsRow ? (
                 <AlertsLine read={read} superseded={state === 'pending'} />
               ) : (
-                <p className={awaitingReport ? placeholderGistClass : gistLineClass(post, state)}>
-                  {researchLine(post, phase) ?? gistOrPlaceholder(post, state, now)}
+                <p className={awaitingBody ? placeholderGistClass : gistLineClass(post, state)}>
+                  {awaitingArticle
+                    ? articleArrivalLine(post, now)
+                    : (researchLine(post, phase) ?? gistOrPlaceholder(post, state, now))}
                 </p>
               )}
             </ClickableCard>
@@ -631,7 +583,9 @@ export function PostRow({
             {captureOpen && (
               <ReaderInboxCapture
                 id={captureId}
-                post={post}
+                sourceUrl={href}
+                notes={readerCaptureNotes(post, postEyebrow(post, publications), href)}
+                placeholder="Something to do about this post…"
                 onClose={closeCapture}
                 inputRef={captureInputRef}
               />

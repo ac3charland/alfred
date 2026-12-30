@@ -116,6 +116,7 @@ for you), then:
    | Response | What it means |
    |---|---|
    | `401 {"error":"invalid signature"}` | The webhook secret mismatches step 3. |
+   | `200 {"ignored":"pull request from another repository"}` | The PR's branch is in a fork. Only a PR from the repo's own branches moves a ticket, because anyone can open one from a fork of a public repo. Push the branch to the repo itself and open the PR from there. |
    | `200 {"ignored":"no alfred frontmatter block"}` | The Worker couldn't parse the block. Either the PR body really is malformed (compare it to `repo-setup/README.md`) — **or the deployed Worker is older than the phase the PR uses**, which looks identical from here. Check the build stamp on `GET /` before suspecting the PR. |
    | `200 {"ok":true,"tickets":[]}` | Parsed fine, but the ref matched no row: a typo'd ref, or a story ref sent at `epics` (or vice versa). |
    | `200 {"ok":true,"tickets":["ALF-42"],…}` | It worked. If the board still looks wrong, the problem is downstream (schema cache, realtime). |

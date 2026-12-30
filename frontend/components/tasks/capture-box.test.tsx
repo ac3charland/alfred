@@ -1136,7 +1136,7 @@ describe('CaptureBox', () => {
     // its REAL box (min-h-11 = 44px) because it sits flush beside the field; an overlay would
     // collide with the field's focus ring. md:min-h-0 restores the compact size on pointer devices.
     renderWithProviders(<CaptureBox compact />);
-    expect(screen.getByRole('button', { name: /add/i })).toHaveClass('min-h-11', 'md:min-h-0');
+    expect(screen.getByRole('button', { name: /add/i })).toHaveClass('touch:min-h-11');
   });
 
   it('compact: tapping Add on touch (button never focuses) still submits and does not dismiss', async () => {

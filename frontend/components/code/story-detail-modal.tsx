@@ -39,7 +39,7 @@ import { StoryKindBadge } from '@/components/code/story-kind-badge';
 import type { LaunchPhase } from '@/lib/code/launch';
 import { type ProjectColor, projectColorFor } from '@/lib/code/project-color';
 import { type StoryKind, storyKindOf } from '@/lib/code/story-kind';
-import { MOBILE_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useCodeActions, useEpics, useProjects } from '@/lib/stores/code-store';
 import type { CodeStory, Project } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -72,7 +72,12 @@ function EditableTitle({
       inputClassName={cn(className, 'font-semibold')}
       selectAllOnEdit={false}
     >
-      <DialogTitle className={cn(className, 'font-semibold text-foreground')}>
+      <DialogTitle
+        className={cn(
+          className,
+          'font-semibold text-foreground touch:min-w-0 touch:[overflow-wrap:anywhere]',
+        )}
+      >
         {currentTitle}
       </DialogTitle>
       <Pencil
@@ -125,7 +130,7 @@ function EpicBreadcrumb({ story }: { story: CodeStory }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Change epic"
-        className="group/epic inline-flex items-center gap-0.5 rounded-sm text-foreground hover:text-accent-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal"
+        className="group/epic inline-flex items-center gap-0.5 rounded-sm text-foreground hover:text-accent-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal touch:min-h-11 touch:text-left touch:[overflow-wrap:anywhere]"
       >
         {epicName}
         <ChevronDown
@@ -141,8 +146,10 @@ function EpicBreadcrumb({ story }: { story: CodeStory }) {
               void move(epic.id);
             }}
           >
-            <span className="text-foreground">{epic.name}</span>
-            <span className="font-mono text-xs text-muted-foreground">{epic.ref}</span>
+            <span className="text-foreground touch:truncate">{epic.name}</span>
+            <span className="font-mono text-xs text-muted-foreground touch:shrink-0">
+              {epic.ref}
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -369,12 +376,12 @@ export function StoryDetailModal({
   // used as the fallback). Read it here so the body stays a pure function of its props.
   const project = story === null ? undefined : projects.find((p) => p.id === story.project_id);
 
-  // A phone gets the full-screen sheet; anything wider, the centred card. Decided in JS rather
-  // than with `max-md:` classes because the two layouts are different DOM (menus vs buttons) —
+  // A touch device or phone width gets the full-screen sheet (a phone on its side is wider than
+  // `md`); anything else, the centred card. Decided in JS rather than with `touch:` classes because the two layouts are different DOM (menus vs buttons) —
   // hidden duplicates would double every accessible control. The modal only ever opens on the
   // client, so the server snapshot never flashes the wrong layout.
-  const isPhone = useMediaQuery(MOBILE_QUERY);
-  const layout: DetailLayout = isPhone ? 'sheet' : 'dialog';
+  const isSheet = useMediaQuery(TOUCH_QUERY);
+  const layout: DetailLayout = isSheet ? 'sheet' : 'dialog';
   const body =
     story === null ? (
       <DialogTitle className="sr-only">Story details</DialogTitle>
@@ -391,7 +398,7 @@ export function StoryDetailModal({
   // The card reuses FormDialog (the shared Root → Portal → DialogOverlay → Content scaffold),
   // sized to `2xl` with the scrollable flex body — same shell as gate-dialog. `aria-describedby`
   // is suppressed (no Description element); the Close button + Title live in DetailBody.
-  if (isPhone) {
+  if (isSheet) {
     return (
       <SheetDialog open={open} onOpenChange={onOpenChange} aria-describedby={undefined}>
         {body}

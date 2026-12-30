@@ -55,7 +55,7 @@ export function FyiShelf({ count, claimedCount = 0, onOpenChange, children }: Fy
           if (next) setEverOpened(true);
           onOpenChange?.(next);
         }}
-        className="gap-1.5 self-start"
+        className="gap-1.5 self-start touch:self-stretch touch:text-left"
       >
         <ChevronRight
           size={13}

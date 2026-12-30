@@ -118,6 +118,8 @@ interface Scenario {
   web?: Record<string, () => Response>;
   /** Rows the feed leg's "already a post?" read answers with. */
   feedPosts?: { feed_entry_id: string }[];
+  /** The document the document leg finds due. */
+  dueDocs?: Record<string, unknown>[];
 }
 
 /** Instapaper, as the To Reader leg sees it. */
@@ -241,6 +243,16 @@ function harness(scenario: Scenario = {}): Call[] {
       );
     }
 
+    if (url.includes('rpc/store_project_doc_text')) {
+      return Promise.resolve(Response.json({ id: 'doc-1', summary_state: 'pending', attempts: 0 }));
+    }
+    if (url.includes('project_docs')) {
+      if (method === 'PATCH') return Promise.resolve(Response.json([{ id: 'doc-1' }]));
+      if (url.includes('model_called_at=')) {
+        return Promise.resolve(new Response('[]', { headers: { 'Content-Range': '0-0/0' } }));
+      }
+      return Promise.resolve(Response.json(scenario.dueDocs ?? []));
+    }
     if (url.includes('v_reader_discovery'))
       return Promise.resolve(Response.json(scenario.discovery ?? []));
     if (url.includes('reader_publications')) {
@@ -843,7 +855,7 @@ describe('runReaderTick — the terminal patch', () => {
       model: 'claude-sonnet-5',
       summary_kind: 'essay',
       summary_kind_pick: 'picked',
-      prompt_version: 2,
+      prompt_version: 3,
       summary_state: 'done',
       summarized_at: NOW_ISO,
       model_called_at: NOW_ISO,
@@ -1156,6 +1168,7 @@ describe('runReaderTick — one whole tick over the fixtures', () => {
       skippedForBudget: 0,
       failures: [],
       // No Instapaper secrets in this env, so the leg says it is off rather than going quiet.
+      docs: { skipped: 'unconfigured' },
       instapaper: { skipped: 'unconfigured' },
       // Three newsletters leave one slot, which is what a feed poll's own fetches would cost.
       feed: { skipped: 'no free slot' },
@@ -1546,7 +1559,7 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
     // an article count against the daily ceiling.
     expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
       summary_state: 'done',
-      prompt_version: 2,
+      prompt_version: 3,
       model_called_at: NOW_ISO,
     });
     expect(summary).toMatchObject({ intake: 0, summarized: 1 });
@@ -1658,6 +1671,140 @@ describe('runReaderTick — the To Reader leg, one bookmark', () => {
     expect(summary.instapaper).toMatchObject({
       failures: ['bookmark 11: bookmarks/get_text: credentials'],
     });
+  });
+});
+
+describe('runReaderTick — the To Reader leg, a post waiting for its article', () => {
+  /** The post the app wrote when the link was sent, as the "already a post?" read answers it. */
+  const WAITING = {
+    id: 'post-waiting',
+    source: 'instapaper',
+    summary_state: 'pending',
+    word_count: 0,
+    archived_at: WIRE_NULL,
+    instapaper_bookmark_id: 11,
+  };
+
+  it('fills that post instead of inserting a second, then archives the bookmark and summarises it', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'POST')).toEqual([]);
+    const [fill, done] = restCalls(calls, 'reader_posts', 'PATCH');
+    // Taken only while it is still waiting, so of two ticks one fills it. Its title and arrival
+    // are not rewritten: the owner has been looking at both.
+    expect(decodeURIComponent(fill?.url ?? '')).toMatch(
+      /id=eq\.post-waiting&summary_state=eq\.pending&word_count=eq\.0$/,
+    );
+    expect(payload(fill)).toEqual({
+      canonical_url: 'https://www.worksinprogress.co/issue/quiet-cities',
+      site: 'worksinprogress.co',
+      text: 'Cities Are Getting Quieter\nStreet noise fell in six downtowns.',
+      word_count: 10,
+      html_extracted: true,
+      html: ARTICLE_HTML,
+      summary_state: 'pending',
+      summarizing_since: NOW_ISO,
+    });
+    expect(done?.url).toContain('post-waiting');
+    expect(payload(done)).toMatchObject({ summary_state: 'done' });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarizedTitles(summarized)).toEqual(['Cities Are Getting Quieter']);
+    expect(summary.instapaper).toMatchObject({ taken: 1, archived: 1, restored: 0 });
+  });
+
+  it('summarises one the owner has archived, and leaves it archived', async () => {
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize(DONE);
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(summarized).toHaveBeenCalledTimes(1);
+    for (const patch of restCalls(calls, 'reader_posts', 'PATCH')) {
+      expect(payload(patch)).not.toHaveProperty('archived_at');
+    }
+    expect(summary.instapaper).toMatchObject({ taken: 1, restored: 0 });
+  });
+
+  it('writes nothing onto an archived one until its bookmark is out of To Reader', async () => {
+    // Filled with the bookmark still in the folder, it would read next tick as an article the
+    // owner had moved back there, and return to the list.
+    const calls = harness({
+      bookmarked: [{ ...WAITING, archived_at: '2026-09-18T11:40:00.000Z' }],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        texts: { 11: ARTICLE_HTML },
+        fail: { 'bookmarks/archive': { status: 503, body: 'down' } },
+      },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({
+      taken: 0,
+      archived: 0,
+      restored: 0,
+      failures: ['bookmark 11: bookmarks/archive: unavailable (HTTP 503)'],
+    });
+  });
+
+  it('files it failed when Instapaper has no text for the page', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: { bookmarks: [bookmarkRow()] },
+    });
+    const summarized = mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(payload(restCalls(calls, 'reader_posts', 'PATCH')[0])).toMatchObject({
+      summary_state: 'failed',
+      last_error: 'no readable body',
+    });
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toHaveLength(1);
+    expect(summarized).not.toHaveBeenCalled();
+  });
+
+  it('moves on when another tick filled it first', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      leased: 0,
+      instapaper: { bookmarks: [bookmarkRow()], texts: { 11: ARTICLE_HTML } },
+    });
+    const summarized = mockSummarize();
+
+    const summary = await runReaderTick(instapaperEnv, NOW);
+
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
+    expect(summarized).not.toHaveBeenCalled();
+    expect(summary.instapaper).toMatchObject({ taken: 0, archived: 0 });
+  });
+
+  it('leaves it waiting, and the bookmark in To Reader, when get_text fails', async () => {
+    const calls = harness({
+      bookmarked: [WAITING],
+      instapaper: {
+        bookmarks: [bookmarkRow()],
+        failTexts: { 11: { status: 503, body: 'down' } },
+      },
+    });
+    mockSummarize();
+
+    await runReaderTick(instapaperEnv, NOW);
+
+    expect(restCalls(calls, 'reader_posts', 'PATCH')).toEqual([]);
+    expect(instapaperCalls(calls, 'bookmarks/archive')).toEqual([]);
   });
 });
 
@@ -2230,7 +2377,7 @@ describe('runReaderTick — auto-pick', () => {
     expect(patch).toMatchObject({
       summary_kind: 'essay',
       summary_kind_pick: 'failed',
-      prompt_version: 2,
+      prompt_version: 3,
       summary_state: 'done',
     });
     expect(patch).not.toHaveProperty('summarize_attempts');
@@ -2794,5 +2941,114 @@ describe('runReaderTick — the feed leg’s subrequests', () => {
     const fetches = calls.length + 2 * picked.mock.calls.length + 2 * summarized.mock.calls.length;
     expect(fetches).toBe(39);
     expect(fetches).toBeLessThanOrEqual(50);
+  });
+});
+
+/** Stub the call that summarises a document. */
+function mockDocModel(): jest.SpyInstance {
+  return jest.spyOn(summarize, 'requestSummary').mockResolvedValue({
+    kind: 'done',
+    summary: { gist: 'Yes.', action_items: [] },
+  });
+}
+
+describe('runReaderTick — the document leg', () => {
+  const docsEnv: ReaderEnv = { ...instapaperEnv, GITHUB_TOKEN: 'pat-123' };
+  const FILE = 'https://api.github.com/repos/o/r/contents/docs/spikes/a.md';
+  const COMMITS = 'https://api.github.com/repos/o/r/commits?path=docs%2Fspikes%2Fa.md&per_page=1';
+  /** A document that needs everything: its text, its date and a summary. */
+  const dueDoc = {
+    id: 'doc-1',
+    kind: 'spike',
+    state: 'merged',
+    path: 'docs/spikes/a.md',
+    title: 'A',
+    pr_url: WIRE_NULL,
+    pr_updated_at: WIRE_NULL,
+    body: WIRE_NULL,
+    sha: WIRE_NULL,
+    needs_fetch: true,
+    landed_at: WIRE_NULL,
+    summary_state: 'pending',
+    attempts: 0,
+    project: { name: 'alfred', repo_owner: 'o', repo_name: 'r' },
+    story: WIRE_NULL,
+  };
+  const web = {
+    [FILE]: () => Response.json({ content: btoa('Yes.'), encoding: 'base64', sha: 'blob' }),
+    [COMMITS]: () => Response.json([{ commit: { committer: { date: '2026-09-01T00:00:00Z' } } }]),
+  };
+  const discovery = [
+    {
+      handle: 'harborline@substack.com',
+      name: 'Harborline',
+      first_seen_at: '2026-09-12T00:00:00.000Z',
+      message_count: 1,
+    },
+  ];
+  const ids = [100, 101, 102, 103, 104, 105];
+  const instapaper: InstapaperWorld = {
+    bookmarks: ids.map((id) => bookmarkRow({ bookmark_id: id, time: 1_788_000_000 + id })),
+    texts: Object.fromEntries(ids.map((id) => [id, ARTICLE_HTML])),
+  };
+
+  it.each([
+    ['with a document due', [dueDoc], undefined, 3, 45],
+    ['with none due', [], undefined, 4, 45],
+    ['with a document and a feed due', [dueDoc], [feedRow()], 2, 40],
+  ])(
+    'keeps the worst tick %s inside the 50 fetches',
+    async (_what, dueDocs, roster, bookmarks, worst) => {
+      const calls = harness({
+        discovery,
+        dueDocs,
+        instapaper,
+        ...(roster === undefined ? {} : { roster, feedPosts: [{ feed_entry_id: 'entry-0' }] }),
+        web: {
+          ...web,
+          [FEED_URL]: feedResponse(numberedFeed(1, new Date('2026-09-18T10:00:00Z'))),
+        },
+      });
+      const summarized = mockSummarize();
+      const picked = mockPick(PICKED_ESSAY);
+      const docModel = mockDocModel();
+
+      const summary = await runReaderTick(docsEnv, NOW);
+
+      // The document takes one post's place.
+      expect(summary.instapaper).toMatchObject({ taken: bookmarks });
+      expect(docModel).toHaveBeenCalledTimes(dueDocs.length);
+      const models =
+        summarized.mock.calls.length + picked.mock.calls.length + docModel.mock.calls.length;
+      expect(calls.length + 2 * models).toBe(worst);
+    },
+  );
+
+  it('waits while newsletters and retries fill the tick', async () => {
+    const calls = harness({
+      dueDocs: [dueDoc],
+      retries: [1, 2, 3, 4].map((n) => retryRow({ id: `post-${String(n)}` })),
+    });
+    mockSummarize();
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(summary.docs).toEqual({ skipped: 'no free slot' });
+    expect(restCalls(calls, 'project_docs')).toEqual([]);
+  });
+
+  it("runs on a day the posts' own ceiling is spent", async () => {
+    harness({ dueDocs: [dueDoc], callsToday: 30, web });
+    const docModel = mockDocModel();
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(docModel).toHaveBeenCalledTimes(1);
+    expect(summary.docs).toMatchObject({ outcome: 'summarized' });
+  });
+
+  it("keeps a document's failure out of the tick's own, which still succeeds", async () => {
+    const calls = harness({ dueDocs: [dueDoc] });
+    const summary = await runReaderTick(docsEnv, NOW);
+    expect(summary.docs).toMatchObject({ outcome: 'counted', failures: ['GitHub answered 404'] });
+    expect(summary.failures).toEqual([]);
+    const closing = restCalls(calls, 'reader_health', 'PATCH').at(-1);
+    expect(payload(closing)).toHaveProperty('last_success_at', NOW_ISO);
   });
 });

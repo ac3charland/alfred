@@ -215,11 +215,37 @@ describe('fetchPostsForBookmarks', () => {
     const wireNull: unknown = JSON.parse('null');
     const calls = harness([
       Response.json([
-        { id: 'post-article', archived_at: wireNull, instapaper_bookmark_id: 11 },
+        {
+          id: 'post-article',
+          source: 'instapaper',
+          summary_state: 'pending',
+          word_count: 900,
+          archived_at: wireNull,
+          instapaper_bookmark_id: 11,
+        },
         {
           id: 'post-newsletter',
+          source: 'gmail',
+          summary_state: 'pending',
+          word_count: 0,
           archived_at: '2026-09-17T08:00:00.000Z',
           instapaper_bookmark_id: 12,
+        },
+        {
+          id: 'post-placeholder',
+          source: 'instapaper',
+          summary_state: 'pending',
+          word_count: 0,
+          archived_at: wireNull,
+          instapaper_bookmark_id: 13,
+        },
+        {
+          id: 'post-no-text',
+          source: 'instapaper',
+          summary_state: 'failed',
+          word_count: 0,
+          archived_at: wireNull,
+          instapaper_bookmark_id: 14,
         },
       ]),
     ]);
@@ -228,13 +254,19 @@ describe('fetchPostsForBookmarks', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe('GET');
-    expect(query(calls[0])).toContain('select=id,archived_at,instapaper_bookmark_id');
+    expect(query(calls[0])).toContain(
+      'select=id,source,summary_state,word_count,archived_at,instapaper_bookmark_id',
+    );
     expect(query(calls[0])).toContain('instapaper_bookmark_id=in.(11,12,13)');
     // No `source` filter: a newsletter sent to Instapaper holds its bookmark's id too.
     expect(query(calls[0])).not.toContain('source=');
+    // Only a pending article with no words is waiting for its text; one Instapaper had none for
+    // is already filed.
     expect(posts).toEqual([
-      { id: 'post-article', archived: false, bookmarkId: 11 },
-      { id: 'post-newsletter', archived: true, bookmarkId: 12 },
+      { id: 'post-article', archived: false, awaitingText: false, bookmarkId: 11 },
+      { id: 'post-newsletter', archived: true, awaitingText: false, bookmarkId: 12 },
+      { id: 'post-placeholder', archived: false, awaitingText: true, bookmarkId: 13 },
+      { id: 'post-no-text', archived: false, awaitingText: false, bookmarkId: 14 },
     ]);
   });
 

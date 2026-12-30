@@ -4,6 +4,8 @@ import { Dialog as DialogPrimitive } from 'radix-ui';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
+import { MOBILE_QUERY, TOUCH_QUERY } from '@/lib/hooks/use-media-query';
+
 import {
   BottomSheetDialog,
   DialogClose,
@@ -255,13 +257,7 @@ describe('DialogCloseButton', () => {
   it('carries the shared ≥44px mobile tap target (ALF-138)', () => {
     renderInDialog(<DialogCloseButton />);
 
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
-      'h-11',
-      'w-11',
-      'md:h-auto',
-      'md:w-auto',
-      'md:p-1',
-    );
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('touch:h-11', 'touch:w-11');
   });
 });
 
@@ -626,5 +622,108 @@ describe('BottomSheetDialog', () => {
     const { onOpenChange } = renderBottomSheet();
     await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('FormDialog on phones and touch', () => {
+  const realMatchMedia = globalThis.matchMedia;
+  const realViewport = globalThis.visualViewport;
+  const match = (...queries: string[]) => {
+    globalThis.matchMedia = (query: string) =>
+      Object.assign(realMatchMedia(query), { matches: queries.includes(query) });
+  };
+  const visible = (height: number) => {
+    Object.defineProperty(globalThis, 'visualViewport', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), { height, offsetTop: 0 }),
+    });
+    globalThis.innerHeight = 844;
+  };
+  afterEach(() => {
+    globalThis.matchMedia = realMatchMedia;
+    Object.defineProperty(globalThis, 'visualViewport', {
+      configurable: true,
+      value: realViewport,
+    });
+  });
+
+  const open = (children?: React.ReactNode, onOpenChange = jest.fn()) =>
+    render(
+      <FormDialog
+        open
+        onOpenChange={onOpenChange}
+        className="max-w-sm"
+        aria-describedby={undefined}
+      >
+        <DialogPrimitive.Title>New project</DialogPrimitive.Title>
+        <input aria-label="Name" />
+        {children}
+      </FormDialog>,
+    );
+
+  it('caps the desktop card to the screen and scrolls it, with no added close', () => {
+    open();
+    expect(screen.getByRole('dialog')).toHaveClass(
+      'top-1/2',
+      'max-h-[calc(100dvh-2rem)]',
+      'overflow-y-auto',
+    );
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+  });
+
+  it('sits full width on the visible viewport above the keyboard on a phone', () => {
+    match(MOBILE_QUERY, TOUCH_QUERY);
+    visible(500);
+    open();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveStyle({ bottom: '344px', maxHeight: '484px' });
+    expect(dialog).toHaveClass('rounded-t-2xl', 'max-w-none', 'overscroll-contain');
+    expect(dialog).not.toHaveClass('top-1/2', 'max-w-sm');
+  });
+
+  it('adds a close on touch without taking focus from the first field', async () => {
+    match(TOUCH_QUERY);
+    const onOpenChange = jest.fn();
+    open(undefined, onOpenChange);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('adds no close for a dialog that opts out', () => {
+    match(TOUCH_QUERY);
+    render(
+      <FormDialog open onOpenChange={jest.fn()} touchClose={false} aria-describedby={undefined}>
+        <DialogPrimitive.Title>Go to</DialogPrimitive.Title>
+      </FormDialog>,
+    );
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveClass('pt-12');
+  });
+
+  it('adds no second close when the content draws its own', () => {
+    match(TOUCH_QUERY);
+    open(<DialogCloseButton />);
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+  });
+});
+
+describe('full-bleed dialogs and the notch', () => {
+  it('pads the full-screen and sheet dialogs below the top safe area', () => {
+    render(
+      <FullScreenDialog open onOpenChange={jest.fn()} title="Plan">
+        body
+      </FullScreenDialog>,
+    );
+    expect(screen.getByRole('dialog')).toHaveClass('pt-[env(safe-area-inset-top)]');
+  });
+
+  it('pads the sheet dialog too', () => {
+    render(
+      <SheetDialog open onOpenChange={jest.fn()}>
+        <DialogPrimitive.Title>Story</DialogPrimitive.Title>
+      </SheetDialog>,
+    );
+    expect(screen.getByRole('dialog')).toHaveClass('pt-[env(safe-area-inset-top)]');
   });
 });

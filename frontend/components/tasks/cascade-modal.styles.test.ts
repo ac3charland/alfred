@@ -20,4 +20,8 @@ describe('cascade-modal styles', () => {
   it('includes the teal glow shadow', () => {
     expect(cascadeContentClass).toContain('shadow-[0_0_40px_0_rgba(79,209,224,0.08)]');
   });
+
+  it('keeps a gutter on touch', () => {
+    expect(cascadeContentClass).toContain('touch:w-[calc(100%-2rem)]');
+  });
 });

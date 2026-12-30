@@ -4,8 +4,10 @@
  * `fetch` is the GitHub PR webhook: signature-verified, no LLM, it turns `pull_request` webhooks
  * into deterministic `code_items` state transitions. Because both lifecycle phases end in a PR,
  * this single endpoint tracks the whole factory. Flow per delivery:
- *   verify HMAC → it's a pull_request → parse the `alfred` block → plan the transition →
- *   PATCH the ticket(s) → (on refinement- or spike-merge) snapshot the document in the background.
+ *   verify HMAC → it's a pull_request → its branch is in this repo, not a fork → parse the
+ *   `alfred` block → plan the transition → PATCH the ticket(s) → (on refinement- or spike-merge)
+ *   snapshot the document in the background.
+ * A second plan, `planDoc`, lands specs under review and merged documents in the Reader's list.
  *
  * The same webhook endpoint takes the knowledge wiki repo's `push` deliveries: a push to
  * `WIKI_REPO`'s main answers 202 and reconciles the wiki page snapshot in the background
@@ -30,8 +32,16 @@ import {
   runCommsPoll,
   runCommsRetention,
 } from './comms/scheduled';
-import { parseFrontmatter } from './frontmatter';
-import { fetchSpec } from './github';
+import {
+  type DocKind,
+  type DocState,
+  docKindOf,
+  landDocs,
+  planDoc,
+  sessionIdFrom,
+} from './docs/land';
+import { type AlfredFrontmatter, parseFrontmatter } from './frontmatter';
+import { type FetchedSpec, fetchSpec } from './github';
 import { verifySignature } from './hmac';
 import { instapaperCredentials } from './instapaper/client';
 import {
@@ -49,6 +59,7 @@ import {
   runReaderRetention,
   runReaderTick,
 } from './reader/scheduled';
+import { storable } from './storable';
 import { patchCodeItem, patchEpic } from './supabase';
 import { runSweep } from './sweep';
 import { TO_INBOX_SUBREQUESTS, type ToInboxSummary, runToInboxLeg } from './to-inbox/leg';
@@ -95,6 +106,8 @@ export interface Env {
    * failure the tick records rather than a ceiling it silently ignores.
    */
   READER_DAILY_CAP?: string;
+  /** The same, for the calls that summarise a spike's findings; 20 when absent. */
+  READER_DOC_DAILY_CAP?: string;
   /**
    * The secret the Mac daemon signs its ingest requests with, shared with nothing else. Optional
    * for the same reason as the key above: it is set by hand, once, and until it is the endpoint
@@ -202,7 +215,7 @@ export const RETENTION_CRON = '17 9 * * *';
 
 /**
  * The Reader tick — discovery, intake, the To Reader leg and the summariser, every five minutes
- * on its own trigger. Its own schedule for the reason the poll has one: a tick spends up to 44 of
+ * on its own trigger. Its own schedule for the reason the poll has one: a tick spends up to 45 of
  * the 50 subrequests an invocation gets, so it cannot share. Offset-free like the others, because a
  * stepped range with a nonzero start collapses onto another schedule (see `POLL_CRON`).
  * Coinciding with the two- and three-minute schedules on some minutes is harmless — each trigger
@@ -244,10 +257,26 @@ interface PullRequestPayload {
     /** Absent reads as `false`: not a draft. */
     draft?: boolean;
     merge_commit_sha: string | null;
+    state?: string;
+    updated_at?: string;
+    merged_at?: string | null;
+    /** Where the PR's branch lives; `repo` is null once a fork is deleted. */
+    head?: { sha: string; repo: { full_name: string } | null };
   };
   repository: {
     full_name: string;
   };
+}
+
+/**
+ * Whether the PR's branch lives in the repo itself, so whoever opened it can push there.
+ *
+ * GitHub's signature proves a delivery came from GitHub, not that its author is trusted. A project
+ * repo can be public, and then anyone can open a PR from a fork with any `alfred` block in its
+ * description. A payload that doesn't say where the branch lives is not trusted either.
+ */
+function isFromOwnBranch(payload: PullRequestPayload): boolean {
+  return payload.pull_request.head?.repo?.full_name === payload.repository.full_name;
 }
 
 /** The digest's line in `GET /`: its time and model, or why it is off. */
@@ -458,6 +487,17 @@ function logReaderTick(summary: ReaderTickSummary): void {
     }
   }
 
+  // The document leg's own line, likewise.
+  const docs = summary.docs;
+  if (docs !== undefined) {
+    if ('skipped' in docs) {
+      console.log(`reader docs: skipped (${docs.skipped})`);
+    } else {
+      console.log(`reader docs: ${docs.doc} ${docs.outcome}${docs.fetched ? ', fetched' : ''}`);
+      for (const failure of docs.failures) console.error(`reader: docs ${docs.doc}: ${failure}`);
+    }
+  }
+
   // The To Reader leg's own line — nothing when the tick stopped before deciding on it.
   const leg = summary.instapaper;
   if (leg === undefined) return;
@@ -593,13 +633,18 @@ async function handleWebhook(request: Request, env: Env, ctx: ExecutionContext):
     return json(400, { error: 'invalid JSON' });
   }
 
-  // 4. Parse the alfred frontmatter block; no block → not ours, ignore.
+  // 4. Only a PR from the repo's own branches may move a ticket: see `isFromOwnBranch`.
+  if (!isFromOwnBranch(payload)) {
+    return json(200, { ignored: 'pull request from another repository' });
+  }
+
+  // 5. Parse the alfred frontmatter block; no block → not ours, ignore.
   const frontmatter = parseFrontmatter(payload.pull_request.body ?? undefined);
   if (frontmatter === undefined) {
     return json(200, { ignored: 'no alfred frontmatter block' });
   }
 
-  // 5. Plan the transition from (phase, action, merged, draft); undefined → a no-op action.
+  // 6. Plan the transition from (phase, action, merged, draft); undefined → a no-op action.
   const plan = planTransition({
     phase: frontmatter.phase,
     action: payload.action,
@@ -608,11 +653,14 @@ async function handleWebhook(request: Request, env: Env, ctx: ExecutionContext):
     prUrl: payload.pull_request.html_url,
     specPath: frontmatter.specPath,
   });
+  // The Reader's list has its own plan: it follows pushes and edits the state machine ignores.
+  const doc = planDocLanding(payload, frontmatter);
   if (plan === undefined) {
+    if (doc !== undefined) ctx.waitUntil(landReviewDoc(env, payload, frontmatter.tickets, doc));
     return json(200, { ignored: `no-op for action '${payload.action}'` });
   }
 
-  // 6. Apply the column updates to every ticket the PR names (always a list), against the
+  // 7. Apply the column updates to every ticket the PR names (always a list), against the
   //    table the plan routes to — `code_items` for a story phase, `epics` for epic-refinement.
   const patch = patchFor(plan.target);
   const results = await Promise.all(
@@ -623,10 +671,13 @@ async function handleWebhook(request: Request, env: Env, ctx: ExecutionContext):
   );
   const matched = results.filter((result) => result.count > 0).map((result) => result.ref);
 
-  // 7. Snapshot the document in the background on refinement- or spike-merge — best-effort,
+  // 8. Snapshot the document in the background on refinement- or spike-merge — best-effort,
   //    post-response. A spike snapshots on MERGE, not open: its findings only exist on its own PR.
+  //    The same fetch lands the document in the Reader's list, whether or not it worked.
   if (plan.snapshotSpec && frontmatter.specPath !== undefined && matched.length > 0) {
-    ctx.waitUntil(snapshotSpec(env, payload, matched, frontmatter.specPath, plan.target));
+    ctx.waitUntil(snapshotAndLand(env, payload, matched, frontmatter.specPath, plan.target, doc));
+  } else if (doc !== undefined && matched.length > 0) {
+    ctx.waitUntil(landReviewDoc(env, payload, matched, doc));
   }
 
   // `state` is undefined for an epic plan — epics have no factory_state.
@@ -666,33 +717,114 @@ function patchFor(target: TransitionTarget): typeof patchCodeItem {
   return target === 'epic' ? patchEpic : patchCodeItem;
 }
 
+/** What a `pull_request` event does to the Reader's list: the document, and its new state. */
+interface DocLanding {
+  kind: DocKind;
+  state: DocState;
+  path: string;
+}
+
+function planDocLanding(
+  payload: PullRequestPayload,
+  frontmatter: AlfredFrontmatter,
+): DocLanding | undefined {
+  const { merged, state } = payload.pull_request;
+  const kind = docKindOf(frontmatter.phase);
+  const planned = planDoc({
+    phase: frontmatter.phase,
+    action: payload.action,
+    merged,
+    open: state === 'open',
+  });
+  if (kind === undefined || planned === undefined) return undefined;
+  // Without a path there is no document to list; taking one off the list needs none.
+  if (frontmatter.specPath === undefined && planned !== 'closed') return undefined;
+  return { kind, state: planned, path: frontmatter.specPath ?? '' };
+}
+
+/** Land a document at the PR's own instant: its merge, or its latest change while in review. */
+async function landDoc(
+  env: Env,
+  payload: PullRequestPayload,
+  refs: string[],
+  doc: DocLanding,
+  file: FetchedSpec | undefined,
+): Promise<void> {
+  const pr = payload.pull_request;
+  const updatedAt = pr.updated_at ?? new Date().toISOString();
+  await landDocs(env, {
+    refs,
+    ...doc,
+    prUrl: pr.html_url,
+    prUpdatedAt: updatedAt,
+    landedAt: doc.state === 'merged' ? (pr.merged_at ?? updatedAt) : updatedAt,
+    sessionId: sessionIdFrom(pr.body ?? ''),
+    file,
+  });
+}
+
+/** Land a spec whose PR is open, with the file as its branch has it, or one that closed unmerged. */
+async function landReviewDoc(
+  env: Env,
+  payload: PullRequestPayload,
+  refs: string[],
+  doc: DocLanding,
+): Promise<void> {
+  const file =
+    doc.state === 'closed'
+      ? undefined
+      : await fetchDoc(env, payload, doc.path, payload.pull_request.head?.sha);
+  await landDoc(env, payload, refs, doc, file);
+}
+
+/** The document at `ref`, or undefined when GitHub doesn't return it. Never throws. */
+function fetchDoc(
+  env: Env,
+  payload: PullRequestPayload,
+  path: string,
+  ref: string | undefined,
+): Promise<FetchedSpec | undefined> {
+  const [owner, name] = payload.repository.full_name.split('/');
+  // Truthiness (not `=== undefined`) so all three narrow to `string` for the fetch below.
+  if (!owner || !name || !ref) return Promise.resolve(undefined);
+  return fetchSpec(env, owner, name, path, ref);
+}
+
 /**
- * Fetch the merged spec from GitHub and store it on each matched ticket. Best-effort: a
- * failed fetch leaves `spec_markdown` null and the modal falls back to the live "view in repo"
- * link — the state transition is already recorded, so this never blocks it.
+ * Fetch the merged document from GitHub, store it on each matched ticket, then land it in the
+ * Reader's list. Best-effort: a failed fetch leaves `spec_markdown` null, the modal falls back to
+ * the live "view in repo" link, and the list's row waits for the Reader tick to fetch the text —
+ * the state transition is already recorded, so this never blocks it.
  *
  * `epics` names its snapshot columns exactly as `code_items` does, so the only per-target
- * difference is which table the snapshot lands in.
+ * difference is which table the snapshot lands in. An epic's spec is never listed.
  */
-async function snapshotSpec(
+async function snapshotAndLand(
   env: Env,
   payload: PullRequestPayload,
   refs: string[],
   specPath: string,
   target: TransitionTarget,
+  doc: DocLanding | undefined,
 ): Promise<void> {
-  const [owner, name] = payload.repository.full_name.split('/');
-  const sha = payload.pull_request.merge_commit_sha ?? undefined;
-  // Truthiness (not `=== undefined`) so all three narrow to `string` for the fetch below.
-  if (!owner || !name || !sha) return;
+  const mergeSha = payload.pull_request.merge_commit_sha ?? undefined;
+  let spec = await fetchDoc(env, payload, specPath, mergeSha);
 
-  const spec = await fetchSpec(env, owner, name, specPath, sha);
-  if (spec === undefined) return;
+  if (spec !== undefined) {
+    const { markdown, sha } = spec;
+    const patch = patchFor(target);
+    try {
+      await Promise.all(
+        refs.map((ref) => patch(env, ref, { spec_markdown: storable(markdown), spec_sha: sha })),
+      );
+    } catch (error) {
+      // Land it as unfetched, so the tick stores the text this write lost.
+      console.error(`docs: ${error instanceof Error ? error.message : String(error)}`);
+      spec = undefined;
+    }
+  }
 
-  const patch = patchFor(target);
-  await Promise.all(
-    refs.map((ref) => patch(env, ref, { spec_markdown: spec.markdown, spec_sha: spec.sha })),
-  );
+  if (doc !== undefined) await landDoc(env, payload, refs, doc, spec);
 }
 
 export { handleWebhook };

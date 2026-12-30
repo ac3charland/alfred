@@ -114,6 +114,7 @@ export function PublicationsView({ now: pinnedNow }: PublicationsViewProperties)
           />
           <Input
             type="search"
+            enterKeyHint="search"
             aria-label="Search publications"
             placeholder="Search publications and candidates"
             value={query}

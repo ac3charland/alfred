@@ -202,7 +202,7 @@ describe('WeeklyPlanView', () => {
       // Mobile-only: at md+ the inline frame is roomy and stays directly interactive. jsdom
       // never resolves the breakpoint, so the class IS the assertion here — the real viewport
       // behaviour is pinned by e2e/weekly-plan-fullscreen.spec.ts.
-      expect(tap).toHaveClass('md:hidden');
+      expect(tap).toHaveClass('hidden', 'touch:flex');
     });
 
     it('shows a visible "Full screen" hint so the tap target is discoverable', () => {
@@ -324,9 +324,9 @@ describe('WeeklyPlanView', () => {
         'aria-expanded',
         'true',
       );
-      // Gated to md+ like the toggle itself: shrink the window below md while expanded and the
+      // Desktop only, like the toggle itself: shrink the window to a phone while expanded and the
       // frame falls back to the preview rather than sticking at 80vh with no control to undo it.
-      expect(screen.getByTestId('weekly-plan-html')).toHaveClass('h-72', 'md:h-[80vh]');
+      expect(screen.getByTestId('weekly-plan-html')).toHaveClass('h-[80vh]', 'touch:h-72');
 
       await user.click(screen.getByRole('button', { name: COLLAPSE }));
 
@@ -349,7 +349,7 @@ describe('WeeklyPlanView', () => {
 
       // jsdom never resolves the breakpoint, so the class IS the assertion (as with the tap
       // layer); e2e/weekly-plan.spec.ts pins the real desktop behaviour.
-      expect(screen.getByRole('button', { name: EXPAND })).toHaveClass('hidden', 'md:inline-flex');
+      expect(screen.getByRole('button', { name: EXPAND })).toHaveClass('touch:hidden');
     });
 
     it('offers no toggle in the empty state — there is no document to expand', () => {

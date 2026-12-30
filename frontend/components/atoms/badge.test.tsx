@@ -119,3 +119,16 @@ describe('Badge', () => {
     expect(badge).toHaveAttribute('data-factory-state', 'blocked');
   });
 });
+
+describe('Badge on touch', () => {
+  it("grows the button form's hit area without growing the pill", () => {
+    render(<Badge asButton>Due</Badge>);
+    const button = screen.getByRole('button', { name: 'Due' });
+    expect(button).toHaveClass('tap-target');
+    expect(button).not.toHaveClass('touch:min-h-11');
+  });
+  it('leaves the inert pill alone', () => {
+    render(<Badge>3</Badge>);
+    expect(screen.getByText('3')).not.toHaveClass('tap-target');
+  });
+});
