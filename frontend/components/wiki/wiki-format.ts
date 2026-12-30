@@ -1,5 +1,5 @@
 import { formatElapsed } from '@/components/comms/comms-format';
-import type { WikiSync } from '@/lib/types';
+import type { WikiIngestPull, WikiSync } from '@/lib/types';
 
 /**
  * The Wiki module's formatted strings — the header's sync line and a page's date — kept beside the
@@ -55,4 +55,15 @@ export function formatWikiDate(date: string | null): string | undefined {
   const month = MONTHS[Number(match?.[2]) - 1];
   if (match === null || month === undefined) return undefined;
   return `${month} ${String(Number(match[3]))}, ${match[1] ?? ''}`;
+}
+
+const INGEST_PULL_STATE: Record<WikiIngestPull['state'], string> = {
+  open: 'awaiting your review',
+  merged: 'merged',
+  closed: 'closed unmerged',
+};
+
+/** "Latest ingest PR #8 · awaiting your review". */
+export function wikiIngestPullLine(pull: WikiIngestPull): string {
+  return `Latest ingest PR #${String(pull.number)} · ${INGEST_PULL_STATE[pull.state]}`;
 }

@@ -52,6 +52,7 @@ export const test = base.extend<Fixtures>({
           wikiPages: state.wikiPages ?? [],
           wikiSync: state.wikiSync ?? [],
           githubInbox: state.githubInbox ?? [],
+          githubPulls: state.githubPulls ?? [],
           codeSessions: state.codeSessions ?? [],
           projectDocs: state.projectDocs ?? [],
         },

@@ -1,4 +1,5 @@
 import { MODULE_ACCENT } from '@/lib/modules';
+import type { WikiIngestPull } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /**
@@ -54,3 +55,15 @@ export const backLinkClass = cn(
   'text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none',
   'touch:inline-block touch:self-start touch:py-3',
 );
+
+/** The header's ingest PR link: violet while it waits for review, quiet once it is settled. */
+export function ingestPullClass(state: WikiIngestPull['state']): string {
+  return cn(
+    'self-start rounded-sm text-sm underline-offset-4 hover:underline',
+    'touch:flex touch:min-h-11 touch:items-center',
+    'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    state === 'open'
+      ? MODULE_ACCENT.wiki.text
+      : 'text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none',
+  );
+}
