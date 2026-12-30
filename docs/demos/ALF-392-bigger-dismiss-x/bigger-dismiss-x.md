@@ -15,7 +15,7 @@ On a phone, the × that closes a code ticket was too small to see comfortably. I
 | The × on an open ticket is bigger on a phone | [Story sheet](#story-sheet) |
 | The tap box and header layout don't change | [Story sheet](#story-sheet) |
 | Added · every other dialog's × grows too, since the fix is in the atom | [Other surfaces](#other-surfaces) |
-| Desktop is unchanged | Not shown: nothing differs; the desktop Storybook baselines did not move |
+| Desktop is unchanged | Not shown: nothing differs; the desktop Storybook baselines did not move; pinned by the `close-button.test.tsx` case "dialog variant gives a ≥44px tap target on touch and the dense box elsewhere" |
 
 ## Story sheet
 
