@@ -186,6 +186,13 @@ test.describe('phone, portrait', () => {
       await expectUsable(page.getByRole('menu'));
     });
 
+    await test.step('delete confirm', async () => {
+      await page.goto('/?view=inbox');
+      await page.getByRole('button', { name: 'More actions' }).first().tap();
+      await page.getByRole('menuitem', { name: 'Delete' }).tap();
+      await expectUsable(page.getByRole('dialog'));
+    });
+
     await test.step('due date popover', async () => {
       await page.goto(`/folders/${F_HOME}`);
       await page

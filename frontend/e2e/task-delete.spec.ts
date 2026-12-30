@@ -86,12 +86,18 @@ async function collectDeletionFrames(page: Page): Promise<DeleteFrame[]> {
   );
 }
 
-/** Open a row's actions menu and choose Delete. */
+/** The confirm dialog's own Delete button (an Inbox row asks before it goes). */
+function confirmButton(page: Page) {
+  return page.getByRole('dialog').getByRole('button', { name: 'Delete' });
+}
+
+/** Open a row's actions menu, choose Delete and confirm it. */
 async function deleteRow(page: Page, title: string): Promise<void> {
   const row = page.getByRole('listitem').filter({ hasText: title });
   await row.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await confirmButton(page).click();
 }
 
 test('deleting a row fades it out, collapses its height, and pulls the rows below up', async ({
@@ -110,8 +116,10 @@ test('deleting a row fades it out, collapses its height, and pulls the rows belo
   const row = page.getByRole('listitem').filter({ hasText: 'Top task' });
   await row.getByRole('button', { name: 'More actions' }).click();
   await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
-  await startDeletionProbe(page, 'Top task', 1200);
   await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(confirmButton(page)).toBeVisible();
+  await startDeletionProbe(page, 'Top task', 1200);
+  await confirmButton(page).click();
   const frames = await collectDeletionFrames(page);
 
   const visible = frames.filter((frame) => frame.inDoc);
@@ -149,4 +157,26 @@ test('deleting a row commits immediately under reduced motion', async ({ page, s
 
   // No animation to wait on — the row leaves at once.
   await expect(page.getByText('Solo task')).toHaveCount(0);
+});
+
+test('cancelling the confirm keeps the item, and focus goes back to its menu button', async ({
+  page,
+  seed,
+}) => {
+  await seed({ items: [makeTask('Keep me')] });
+  await page.goto('/?view=inbox');
+  const row = page.getByRole('listitem').filter({ hasText: 'Keep me' });
+
+  await row.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+
+  // Cancel holds focus once the menu has finished closing, so Return backs out.
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(dialog).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'More actions' })).toBeFocused();
+  await page.reload();
+  await expect(page.getByText('Keep me')).toBeVisible();
 });

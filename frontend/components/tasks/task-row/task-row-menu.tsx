@@ -111,6 +111,8 @@ interface TaskRowMenuProperties {
   onDispatch: () => void;
   onMoveToFolder: (targetFolderId?: string) => void;
   onDelete: () => void;
+  /** The ⋯ button, for the delete confirm to hand focus back to. */
+  triggerRef: React.Ref<HTMLButtonElement>;
   /**
    * The label writes, the same bundle `RowMetaCluster` takes — one set of handlers, one store
    * action per field, whichever surface the value is edited from.
@@ -168,6 +170,7 @@ export function TaskRowMenu({
   onDispatch,
   onMoveToFolder,
   onDelete,
+  triggerRef,
   editing,
 }: TaskRowMenuProperties) {
   const projects = useProjects();
@@ -258,7 +261,7 @@ export function TaskRowMenu({
           {/* The calendar the Due-date submenu's "Custom…" opens is anchored to this same
             button: the menu closes on select, so the popover cannot live inside it. */}
           <PopoverAnchor asChild>
-            <IconButton size="md" aria-label="More actions">
+            <IconButton ref={triggerRef} size="md" aria-label="More actions">
               {/* Enlarged glyph on touch. */}
               <MoreHorizontal size={14} className="h-3.5 w-3.5 touch:h-[18px] touch:w-[18px]" />
             </IconButton>
