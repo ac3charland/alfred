@@ -1,4 +1,4 @@
-import { Library } from 'lucide-react';
+import { ExternalLink, Library } from 'lucide-react';
 import * as React from 'react';
 
 import { ViewHeading } from '@/components/atoms/view-heading';
@@ -35,6 +35,7 @@ export function WikiHeader({ now }: { now: Date }) {
           className={ingestPullClass(pull.state)}
         >
           {wikiIngestPullLine(pull)}
+          <ExternalLink aria-hidden className="ml-1.5 inline size-3.5 shrink-0" />
         </a>
       )}
       {failure === undefined ? null : <p className="text-sm text-accent-amber">{failure}</p>}

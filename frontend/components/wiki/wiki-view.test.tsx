@@ -213,6 +213,8 @@ describe('WikiView — the latest ingest PR', () => {
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveClass(colour, 'touch:min-h-11');
+    // Reads as a link with no hover to underline it, as on a phone.
+    expect(link.querySelector('svg.lucide-external-link')).not.toBeNull();
   });
 
   it.each(['/wiki/concepts', '/wiki/concepts/habit-stacking', '/wiki/concepts/not-yet'])(
