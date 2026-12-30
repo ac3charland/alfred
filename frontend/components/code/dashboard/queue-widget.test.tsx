@@ -147,3 +147,21 @@ describe('QueueWidget', () => {
     expect(screen.getByText('0')).toBeInTheDocument();
   });
 });
+
+describe('QueueWidget on touch', () => {
+  it('gives each row a title line above the ref and state, at 44px or more', () => {
+    renderWithProviders(
+      <QueueWidget
+        title="Needs human action"
+        icon={UserCheck}
+        stories={[makeStory(1)]}
+        href="/code/needs-human-action"
+        emptyMessage="Nothing waiting."
+      />,
+    );
+    const title = screen.getByText('Story 1');
+    expect(title).toHaveClass('touch:order-first', 'touch:basis-full', 'touch:line-clamp-2');
+    expect(title.parentElement).toHaveClass('touch:flex-wrap', 'touch:min-h-11');
+    expect(screen.getByRole('link', { name: /Needs human action/ })).toHaveClass('touch:min-h-11');
+  });
+});

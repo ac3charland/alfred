@@ -60,12 +60,13 @@ export function ProjectColorPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align="end" className="w-[184px]">
+      <PopoverContent align="end" className="w-[184px] touch:w-auto">
         <div role="group" aria-labelledby={labelId}>
           <p id={labelId} className="px-2 pt-1.5 pb-0.5 text-xs text-muted-foreground">
             Project color
           </p>
-          <div className="flex gap-2 px-2 pt-1.5 pb-2">
+          {/* On touch the 44px boxes abut, which spaces the discs without overlapping targets. */}
+          <div className="flex gap-2 px-2 pt-1.5 pb-2 touch:gap-0 touch:px-0">
             {PROJECT_COLORS.map((color) => {
               const pressed = value === color;
               return (
@@ -76,13 +77,13 @@ export function ProjectColorPicker({
                   onClick={() => {
                     pick(color);
                   }}
-                  className="size-[22px] rounded-full focus-visible:ring-accent-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1320]"
+                  className="size-[22px] rounded-full touch:size-11 focus-visible:ring-accent-teal focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1320]"
                 >
                   {/* The disc owns the colour, so the button's hover tone can't tint its ring. */}
                   <span
                     data-testid="project-color-swatch"
                     className={cn(
-                      'flex size-full items-center justify-center rounded-full',
+                      'flex size-full items-center justify-center rounded-full touch:size-[22px]',
                       projectFillClasses(color),
                       // The ring takes the swatch's own colour via `currentColor`.
                       projectTextClasses(color),

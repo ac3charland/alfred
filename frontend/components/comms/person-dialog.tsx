@@ -88,6 +88,7 @@ function PersonForm({
   return (
     <form
       className="flex flex-col gap-4"
+      noValidate
       onSubmit={(event_) => {
         event_.preventDefault();
         void submit();
@@ -104,6 +105,8 @@ function PersonForm({
         <p className={SETTINGS_CAPTION}>Name</p>
         <TextField
           aria-label="Name"
+          autoCapitalize="words"
+          autoComplete="off"
           placeholder="Dana Whitfield"
           value={name}
           onChange={(event_) => {

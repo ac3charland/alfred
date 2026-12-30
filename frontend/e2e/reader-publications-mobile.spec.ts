@@ -60,7 +60,9 @@ test('a long publication name moves the controls to a second row instead of over
   // …and the wrapped row lines up on the left, under the name.
   expect(Math.abs(sourceBox.x - nameBox.x)).toBeLessThanOrEqual(1);
 
-  // A name short enough to share the line keeps everything on one row.
+  // A name short enough to share the line keeps everything on one row. The 44px controls leave no
+  // phone-portrait card that room, so this half runs a little wider, still under the breakpoint.
+  await page.setViewportSize({ width: 600, height: 844 });
   const shortCard = page.getByRole('listitem').filter({ hasText: SHORT_NAME });
   const shortNameBox = await box(shortCard.getByText(SHORT_NAME, { exact: true }));
   const shortToggleBox = await box(shortCard.getByRole('button', { name: 'Enabled' }));

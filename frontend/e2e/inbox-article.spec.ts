@@ -155,13 +155,13 @@ test.describe('at phone width', () => {
     expect((wrapped?.x ?? 0) + (wrapped?.width ?? 0)).toBeLessThanOrEqual(375);
     await expect(page.getByRole('button', { name: 'More actions' })).toBeInViewport({ ratio: 1 });
 
-    // In select mode it is cut to one line instead.
+    // In select mode it is cut instead: two lines on touch, where the title is what you choose by.
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await expect(page.getByRole('button', { name: `Select "${long}"` })).toBeInViewport({
       ratio: 1,
     });
     expect(await overflow()).toBeLessThanOrEqual(0);
     const cut = await title.boundingBox();
-    expect(cut?.height).toBeLessThan(30);
+    expect(cut?.height).toBeLessThanOrEqual(40);
   });
 });

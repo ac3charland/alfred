@@ -63,6 +63,8 @@ function NewEpicForm({
         <FieldLabel htmlFor="new-epic-name">Epic name</FieldLabel>
         <TextField
           id="new-epic-name"
+          autoComplete="off"
+          enterKeyHint="done"
           ref={nameRef}
           value={name}
           onChange={(event_) => {

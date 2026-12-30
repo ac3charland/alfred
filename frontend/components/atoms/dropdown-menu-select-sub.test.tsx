@@ -127,3 +127,14 @@ describe('DropdownMenuSelectSub', () => {
     expect(screen.getByRole('menuitem', { name: 'Folder…' })).not.toHaveAttribute('title');
   });
 });
+
+describe('DropdownMenuSelectSub on touch', () => {
+  it('gives the sub-trigger and each option a 44px floor', async () => {
+    const { user } = await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Folder…' })).toHaveClass('touch:min-h-11');
+
+    await openSubmenu(user);
+
+    expect(screen.getByRole('menuitem', { name: 'Work' })).toHaveClass('touch:min-h-11');
+  });
+});

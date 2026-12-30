@@ -105,3 +105,14 @@ describe('PickerChip', () => {
     expect(onSelect).toHaveBeenCalledWith(null);
   });
 });
+
+describe('PickerChip on touch', () => {
+  it('gives each row a 44px floor', () => {
+    render(
+      <PickerListItem active={false} onSelect={jest.fn()}>
+        Health
+      </PickerListItem>,
+    );
+    expect(screen.getByRole('button', { name: 'Health' })).toHaveClass('touch:min-h-11');
+  });
+});

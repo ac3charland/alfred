@@ -60,15 +60,16 @@ export function ShellMobileNav() {
             event.preventDefault();
           }}
           className={cn(
-            // 224px (`w-56`), matching the desktop sidebar (ALF-270) — see app-shell.tsx.
-            'fixed left-0 top-0 bottom-0 z-50 w-56 bg-surface border-r border-border',
+            // Wider than the desktop sidebar, so names and count badges fit beside each other.
+            'fixed left-0 top-0 bottom-0 z-50 flex w-[min(85vw,20rem)] flex-col bg-surface border-r border-border',
+            'pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)]',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
             'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
             'duration-200 motion-reduce:animate-none',
           )}
         >
           <DialogTitle className="sr-only">Navigation</DialogTitle>
-          <div className="flex flex-col gap-3 px-4 py-3 border-b border-border">
+          <div className="flex shrink-0 flex-col gap-3 px-4 py-3 border-b border-border">
             <div className="flex items-baseline justify-between gap-2 min-w-0">
               <span className="font-serif text-xl text-foreground">alfred</span>
               <ActiveModuleLabel />
@@ -77,7 +78,7 @@ export function ShellMobileNav() {
                 so the drawer stays open and just re-derives which module's nav it shows. */}
             <ViewSwitcher />
           </div>
-          <div className="overflow-y-auto px-2">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[env(safe-area-inset-bottom)]">
             <ModuleNav active={activeModule(pathname)} onClose={close} />
           </div>
         </DialogContent>

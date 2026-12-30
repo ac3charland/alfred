@@ -44,7 +44,7 @@ const LOCKED_SLOT_CLASS =
   'gap-1 rounded-sm border-0 bg-secondary/40 px-1.5 py-0.5 text-[15px] text-muted-foreground';
 /** The pill slot a criterion chip takes, so the sentence's nouns read as objects. */
 const CHIP_CLASS =
-  'border-accent-teal bg-accent-teal/10 px-2.5 py-0.5 text-[13px] text-accent-teal';
+  'max-w-full border-accent-teal bg-accent-teal/10 px-2.5 py-0.5 text-[13px] text-accent-teal [overflow-wrap:anywhere]';
 
 /** How a criterion reads inside the sentence: its label, plus its target when it has one. */
 function criterionPhrase(criterion: HabitCriterion): string {
@@ -241,7 +241,8 @@ export function HabitSentenceForm({
           className="px-3 py-2 text-[15px]"
         />
 
-        <p className="text-[15px] leading-[2.2] text-foreground">
+        {/* The taller lines keep the chips' 44px touch boxes apart. */}
+        <p className="text-[15px] leading-[2.2] text-foreground touch:leading-[3.5]">
           Every{' '}
           {lockedBy === undefined ? (
             <Popover {...slotProps('days')}>
@@ -329,7 +330,9 @@ export function HabitSentenceForm({
                       }}
                     >
                       <span>{option.label}</span>
-                      <span className="text-[11px] text-muted-foreground">{option.hint}</span>
+                      <span className="text-[11px] text-muted-foreground touch:text-xs">
+                        {option.hint}
+                      </span>
                     </OptionButton>
                   ))}
                 </div>

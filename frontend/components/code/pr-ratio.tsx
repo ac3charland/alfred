@@ -266,7 +266,7 @@ export function PrRatio() {
               // opens a new tab — the same as the digest panes below.
               <ViewLink
                 href={entry.href}
-                className="group flex items-center gap-2 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                className="group flex items-center gap-2 rounded-sm touch:min-h-11 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background"
               >
                 <LegendContent entry={entry} linked />
               </ViewLink>

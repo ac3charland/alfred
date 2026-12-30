@@ -66,6 +66,13 @@ describe('PostList', () => {
     expect(selectedTitle()).toBeUndefined();
   });
 
+  it('takes back the row inset on touch, so row text lines up with the heading', () => {
+    renderReader(<PostList posts={POSTS} now={NOW} />, POSTS);
+
+    const [first] = screen.getAllByTestId('reader-row-collapse');
+    expect(first?.parentElement).toHaveClass('touch:-mx-3');
+  });
+
   it('gives the archive variant the reversed verb', () => {
     renderReader(<PostList posts={POSTS} now={NOW} variant="archive" />, POSTS);
 

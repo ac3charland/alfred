@@ -6,6 +6,7 @@ import { renderWithProviders } from '@/lib/test-utils';
 import { makeWikiPage, toWikiIndexRow } from '@/lib/wiki/fixtures';
 
 import { WikiImageLink, WikiLink, WikiMarkdown } from './wiki-markdown';
+import { wikiProseClass } from './wiki-markdown.styles';
 
 // react-markdown is pure ESM (see wiki-view.test.tsx). The mock records the props WikiMarkdown
 // hands it, so the test can drive the `a` / `img` overrides and the heading-id plugin it passes.
@@ -313,5 +314,12 @@ describe('WikiMarkdown', () => {
   it('drops raw HTML rather than showing it as text', () => {
     renderBody('<!-- a note -->');
     expect(mockMarkdownProps.mock.lastCall?.[0]).toHaveProperty('skipHtml', true);
+  });
+});
+
+describe('the prose on touch', () => {
+  // `anywhere` shrinks a cell's min-content, which would split words instead of scrolling.
+  it('scrolls a wide table rather than breaking its words', () => {
+    expect(wikiProseClass.split(' ')).toContain('touch:[&_table]:[overflow-wrap:normal]');
   });
 });

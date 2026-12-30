@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as React from 'react';
 
+import { TOUCH_QUERY } from '@/lib/hooks/use-media-query';
 import type { CodeStory } from '@/lib/types';
 
 import { BacklogRow } from './backlog-row';
@@ -208,18 +209,68 @@ describe('BacklogRow', () => {
     expect(footer).toHaveClass('basis-full', 'md:contents');
   });
 
-  it('gives every reorder chevron a ≥44px tap target on mobile, back to 20px at md+', () => {
+  it('lets the badges shrink and truncate on touch, so a long name cannot widen the page', () => {
     renderRow();
-    for (const name of [
-      'Move ALF-1 up',
-      'Move ALF-1 down',
-      'Move ALF-1 to top of project',
-      'Move ALF-1 to bottom of project',
-      'Move ALF-1 to top of list',
-      'Move ALF-1 to bottom of list',
-    ]) {
-      // h-11/w-11 = 44px on mobile; md:h-5/md:w-5 = 20px on desktop.
-      expect(screen.getByRole('button', { name })).toHaveClass('h-11', 'w-11', 'md:h-5', 'md:w-5');
-    }
+    expect(screen.getByText('Alfred')).toHaveClass('touch:min-w-0', 'touch:truncate');
+    // In landscape the badges share the title's line, and must not squeeze it to nothing.
+    expect(screen.getByText('Wire the backlog')).toHaveClass('touch:min-w-40');
+    expect(screen.getByText('Refinement')).toHaveClass('touch:min-w-0', 'touch:truncate');
+    expect(screen.getByText('ALF-3')).toHaveClass('touch:shrink-0');
+  });
+});
+
+async function openMenu(props: Parameters<typeof renderRow>[0] = {}) {
+  const user = userEvent.setup();
+  const handlers = renderRow(props);
+  await user.click(screen.getByRole('button', { name: 'Reorder ALF-1' }));
+  return { user, ...handlers };
+}
+
+describe('BacklogRow on touch', () => {
+  const originalMatchMedia = globalThis.matchMedia;
+
+  beforeEach(() => {
+    globalThis.matchMedia = (query: string) =>
+      Object.assign(originalMatchMedia(query), { matches: query === TOUCH_QUERY });
+  });
+
+  afterEach(() => {
+    globalThis.matchMedia = originalMatchMedia;
+  });
+
+  it('shows one 44px Reorder button in place of the six', () => {
+    renderRow();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Reorder ALF-1' })).toHaveClass('size-11');
+  });
+
+  it('offers the six moves by name, disabled as the buttons are', async () => {
+    await openMenu({ prevRef: null, isProjectBottom: true });
+
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Move up',
+      'Move down',
+      'To top of project',
+      'To bottom of project',
+      'To top of list',
+      'To bottom of list',
+    ]);
+    expect(
+      items.filter((item) => Object.hasOwn(item.dataset, 'disabled')).map((i) => i.textContent),
+    ).toEqual(['Move up', 'To bottom of project', 'To top of list']);
+  });
+
+  it.each([
+    ['Move up', 'reorder', ['ALF-1', 'ALF-0']],
+    ['Move down', 'reorder', ['ALF-1', 'ALF-2']],
+    ['To top of project', 'moveInProject', ['ALF-1', true]],
+    ['To bottom of project', 'moveInProject', ['ALF-1', false]],
+    ['To top of list', 'move', ['ALF-1', true]],
+    ['To bottom of list', 'move', ['ALF-1', false]],
+  ] as const)('%s calls %s', async (label, handler, args) => {
+    const { user, ...handlers } = await openMenu();
+    await user.click(screen.getByRole('menuitem', { name: label }));
+    expect(handlers[handler]).toHaveBeenCalledWith(...args);
   });
 });

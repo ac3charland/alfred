@@ -1,4 +1,10 @@
-import { shellHeaderClass, shellRootClass, sidebarClass } from './app-shell.styles';
+import {
+  shellHeaderActionsClass,
+  shellHeaderClass,
+  shellMainClass,
+  shellRootClass,
+  sidebarClass,
+} from './app-shell.styles';
 
 describe('app-shell root sizing', () => {
   it('sizes to the dynamic viewport so the landing screen fits the visible area on mobile', () => {
@@ -38,5 +44,29 @@ describe('stationary chrome (ALF-304)', () => {
     expect(tokens).toEqual(
       expect.arrayContaining(['md:sticky', 'md:top-0', 'md:h-dvh', 'md:self-start']),
     );
+  });
+});
+
+describe('phone chrome', () => {
+  it('grows the header by the notch and pads its sides past the safe areas', () => {
+    expect(shellHeaderClass.split(' ')).toEqual(
+      expect.arrayContaining([
+        'h-[calc(3.5rem+env(safe-area-inset-top))]',
+        'pt-[env(safe-area-inset-top)]',
+        'pl-[max(1rem,env(safe-area-inset-left))]',
+        'pr-[max(1rem,env(safe-area-inset-right))]',
+      ]),
+    );
+    expect(sidebarClass).toContain('pl-[env(safe-area-inset-left)]');
+  });
+
+  it('never lets a wide child pan the page sideways on touch', () => {
+    expect(shellMainClass.split(' ')).toEqual(
+      expect.arrayContaining(['min-w-0', 'touch:overflow-x-clip', 'overflow-y-auto']),
+    );
+  });
+
+  it('spreads the header icons on touch', () => {
+    expect(shellHeaderActionsClass).toContain('touch:gap-2');
   });
 });

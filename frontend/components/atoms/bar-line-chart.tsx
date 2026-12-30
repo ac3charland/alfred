@@ -173,6 +173,9 @@ export function BarLineChart({ points, ariaLabel, className }: BarLineChartPrope
             // truncating instead would leave a row of ellipses.
             className={cn(
               'flex-1 whitespace-nowrap text-center text-[9.5px] text-muted-foreground',
+              // A phone column is narrower than its label: let the column shrink, or the row
+              // outgrows the bars above it, and keep the overflow centred on its bar.
+              'touch:flex touch:min-w-0 touch:justify-center',
               index % 2 === 1 && 'max-sm:invisible',
             )}
           >

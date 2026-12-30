@@ -246,3 +246,10 @@ describe('ViewSwitcher', () => {
     expect(screen.queryByLabelText(/waiting for a reply/)).not.toBeInTheDocument();
   });
 });
+
+describe('ViewSwitcher on touch', () => {
+  it('gives each segment a 44px height', () => {
+    renderWithProviders(<ViewSwitcher />);
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveClass('touch:min-h-11');
+  });
+});

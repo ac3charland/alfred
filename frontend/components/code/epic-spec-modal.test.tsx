@@ -144,11 +144,11 @@ describe('EpicSpecModal', () => {
     renderModal(makeEpic());
 
     expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
-      'h-11',
-      'w-11',
-      'md:h-auto',
-      'md:w-auto',
-      'md:p-1',
+      'h-auto',
+      'w-auto',
+      'p-1',
+      'touch:h-11',
+      'touch:w-11',
     );
   });
 

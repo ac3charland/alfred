@@ -37,7 +37,7 @@ export function CommsPeopleView() {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-3 touch:flex-wrap">
         <ViewHeading
           icon={Users}
           title="People"

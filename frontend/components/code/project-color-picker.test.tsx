@@ -162,3 +162,16 @@ describe('ProjectColorPicker', () => {
     expect(screen.queryByRole('group', { name: 'Project color' })).not.toBeInTheDocument();
   });
 });
+
+describe('ProjectColorPicker on touch', () => {
+  it('gives each 22px disc a 44px button of its own', async () => {
+    const user = userEvent.setup();
+    renderPicker({ value: null });
+    const group = await openPicker(user);
+
+    const teal = within(group).getByRole('button', { name: 'Teal' });
+    expect(teal).toHaveClass('size-[22px]', 'touch:size-11');
+    expect(within(teal).getByTestId('project-color-swatch')).toHaveClass('touch:size-[22px]');
+    expect(teal.parentElement).toHaveClass('touch:gap-0');
+  });
+});

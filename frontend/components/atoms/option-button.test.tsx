@@ -48,3 +48,10 @@ describe('OptionButton', () => {
     expect(button).not.toHaveClass('justify-between');
   });
 });
+
+describe('OptionButton on touch', () => {
+  it('is at least 44px tall and shows a pressed state', () => {
+    expect(optionButtonVariants()).toContain('touch:min-h-11');
+    expect(optionButtonVariants()).toContain('active:opacity-80');
+  });
+});

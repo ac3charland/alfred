@@ -71,7 +71,7 @@ function DeletePersonBody({
 
   return (
     <>
-      <DialogTitle className="text-base font-semibold text-foreground">
+      <DialogTitle className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
         Remove “{person.name}” from the roster?
       </DialogTitle>
       <DialogDescription className="mt-2 text-sm text-muted-foreground">
