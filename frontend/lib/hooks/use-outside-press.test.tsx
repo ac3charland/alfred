@@ -61,3 +61,20 @@ describe('outside press', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 });
+
+describe('floating layers', () => {
+  it('ignores a press on an overlay marked as part of one', async () => {
+    const onDismiss = jest.fn();
+    render(
+      <>
+        <Surface onDismiss={onDismiss} />
+        <span data-floating-layer="">dimmed</span>
+      </>,
+    );
+    const user = userEvent.setup();
+
+    await user.pointer({ keys: '[MouseLeft]', target: screen.getByText('dimmed') });
+
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});

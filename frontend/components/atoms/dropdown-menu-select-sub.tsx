@@ -10,13 +10,13 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/atoms/dropdown-menu';
-import type { PickerChipOption } from '@/components/atoms/picker-chip';
+import { OptionLabel, type PickerChipOption } from '@/components/atoms/picker-chip';
 
 interface DropdownMenuSelectSubProperties {
   /** The sub-trigger's label, e.g. "Priority…". */
   label: string;
-  /** The current value, ticked in the list. `null` matches a clear entry. */
-  value: string | null;
+  /** The current value, ticked in the list. `null` matches a clear entry; `undefined`, nothing. */
+  value: string | null | undefined;
   options: readonly PickerChipOption[];
   onSelect: (value: string | null) => void;
   /**
@@ -36,13 +36,34 @@ interface DropdownMenuSelectSubProperties {
 }
 
 /**
+ * What a row that leads on to a list shows: its label, the reason when disabled, and a chevron.
+ * Shared by the sub-trigger and by the touch menu's plain item that opens a sheet instead.
+ */
+export function SubTriggerContent({
+  label,
+  disabled,
+  hint,
+}: Pick<DropdownMenuSelectSubProperties, 'label' | 'disabled' | 'hint'>) {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        {label}
+        {disabled === true && hint !== undefined && (
+          <span className="truncate text-xs text-muted-foreground">{hint}</span>
+        )}
+      </span>
+      <ChevronRight size={12} className="text-muted-foreground" />
+    </>
+  );
+}
+
+/**
  * The menu twin of {@link PickerChip}: a submenu of single-select options, the active one
  * carrying a trailing teal {@link Check}. Takes the same {@link PickerChipOption} list the
  * popover pickers take, so a field offers the same entries whichever surface it is edited from.
  *
- * For **submenus** specifically. The top-level priority menu, the chip popovers and the row
- * menu's bespoke "Move to…" list stay as they are — they are a menu, a popover and a
- * destination list, not five copies of this one shape.
+ * For **submenus** specifically. The top-level priority menu and the chip popovers stay as they
+ * are — a menu and a popover, not copies of this one shape.
  */
 export function DropdownMenuSelectSub({
   label,
@@ -56,13 +77,11 @@ export function DropdownMenuSelectSub({
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger disabled={disabled} title={disabled ? hint : undefined}>
-        <span className="flex min-w-0 items-center gap-2">
-          {label}
-          {disabled && hint !== undefined && (
-            <span className="truncate text-xs text-muted-foreground">{hint}</span>
-          )}
-        </span>
-        <ChevronRight size={12} className="text-muted-foreground" />
+        <SubTriggerContent
+          label={label}
+          disabled={disabled}
+          {...(hint !== undefined && { hint })}
+        />
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         {options.map((option, index) => (
@@ -73,7 +92,9 @@ export function DropdownMenuSelectSub({
                 onSelect(option.value);
               }}
             >
-              <span className="flex min-w-0 items-center gap-2">{option.label}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <OptionLabel option={option} />
+              </span>
               {option.value === value && <Check size={12} className="text-accent-teal" />}
             </DropdownMenuItem>
             {index === separatorAfter && <DropdownMenuSeparator />}

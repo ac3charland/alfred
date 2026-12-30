@@ -4,7 +4,9 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 
 import { OptionButton } from '@/components/atoms/option-button';
+import { SheetOptionList, SheetPicker } from '@/components/atoms/picker-sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { cn } from '@/lib/utils';
 
 /**
@@ -34,6 +36,24 @@ export function PickerListItem({
 export interface PickerChipOption {
   value: string | null;
   label: React.ReactNode;
+  /**
+   * A short code set beside the name (a project key, an epic ref). Its presence, even as `''`,
+   * makes the name a truncating column in a popover or submenu.
+   */
+  hint?: string;
+}
+
+/** An option's content as a popover or submenu row draws it. */
+export function OptionLabel({ option }: { option: PickerChipOption }) {
+  if (option.hint === undefined) return option.label;
+  return (
+    <>
+      <span className="truncate">{option.label}</span>
+      {option.hint !== '' && (
+        <span className="shrink-0 font-mono text-xs text-muted-foreground/70">{option.hint}</span>
+      )}
+    </>
+  );
 }
 
 interface PickerChipProperties {
@@ -46,6 +66,8 @@ interface PickerChipProperties {
   onSelect: (value: string | null) => void;
   /** Extra classes for the popover, for options that need more room than the default size. */
   contentClassName?: string;
+  /** On a touch device, open a bottom sheet under this heading instead of the popover. */
+  sheetTitle?: string;
 }
 
 /**
@@ -53,6 +75,7 @@ interface PickerChipProperties {
  * (Folder, Project, Epic, Repeat): a trigger chip opening a compact popover of
  * {@link PickerListItem} rows, the active one marked by a trailing teal check. Picking calls
  * `onSelect` and closes — the auto-save chip contract the Due / Repeat / Priority chips set.
+ * Given a `sheetTitle`, a touch device gets the same list in a bottom sheet.
  */
 export function PickerChip({
   trigger,
@@ -60,8 +83,26 @@ export function PickerChip({
   value,
   onSelect,
   contentClassName,
+  sheetTitle,
 }: PickerChipProperties) {
   const [open, setOpen] = React.useState(false);
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  if (isTouch && sheetTitle !== undefined) {
+    return (
+      <SheetPicker trigger={trigger} title={sheetTitle}>
+        {(close) => (
+          <SheetOptionList
+            options={options}
+            value={value}
+            onSelect={(next) => {
+              onSelect(next);
+              close();
+            }}
+          />
+        )}
+      </SheetPicker>
+    );
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
@@ -75,7 +116,7 @@ export function PickerChip({
               setOpen(false);
             }}
           >
-            {option.label}
+            <OptionLabel option={option} />
           </PickerListItem>
         ))}
       </PopoverContent>
