@@ -922,6 +922,18 @@ describe('TaskRow', () => {
     // Since ALF-185 "Move to…" belongs to rows that have already LEFT the Inbox, so these run
     // in a folder view: the fixtures are filed in Archive and move to Work.
 
+    it('truncates a long folder name rather than wrapping it', async () => {
+      const user = userEvent.setup();
+      renderTasks([FILED_ITEM], ARCHIVE_VIEW);
+
+      await user.click(screen.getByRole('button', { name: /more actions/i }));
+      await screen.findByRole('menu');
+      await openSubmenu(user, /move to…/i);
+
+      const item = screen.getByRole('menuitem', { name: FOLDER.name });
+      expect(within(item).getByText(FOLDER.name)).toHaveClass('truncate');
+    });
+
     it('calls updateItem once when moving a leaf task to a folder', async () => {
       mockUpdateItem.mockResolvedValue(BASE_ITEM);
       const user = userEvent.setup();

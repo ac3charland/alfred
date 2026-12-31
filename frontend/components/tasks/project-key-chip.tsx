@@ -4,6 +4,7 @@ import { Badge } from '@/components/atoms/badge';
 import { PickerChip } from '@/components/atoms/picker-chip';
 import { projectBadgeClasses, projectColorFor } from '@/lib/code/project-color';
 import { useProjects } from '@/lib/stores/code-store';
+import { projectOptions } from '@/lib/tasks/label-options';
 import { cn } from '@/lib/utils';
 
 interface ProjectKeyChipProperties {
@@ -54,18 +55,8 @@ export function ProjectKeyChip({ projectId, onSelect }: ProjectKeyChipProperties
         </Badge>
       }
       value={projectId}
-      options={[
-        { value: null, label: 'No project' },
-        ...projects.map((p) => ({
-          value: p.id,
-          label: (
-            <>
-              <span className="truncate">{p.name}</span>
-              <span className="shrink-0 font-mono text-xs text-muted-foreground/70">{p.key}</span>
-            </>
-          ),
-        })),
-      ]}
+      options={projectOptions(projects, 'No project')}
+      sheetTitle="Project"
       onSelect={onSelect}
     />
   );
