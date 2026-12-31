@@ -282,7 +282,8 @@ describe('unique-number', () => {
     );
     expect(finding?.message).toMatch(/renumber every migration your branch added/i);
     expect(finding?.message).toContain('keeping their');
-    expect(finding?.message).toContain('origin/main');
+    // Listing the directory would end on LATEST, which sorts after every number.
+    expect(finding?.message).toContain('git show FETCH_HEAD:database/migrations/LATEST');
     expect(finding?.message).toContain('update LATEST');
   });
 

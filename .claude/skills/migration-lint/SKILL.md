@@ -74,8 +74,8 @@ that adds no migration is unaffected. Never give the file a merge driver: `merge
 `.gitattributes` would keep both lines.
 
 - **Pick the number from a fresh trunk**, never from your branch's directory:
-  `git fetch origin main && git ls-tree --name-only origin/main database/migrations/`. Write your
-  filename to `LATEST` (the last one, if you add several).
+  `git fetch origin main && git show FETCH_HEAD:database/migrations/LATEST`. Write your filename to
+  `LATEST` (the last one, if you add several).
 - **A conflict in `LATEST`** means another migration merged first, even if your numbers differ.
   Rebase onto `main`, renumber **every migration your branch added** (keeping their order) to follow
   `main`'s highest, write your new last filename to `LATEST`, push. Renaming only a colliding file
