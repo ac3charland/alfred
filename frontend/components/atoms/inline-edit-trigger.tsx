@@ -19,6 +19,8 @@ const InlineEditTrigger = React.forwardRef<HTMLButtonElement, InlineEditTriggerP
         type={type ?? 'button'}
         className={cn(
           'rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal',
+          // A touch has no hover, so an icon revealed by one (the edit pencil) stays on.
+          'touch:min-h-11 touch:[&>svg]:opacity-100',
           className,
         )}
         ref={reference}

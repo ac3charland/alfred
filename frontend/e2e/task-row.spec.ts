@@ -374,6 +374,7 @@ test.describe('move and delete', () => {
 
     await page.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
 
     await expect(page.getByRole('list', { name: 'Tasks' }).getByText('Delete me')).toBeHidden();
   });

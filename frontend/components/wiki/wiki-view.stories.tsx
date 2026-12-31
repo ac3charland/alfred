@@ -2,7 +2,7 @@ import type { Decorator, Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 import { expect, userEvent, within } from 'storybook/test';
 
-import type { WikiSearchHit } from '@/lib/types';
+import type { WikiIngestPull, WikiSearchHit } from '@/lib/types';
 import {
   makeWikiSync,
   resetWikiFixtureClock,
@@ -73,7 +73,11 @@ type SearchAnswer = WikiSearchHit[] | 'pending' | 'fail';
  * unless `body` says otherwise) and the body search. Every other request — the store's own
  * refresh, other modules' polls — never answers, so nothing re-seeds mid-capture.
  */
-function wikiFetch(body: BodyAnswer, search: SearchAnswer): typeof fetch {
+function wikiFetch(
+  body: BodyAnswer,
+  search: SearchAnswer,
+  pull: WikiIngestPull | undefined,
+): typeof fetch {
   // The API client always fetches a same-origin path string.
   return ((input: string) => {
     const url = new URL(input, 'http://localhost');
@@ -82,6 +86,9 @@ function wikiFetch(body: BodyAnswer, search: SearchAnswer): typeof fetch {
       const page = FIXTURES.pages.find((candidate) => candidate.path === path);
       if (body !== 'ready' || page === undefined) return respond(body === 'ready' ? 'fail' : body);
       return respond({ json: { path, blob_oid: page.blob_oid, body: page.body } });
+    }
+    if (url.pathname === '/api/wiki/ingest-pull' && pull !== undefined) {
+      return respond({ json: { pull } });
     }
     if (url.pathname === '/api/wiki/search') {
       return respond(Array.isArray(search) ? { json: search } : search);
@@ -97,10 +104,11 @@ function wikiFetch(body: BodyAnswer, search: SearchAnswer): typeof fetch {
 function stubWikiFetch({
   body = 'ready',
   search = 'pending',
-}: { body?: BodyAnswer; search?: SearchAnswer } = {}): () => () => void {
+  pull,
+}: { body?: BodyAnswer; search?: SearchAnswer; pull?: WikiIngestPull } = {}): () => () => void {
   return () => {
     const original = globalThis.fetch;
-    globalThis.fetch = wikiFetch(body, search);
+    globalThis.fetch = wikiFetch(body, search, pull);
     return () => {
       globalThis.fetch = original;
     };
@@ -270,6 +278,21 @@ export const NotFound: Story = {
 export const Empty: Story = {
   beforeEach: stubWikiFetch(),
   parameters: { store: { wiki: { pages: [], sync: null, repo: REPO } } },
+};
+
+/** An ingest PR is waiting for review: the header links to it, above everything else. */
+export const IngestPullOpen: Story = {
+  beforeEach: stubWikiFetch({
+    pull: { number: 8, url: `https://github.com/${REPO}/pull/8`, state: 'open' },
+  }),
+  parameters: {
+    store: { wiki: { pages: INDEX, sync: FIXTURES.sync, repo: REPO, writable: true } },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole('link', { name: /Latest ingest PR #8/ }),
+    ).toBeInTheDocument();
+  },
 };
 
 /** The last sync failed after the last one that worked, with pages still pending. */

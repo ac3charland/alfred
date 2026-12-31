@@ -71,7 +71,7 @@ function DeleteHabitBody({
 
   return (
     <>
-      <DialogTitle className="text-base font-semibold text-foreground">
+      <DialogTitle className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
         Delete “{habit.name}”?
       </DialogTitle>
       <DialogDescription className="mt-2 text-sm text-muted-foreground">

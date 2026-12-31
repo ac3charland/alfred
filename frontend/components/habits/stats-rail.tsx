@@ -30,6 +30,9 @@ import { cn } from '@/lib/utils';
  * tap that changed it has already repainted the cell beside it.
  */
 export function StatsRail({ habitName, stats }: { habitName: string; stats: HabitStats }) {
+  const hitRateMeaning = `Met days over the last ${String(APP_WINDOW_DAYS)} days — exactly the span the grid draws`;
+  const missesLeftMeaning = 'Allowance still unspent in the last 7 days';
+
   return (
     <div
       role="group"
@@ -60,15 +63,22 @@ export function StatsRail({ habitName, stats }: { habitName: string; stats: Habi
           name="hit-rate"
           label="hit rate"
           value={formatHitRate(stats.hitRate)}
-          title={`Met days over the last ${String(APP_WINDOW_DAYS)} days — exactly the span the grid draws`}
+          title={hitRateMeaning}
         />
         <Figure
           name="misses-left"
           label="misses left"
           value={String(stats.allowanceRemaining)}
-          title="Allowance still unspent in the last 7 days"
+          title={missesLeftMeaning}
         />
       </FigurePair>
+
+      {/* The titles above, written out where there is no hover. Capped beside the grid, where
+          the rail takes its width from its widest line. */}
+      <div className="hidden flex-col gap-0.5 text-xs text-muted-foreground touch:flex sm:max-w-44">
+        <p>Hit rate: {hitRateMeaning.toLowerCase()}</p>
+        <p>Misses left: {missesLeftMeaning.toLowerCase()}</p>
+      </div>
 
       <div data-figure="formation" className="flex flex-col items-start gap-1.5">
         <Badge variant="accent" className="font-medium">
@@ -92,7 +102,7 @@ export function StatsRail({ habitName, stats }: { habitName: string; stats: Habi
           ariaLabel={bankedAccessibleName(stats.metDaysTotal)}
           className="h-1.5 w-44"
         />
-        <p className="text-[11px] tabular-nums text-muted-foreground">
+        <p className="text-[11px] tabular-nums text-muted-foreground touch:text-xs">
           {formatBanked(stats.metDaysTotal)}
         </p>
       </div>
@@ -138,7 +148,9 @@ function Figure({
   return (
     <div data-figure={name} className="flex flex-col" {...(title === undefined ? {} : { title })}>
       <b className={cn('text-sm font-semibold tabular-nums text-foreground', className)}>{value}</b>
-      <small className="text-[10px] tracking-wide text-muted-foreground uppercase">{label}</small>
+      <small className="text-[10px] tracking-wide text-muted-foreground uppercase touch:text-xs">
+        {label}
+      </small>
     </div>
   );
 }

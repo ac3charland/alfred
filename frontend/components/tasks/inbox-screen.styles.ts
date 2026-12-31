@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
  */
 export const toggleLinkClass = cn(
   'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground',
+  'touch:min-h-11 touch:px-4',
   'transition-colors duration-150 hover:text-foreground motion-reduce:transition-none',
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue focus-visible:ring-offset-1 focus-visible:ring-offset-background',
 );

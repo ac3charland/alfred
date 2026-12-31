@@ -146,3 +146,11 @@ describe('BarLineChart', () => {
     expect(screen.getByTitle('120 lines')).toBeInTheDocument();
   });
 });
+
+describe('BarLineChart labels on touch', () => {
+  it('lets each column shrink to its bar, so the axis cannot widen the page', () => {
+    render(<BarLineChart ariaLabel="narrow" points={[point(1, null)]} />);
+    const label = screen.getByText(point(1, null).label);
+    expect(label).toHaveClass('touch:min-w-0', 'touch:justify-center');
+  });
+});

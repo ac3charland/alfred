@@ -120,7 +120,7 @@ export function BoardToolbar({
           size="sm"
           aria-label={`Project color: ${colorName}`}
           // Pressed while its picker is open (Radix marks the trigger `data-state="open"`).
-          className="px-2 data-[state=open]:bg-secondary"
+          className="px-2 data-[state=open]:bg-secondary touch:min-w-11"
         >
           <Palette size={14} className={projectTextClasses(projectColor ?? slotColor)} />
         </Button>
@@ -130,10 +130,8 @@ export function BoardToolbar({
         <ToggleButton
           pressed={false}
           onToggle={onToggleCollapseAll}
-          // On a phone this sits between "Create epic" and the ⋯, both `Button size="sm"` —
-          // take their height so the row reads as one bar. From `md` up it's back among the
-          // other pill toggles, so it relaxes to their height.
-          className="h-8 md:h-auto"
+          // Its phone form is a lone glyph; touch height comes from the atom.
+          className="touch:min-w-11"
         >
           <CollapseGlyph size={14} className="md:hidden" />
           <span className="sr-only md:not-sr-only">{collapseLabel}</span>
@@ -166,7 +164,7 @@ export function BoardToolbar({
             variant={anyFilterActive ? 'outlineActive' : 'outline'}
             size="sm"
             aria-label="Board filters"
-            className="px-2 md:hidden"
+            className="px-2 touch:min-w-11 md:hidden"
           >
             <MoreHorizontal size={14} />
           </Button>

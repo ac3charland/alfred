@@ -63,26 +63,33 @@ describe('CloseButton', () => {
     );
   });
 
-  it('dialog variant gives a ≥44px tap target on mobile, back to the dense box at md+ (ALF-138)', () => {
-    // A modal's dismiss is the one control a thumb reaches for first, and p-1 around a glyph is
-    // roughly 24px — under the 44px the rest of the app's mobile targets use (ALF-98, ALF-86).
-    // Enlarge the REAL box (h-11 w-11) and scale the glyph with it so it isn't lost in the
-    // target; md: restores today's dense header on pointer devices.
+  it('dialog variant gives a ≥44px tap target on touch and the dense box elsewhere (ALF-138)', () => {
+    // A modal's dismiss is the one control a thumb reaches for first. Gated on `touch:` rather
+    // than width, so a phone held sideways keeps the big box too.
     render(
       <CloseButton variant="dialog" aria-label="Close">
         <span>×</span>
       </CloseButton>,
     );
 
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass(
-      'h-11',
-      'w-11',
-      'text-2xl',
-      'md:h-auto',
-      'md:w-auto',
-      'md:p-1',
-      'md:text-lg',
+    const button = screen.getByRole('button', { name: 'Close' });
+    expect(button).toHaveClass(
+      'h-auto',
+      'w-auto',
+      'p-1',
+      'text-lg',
+      'leading-none',
+      'touch:h-11',
+      'touch:w-11',
+      'touch:text-4xl',
     );
+    expect(button.className).not.toContain('md:');
+  });
+
+  it.each(['icon', 'text'] as const)('widens the %s variant’s hit area on touch', (variant) => {
+    render(<CloseButton variant={variant} aria-label="Dismiss" />);
+
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveClass('tap-target');
   });
 
   it('forwards onClick', async () => {

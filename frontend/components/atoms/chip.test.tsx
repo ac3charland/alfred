@@ -27,3 +27,14 @@ describe('Chip', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Chip on touch', () => {
+  it('is at least 44px tall and shows a pressed state', () => {
+    render(<Chip>Repeat</Chip>);
+    expect(screen.getByRole('button', { name: 'Repeat' })).toHaveClass(
+      'touch:min-h-11',
+      'touch:min-w-11',
+      'active:opacity-80',
+    );
+  });
+});

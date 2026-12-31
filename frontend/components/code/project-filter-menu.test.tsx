@@ -141,3 +141,19 @@ describe('ProjectFilterMenu', () => {
     );
   });
 });
+
+describe('ProjectFilterMenu with a long name', () => {
+  it('truncates it inside the menu on touch', async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectFilterMenu
+        projects={PROJECTS}
+        selected={NONE}
+        onToggle={jest.fn()}
+        isFiltering={false}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /filter by project/i }));
+    expect(await screen.findByText('Alfred')).toHaveClass('touch:truncate');
+  });
+});

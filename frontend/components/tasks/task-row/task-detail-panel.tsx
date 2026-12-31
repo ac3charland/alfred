@@ -12,6 +12,8 @@ import {
   IntendedProjectChip,
   RepeatChip,
 } from '@/components/tasks/task-row/detail-chips';
+import { useAutosizeTextarea } from '@/lib/hooks/use-autosize-textarea';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import type { TaskPriority } from '@/lib/priority';
 import type { RecurrenceRule } from '@/lib/recurrence';
 import { isDispatched } from '@/lib/tasks/residency';
@@ -117,13 +119,25 @@ export function TaskDetailPanel({
     [],
   );
 
+  // On a phone the notes grow to fit, rather than scrolling inside a three-line box.
+  const notesRef = React.useRef<HTMLTextAreaElement>(null);
+  useAutosizeTextarea(notesRef, draftNotes, { enabled: useMediaQuery(TOUCH_QUERY) });
+
   const showChipRow = isTask || showRepeat || isCode;
 
   return (
     <div
       data-testid="task-detail-panel"
-      className="rounded-[13px] border border-border bg-card px-[18px] pb-[18px] pt-4 shadow-[0_0_28px_-10px_rgba(79,209,224,0.18)]"
-      style={{ marginLeft: metaLeft, marginRight: 8, marginTop: 2, marginBottom: 12 }}
+      // The depth indent is a variable so touch can drop it and use the width.
+      className="ml-(--meta-left) rounded-[13px] border border-border bg-card px-[18px] pb-[18px] pt-4 shadow-[0_0_28px_-10px_rgba(79,209,224,0.18)] touch:ml-2 touch:px-3"
+      style={
+        {
+          '--meta-left': metaLeft,
+          marginRight: 8,
+          marginTop: 2,
+          marginBottom: 12,
+        } as React.CSSProperties
+      }
     >
       {/* Chip row — the per-type field set, each an auto-saving picker. */}
       {showChipRow && (
@@ -179,11 +193,12 @@ export function TaskDetailPanel({
       <div className={showChipRow ? 'mt-4' : undefined}>
         <label
           htmlFor={`notes-${node.id}`}
-          className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.15em] text-[#5A677C]"
+          className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.15em] text-[#5A677C] touch:text-xs"
         >
           Notes
         </label>
         <Textarea
+          ref={notesRef}
           id={`notes-${node.id}`}
           aria-label="Notes"
           unstyled

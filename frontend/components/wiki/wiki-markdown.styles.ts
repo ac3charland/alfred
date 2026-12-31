@@ -8,6 +8,16 @@ import { cn } from '@/lib/utils';
  */
 
 /**
+ * How rendered markdown fits a phone, for the wiki's pages and the Reader's document viewer: long
+ * tokens wrap, and a wide table scrolls in place. Cells opt back out of `anywhere`, which would
+ * shrink their min-content and split words before the table ever scrolled.
+ */
+export const markdownWrapClass = cn(
+  'touch:[overflow-wrap:anywhere]',
+  'touch:[&_table]:block touch:[&_table]:overflow-x-auto touch:[&_table]:[overflow-wrap:normal]',
+);
+
+/**
  * The prose container. On a hash scroll the root's scroll padding clears the sticky top bar
  * (globals.css); a heading's own `scroll-mt-6` adds only a little breathing room below it.
  */
@@ -30,6 +40,7 @@ export const wikiProseClass = cn(
   '[&_table]:my-4 [&_table]:block [&_table]:overflow-x-auto [&_table]:text-sm',
   '[&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
   '[&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1',
+  markdownWrapClass,
 );
 
 /**

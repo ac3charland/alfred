@@ -21,6 +21,8 @@ const iconButtonVariants = cva(
     'focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-background',
     'transition-colors duration-100 motion-reduce:transition-none',
     'disabled:opacity-40 disabled:pointer-events-none',
+    // The box stays dense; on touch only the hit area grows.
+    'tap-target active:opacity-80',
   ),
   {
     variants: {

@@ -29,6 +29,39 @@ test.describe('the Wiki module shell', () => {
     ).toBeVisible();
   });
 
+  test('links the latest ingest PR at the top, on every wiki view', async ({ page, seed }) => {
+    const repo = { full_name: 'ac3charland/knowledge' };
+    await seed({
+      githubPulls: [
+        {
+          number: 9,
+          html_url: 'https://github.com/ac3charland/knowledge/pull/9',
+          state: 'open',
+          merged_at: null,
+          head: { ref: 'claude/schema-tweak', repo },
+        },
+        {
+          number: 8,
+          html_url: 'https://github.com/ac3charland/knowledge/pull/8',
+          state: 'open',
+          merged_at: null,
+          head: { ref: 'claude/ingest-20260101-0900', repo },
+        },
+      ],
+    });
+    await page.goto('/wiki');
+
+    const link = page.getByRole('link', { name: 'Latest ingest PR #8 · awaiting your review' });
+    await expect(link).toHaveAttribute('href', 'https://github.com/ac3charland/knowledge/pull/8');
+
+    await page
+      .getByRole('navigation', { name: 'Wiki' })
+      .getByRole('link', { name: 'Sources' })
+      .click();
+    await expect(page).toHaveURL(/\/wiki\/sources$/);
+    await expect(link).toBeVisible();
+  });
+
   test('lists the nav with its five links', async ({ page, seed }) => {
     await seed({});
     await page.goto('/wiki');

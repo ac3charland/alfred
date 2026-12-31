@@ -16,6 +16,8 @@ import {
   projectSuggestionDomId,
   rankProjectSuggestions,
 } from '@/lib/code/project-suggestions';
+import { useAutosizeTextarea } from '@/lib/hooks/use-autosize-textarea';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useProjects } from '@/lib/stores/code-store';
 import { useTaskActions } from '@/lib/stores/tasks-store';
 import type { Project } from '@/lib/types';
@@ -48,6 +50,8 @@ interface CaptureBoxProperties {
   onCapture?: () => void;
   /** Called when the user dismisses the compact input (Escape key). */
   onDismiss?: () => void;
+  /** Told whether the box holds unsent text, so its owner can avoid closing over a draft. */
+  onDraftChange?: (hasDraft: boolean) => void;
 }
 
 /**
@@ -67,8 +71,10 @@ export function CaptureBox({
   parseProjectPrefix = false,
   onCapture,
   onDismiss,
+  onDraftChange,
 }: CaptureBoxProperties) {
   const [value, setValue] = React.useState('');
+  const isTouch = useMediaQuery(TOUCH_QUERY);
   // Has the user typed during the current focus session? The serif prompt is a resting hint:
   // it shows only while the box is empty AND the user has not yet engaged, so it does NOT pop
   // back up after a capture clears the box (still focused) — only once focus leaves the box.
@@ -122,6 +128,11 @@ export function CaptureBox({
   // Keep the active row in range as the list shrinks under the cursor.
   const clampedIndex = suggestions.length === 0 ? 0 : Math.min(activeIndex, suggestions.length - 1);
   const activeSuggestion = suggestOpen ? suggestions[clampedIndex] : undefined;
+
+  const hasDraft = value.trim() !== '';
+  React.useEffect(() => {
+    onDraftChange?.(hasDraft);
+  }, [hasDraft, onDraftChange]);
 
   React.useEffect(() => {
     if (compact) {
@@ -205,41 +216,15 @@ export function CaptureBox({
     caretToEndReference.current = true;
   };
 
-  // Fit the box to what's typed (ALF-285). Resetting to `auto` first is what lets it shrink again:
-  // a textarea's scrollHeight never drops below the box it already occupies. The height is
-  // pinned in px rather than left to `rows`, so past the `max-h` cap in `captureTextareaClass`
-  // the textarea scrolls inside itself as it always did. The surface is held at its current
-  // height while measuring: the collapse would otherwise shorten the document mid-measure and
-  // the browser would clamp the page's scroll position, jumping a scrolled page. No-op in compact
-  // mode (no textarea).
-  const fitTextareaToContent = React.useCallback(() => {
-    const textarea = textareaReference.current;
-    const surface = surfaceReference.current;
-    if (textarea === null || surface === null) return;
-    surface.style.height = `${String(surface.offsetHeight)}px`;
-    textarea.style.height = 'auto';
-    textarea.style.height = `${String(textarea.scrollHeight)}px`;
-    surface.style.height = '';
-  }, []);
-
-  // Before paint, so a pasted or restored draft never flashes at the wrong height. A just-sent
-  // capture keeps the tall box until its ghost has flown: the ghost is anchored to the box, and on
-  // the centred landing screen shrinking it first would launch the send-off from a shifted top.
-  // Only the emptied box is held, so typing the next thought still fits at once.
-  const sendingOff = ghosts.length > 0;
-  React.useLayoutEffect(() => {
-    if (value === '' && sendingOff) return;
-    fitTextareaToContent();
-  }, [value, sendingOff, fitTextareaToContent]);
-
-  // A narrower window re-wraps a draft onto more lines without the value changing.
-  React.useEffect(() => {
-    if (compact) return;
-    globalThis.addEventListener('resize', fitTextareaToContent);
-    return () => {
-      globalThis.removeEventListener('resize', fitTextareaToContent);
-    };
-  }, [compact, fitTextareaToContent]);
+  // Fit the box to what's typed (ALF-285); past the `max-h` cap in `captureTextareaClass` the
+  // textarea scrolls inside itself. A just-sent capture keeps the tall box until its ghost has
+  // flown: the ghost is anchored to the box, and on the centred landing screen shrinking it first
+  // would launch the send-off from a shifted top. Only the emptied box is held, so typing the
+  // next thought still fits at once. No-op in compact mode (no textarea).
+  useAutosizeTextarea(textareaReference, value, {
+    held: value === '' && ghosts.length > 0,
+    enabled: !compact,
+  });
 
   // Placing the caret inline with `setValue` is clobbered by the re-render, so do it on the beat
   // after the new value commits — before paint, so the caret never flashes at the wrong offset.
@@ -313,6 +298,8 @@ export function CaptureBox({
           // contains-check alone would wrongly tear the box down before the submit fires.
           if (pressingSubmitReference.current) return;
           if (!e.currentTarget.contains(e.relatedTarget)) {
+            // On a phone the keyboard's Done and a stray tap both blur: keep what was typed.
+            if (isTouch && hasDraft) return;
             setValue('');
             onDismiss?.();
           }
@@ -326,6 +313,7 @@ export function CaptureBox({
             setValue(event_.target.value);
           }}
           onKeyDown={handleCompactKeyDown}
+          enterKeyHint="send"
           placeholder={placeholder}
           className="flex-1 px-3 py-1.5"
         />
@@ -341,12 +329,7 @@ export function CaptureBox({
           onClick={() => {
             pressingSubmitReference.current = false;
           }}
-          // A ≥44px tap target on mobile so a near-miss lands on "Add" and submits, rather than
-          // falling just outside it and blurring the input (which tears the compact box down
-          // before the submit fires). The button sits flush beside the flex-1 field, so this
-          // enlarges its REAL box (min-h-11) — an invisible overlay would collide with the
-          // field's focus ring. Back to the compact size at md+ where pointer devices don't need it.
-          className="min-h-11 shrink-0 text-accent-teal hover:bg-accent-teal/10 hover:text-accent-teal md:min-h-0"
+          className="shrink-0 text-accent-teal hover:bg-accent-teal/10 hover:text-accent-teal"
         >
           {isSaving ? <Spinner label="Saving" /> : 'Add'}
         </Button>
@@ -398,6 +381,7 @@ export function CaptureBox({
                 if (next !== '') setEngaged(true);
               }}
               onKeyDown={handleKeyDown}
+              enterKeyHint="send"
               rows={3}
               aria-label="Capture box"
               // Suggestions turn the box into a combobox; without them it stays a plain textbox,
@@ -419,7 +403,7 @@ export function CaptureBox({
                   {errorMessage}
                 </span>
               )}
-              <span className="text-xs text-muted-foreground/50 select-none">
+              <span className="text-xs text-muted-foreground/50 select-none touch:hidden">
                 Enter to capture · Shift+Enter for newline
               </span>
               <Button

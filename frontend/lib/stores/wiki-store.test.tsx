@@ -10,6 +10,7 @@ import {
   useWikiActions,
   useWikiConfig,
   useWikiCounts,
+  useWikiIngestPull,
   useWikiPageBody,
   useWikiPages,
   useWikiSync,
@@ -19,11 +20,13 @@ jest.mock('@/lib/api-client', () => ({
   fetchWikiPages: jest.fn(),
   fetchWikiPageBody: jest.fn(),
   searchWikiBodies: jest.fn(),
+  fetchWikiIngestPull: jest.fn(),
 }));
 
 const mockFetchPages = jest.mocked(api.fetchWikiPages);
 const mockFetchBody = jest.mocked(api.fetchWikiPageBody);
 const mockSearchBodies = jest.mocked(api.searchWikiBodies);
+const mockFetchIngest = jest.mocked(api.fetchWikiIngestPull);
 
 const STACKING = toWikiIndexRow(
   makeWikiPage('wiki/concepts/habit-stacking.md', { title: 'Habit stacking', blob_oid: 'b1' }),
@@ -54,6 +57,7 @@ function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
 
 beforeEach(() => {
   Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  mockFetchIngest.mockReset().mockResolvedValue({ pull: null });
 });
 
 describe('WikiProvider seeds', () => {
@@ -341,5 +345,71 @@ describe('useWikiPageBody', () => {
       'ready',
       'ready',
     ]);
+  });
+});
+
+function renderIngest(writable = true) {
+  mockFetchPages.mockResolvedValue({ pages: [STACKING], sync: SYNC });
+  return renderHook(() => ({ pull: useWikiIngestPull(), actions: useWikiActions() }), {
+    wrapper: ({ children }: { children: React.ReactNode }) => (
+      <WikiProvider initialPages={[]} initialSync={null} config={{ ...CONFIG, writable }}>
+        {children}
+      </WikiProvider>
+    ),
+  });
+}
+
+async function refresh(result: ReturnType<typeof renderIngest>['result']) {
+  // Async `act` drains the request's promise chain before returning.
+  await act(async () => {
+    result.current.actions.refresh();
+    await Promise.resolve();
+  });
+}
+
+describe('the latest ingest PR', () => {
+  const PULL = { number: 8, url: 'https://github.com/o/n/pull/8', state: 'open' as const };
+
+  it('is unknown until a refresh reads it, and dropped when a later one finds none', async () => {
+    mockFetchIngest.mockResolvedValueOnce({ pull: PULL });
+    const { result } = renderIngest();
+    expect(result.current.pull).toBeNull();
+
+    await refresh(result);
+    expect(result.current.pull).toEqual(PULL);
+
+    await refresh(result);
+    expect(result.current.pull).toBeNull();
+  });
+
+  it('keeps the last one when GitHub cannot be read', async () => {
+    mockFetchIngest.mockResolvedValueOnce({ pull: PULL });
+    mockFetchIngest.mockRejectedValueOnce(new Error('502'));
+    const { result } = renderIngest();
+
+    await refresh(result);
+    await refresh(result);
+
+    expect(mockFetchIngest).toHaveBeenCalledTimes(2);
+    expect(result.current.pull).toEqual(PULL);
+  });
+
+  it('does not hold the page index back while GitHub is slow', async () => {
+    mockFetchIngest.mockReturnValue(deferred<{ pull: null }>().promise);
+    const { result } = renderIngest();
+
+    await refresh(result);
+    await refresh(result);
+
+    expect(mockFetchPages).toHaveBeenCalledTimes(2);
+    expect(mockFetchIngest).toHaveBeenCalledTimes(1);
+  });
+
+  it('is never asked for on a deployment with no wiki token', async () => {
+    const { result } = renderIngest(false);
+
+    await refresh(result);
+
+    expect(mockFetchIngest).not.toHaveBeenCalled();
   });
 });

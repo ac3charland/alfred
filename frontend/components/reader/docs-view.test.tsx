@@ -192,6 +192,23 @@ describe('the list', () => {
   });
 });
 
+describe('a row on touch', () => {
+  it('takes back the row inset, so row text lines up with the heading', () => {
+    renderDocs([spec()]);
+    expect(screen.getByTestId('doc-row-collapse').parentElement).toHaveClass('touch:-mx-3');
+  });
+
+  it('gives the ticket link a hit area clear of the title’s', () => {
+    renderDocs([spec()]);
+    const [link] = within_(SPEC_TITLE).getAllByRole('link');
+    expect(link).toHaveClass('tap-target');
+    expect(within_(SPEC_TITLE).getByRole('button', { name: SPEC_TITLE })).toHaveClass(
+      'touch:mt-2',
+      'touch:min-h-11',
+    );
+  });
+});
+
 describe('marking read', () => {
   it('collapses the row, then moves it to the Read tab, and back again', async () => {
     const user = userEvent.setup();
@@ -326,6 +343,20 @@ describe('the viewer', () => {
     expect(within_(SPEC_TITLE).queryByText('Updated')).not.toBeInTheDocument();
     expect(screen.getByText('1 to read')).toBeInTheDocument();
     expect(mockApi.patchReaderDoc).toHaveBeenCalledTimes(1);
+  });
+
+  it('wraps long tokens and scrolls tables inside the screen on touch', async () => {
+    const user = userEvent.setup();
+    renderDocs([spec()]);
+    await user.click(within_(SPEC_TITLE).getByRole('button', { name: 'Read' }));
+
+    const markdown = await screen.findByTestId('spec-markdown');
+    expect(markdown.parentElement).toHaveClass(
+      'touch:[overflow-wrap:anywhere]',
+      'touch:[&_table]:block',
+      'touch:[&_table]:overflow-x-auto',
+      'touch:[&_table]:[overflow-wrap:normal]',
+    );
   });
 
   it('marks read and closes', async () => {

@@ -139,11 +139,11 @@ export function EpicBlock({
 
   return (
     <section aria-labelledby={headingId} className="rounded-xl border border-border bg-surface/50">
-      <h3 id={headingId} className="m-0 flex items-stretch">
+      <h3 id={headingId} className="m-0 flex items-stretch touch:flex-wrap">
         {editingTitle ? (
           /* When editing title: the disclosure chrome stays, with the shared inline editor in
              place of the name. */
-          <div className="flex flex-1 items-center gap-2 px-4 py-3">
+          <div className="flex flex-1 items-center gap-2 px-4 py-3 touch:min-w-0">
             {collapsed ? (
               <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
             ) : (
@@ -176,6 +176,7 @@ export function EpicBlock({
             aria-expanded={!collapsed}
             aria-controls={regionId}
             onClick={onToggleCollapse}
+            className="touch:min-w-0"
           >
             {collapsed ? (
               <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
@@ -185,8 +186,16 @@ export function EpicBlock({
             {epic.archived_at === null ? null : (
               <Archive size={14} className="shrink-0 text-muted-foreground" />
             )}
-            <span className="font-medium text-foreground">{epic.name}</span>
-            <span className="font-mono text-xs text-muted-foreground">{epic.ref}</span>
+            {/* Dissolved on desktop; on touch a box of its own, so the ref wraps whole below a
+                long name instead of squeezing it. */}
+            <span className="contents touch:flex touch:min-w-0 touch:flex-1 touch:flex-wrap touch:items-baseline touch:gap-x-2">
+              <span className="font-medium text-foreground touch:min-w-0 touch:[overflow-wrap:anywhere]">
+                {epic.name}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground touch:shrink-0 touch:whitespace-nowrap">
+                {epic.ref}
+              </span>
+            </span>
           </DisclosureToggle>
         )}
 
@@ -195,12 +204,15 @@ export function EpicBlock({
             an epic is holding blocked work — including while it is collapsed. It sits OUTSIDE the
             disclosure button so it survives the rename swap and stays out of the button's name. */}
         {blockedCount > 0 ? (
-          <Badge
-            variant="alert"
-            className="mr-2 shrink-0 self-center font-semibold uppercase tracking-wide"
-          >
-            {blockedCount} blocked
-          </Badge>
+          // On touch the badge takes its own line under the header, leaving the name the width.
+          <span className="contents touch:order-last touch:flex touch:basis-full touch:px-4 touch:pb-2">
+            <Badge
+              variant="alert"
+              className="mr-2 shrink-0 self-center font-semibold uppercase tracking-wide"
+            >
+              {blockedCount} blocked
+            </Badge>
+          </span>
         ) : null}
 
         {/* The "+" (new story) trigger sits immediately to the left of the 3-dot menu; both
@@ -210,7 +222,7 @@ export function EpicBlock({
             size="icon"
             variant="ghost"
             aria-label={`New story in ${epic.name}`}
-            className="h-7 w-7 shrink-0 self-center text-muted-foreground"
+            className="h-7 w-7 shrink-0 self-center text-muted-foreground touch:size-11"
             onClick={() => {
               setNewStoryOpen(true);
             }}
@@ -230,7 +242,7 @@ export function EpicBlock({
                 size="icon"
                 variant="ghost"
                 aria-label="Epic actions"
-                className="mr-2 h-7 w-7 shrink-0 self-center text-muted-foreground"
+                className="mr-2 h-7 w-7 shrink-0 self-center text-muted-foreground touch:size-11"
               >
                 <MoreHorizontal size={15} />
               </Button>

@@ -10,6 +10,7 @@ import { TextField } from '@/components/atoms/text-field';
 import { createCommPerson } from '@/lib/api-client';
 import type { CreatePersonInput } from '@/lib/api-client';
 import { useFormSubmit } from '@/lib/hooks/use-form-submit';
+import { TOUCH_QUERY } from '@/lib/hooks/use-media-query';
 import { useCommsSettingsActions } from '@/lib/stores/comms-settings-store';
 import type { CommMessage } from '@/lib/types';
 
@@ -42,7 +43,7 @@ interface AddSenderDialogProperties {
 /**
  * The form body, split out so it MOUNTS FRESH each time the dialog opens (Radix only renders
  * Content while open) — which resets the fields without a setState-in-effect and lets the name
- * field take focus on mount.
+ * field take focus on mount (see the touch exception below).
  */
 function AddSenderForm({
   message,
@@ -56,9 +57,13 @@ function AddSenderForm({
   const [priority, setPriority] = React.useState<Priority>('high');
   const nameRef = React.useRef<HTMLInputElement>(null);
 
+  // On touch a prefilled name is left alone: focusing it raises the keyboard over the priority
+  // choice and the submit button before anyone has asked to type.
+  const isPrefilled = (message.sender_name ?? '') !== '';
   React.useEffect(() => {
+    if (isPrefilled && globalThis.matchMedia(TOUCH_QUERY).matches) return;
     nameRef.current?.focus();
-  }, []);
+  }, [isPrefilled]);
 
   const handle = message.sender_handle;
   // An address is an address and everything else is a number — the same split the resolver
@@ -88,7 +93,7 @@ function AddSenderForm({
       <DialogTitle className="text-base font-semibold text-foreground">
         Add sender to people
       </DialogTitle>
-      <DialogDescription className="mt-1 text-sm text-muted-foreground">
+      <DialogDescription className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
         The classifier weighs who a message is from. Adding {handle} here is what makes the next one
         land differently.
       </DialogDescription>
@@ -99,6 +104,8 @@ function AddSenderForm({
           <TextField
             id="add-sender-name"
             ref={nameRef}
+            autoCapitalize="words"
+            autoComplete="off"
             value={name}
             onChange={(event) => {
               setName(event.target.value);
@@ -163,8 +170,10 @@ export function AddSenderDialog({ message, onOpenChange }: AddSenderDialogProper
       onOpenChange={onOpenChange}
       maxWidth="md"
       onOpenAutoFocus={(event) => {
-        // Focus the name field, not the close button Radix would otherwise pick.
+        // Not the close button Radix would otherwise pick. This only fires when the form left
+        // the name unfocused, and then the dialog itself takes focus.
         event.preventDefault();
+        if (event.target instanceof HTMLElement) event.target.focus();
       }}
     >
       {message !== undefined && <AddSenderForm message={message} onOpenChange={onOpenChange} />}

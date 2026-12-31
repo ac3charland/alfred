@@ -70,6 +70,7 @@ import type {
   ReaderPublication,
   ReaderPublicationListItem,
   WeeklyPlan,
+  WikiIngestPull,
   WikiPageBody,
   WikiSearchHit,
   WikiSeed,
@@ -960,6 +961,11 @@ export function sendDocActionItems(
  */
 export function fetchWikiPages(): Promise<WikiSeed> {
   return apiRequest<WikiSeed>('/api/wiki/pages');
+}
+
+/** The wiki repo's latest ingest PR, read from GitHub by the server; `null` when there is none. */
+export function fetchWikiIngestPull(): Promise<{ pull: WikiIngestPull | null }> {
+  return apiRequest<{ pull: WikiIngestPull | null }>('/api/wiki/ingest-pull');
 }
 
 /** One page's body, pinned to its blob id so the store can cache it per version. */

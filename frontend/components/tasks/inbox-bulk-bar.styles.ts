@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
  */
 export const bulkBarWrapperClass = cn(
   'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-4 md:pl-56',
+  'touch:pb-[max(1rem,env(safe-area-inset-bottom))]',
 );
 
 /**
@@ -22,6 +23,8 @@ export const bulkBarWrapperClass = cn(
  */
 export const bulkBarClass = cn(
   'pointer-events-auto flex flex-wrap items-center gap-2',
+  // Phone: the count and Done head a 2x2 grid of actions.
+  'max-md:grid max-md:grid-cols-2',
   'w-full rounded-xl border border-accent-teal px-3 py-2.5',
   'bg-surface/95 backdrop-blur-sm shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]',
 );
@@ -39,4 +42,13 @@ export const bulkBarStackClass = cn('flex w-full max-w-2xl flex-col gap-1.5');
 export const readinessLineClass = cn(
   'pointer-events-auto rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground',
   'bg-surface/95 backdrop-blur-sm shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]',
+);
+
+/**
+ * The in-flow room left for the floating bar. On touch the bar's height varies with its grid and
+ * the lines under it, so it follows the measured stack (`--bulk-bar-height`) instead.
+ */
+export const bulkBarSpacerClass = cn(
+  'h-20',
+  'touch:h-[calc(var(--bulk-bar-height,9rem)+env(safe-area-inset-bottom))]',
 );

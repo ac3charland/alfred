@@ -19,7 +19,8 @@ const CheckboxButton = React.forwardRef<HTMLButtonElement, CheckboxButtonPropert
       <button
         type={type ?? 'button'}
         className={cn(
-          'flex shrink-0 items-center justify-center rounded border',
+          // The box is per-site and small; on touch only its hit area grows.
+          'tap-target flex shrink-0 items-center justify-center rounded border',
           'focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal focus-visible:ring-offset-1 focus-visible:ring-offset-background',
           className,
         )}

@@ -128,3 +128,17 @@ describe('ToggleButton', () => {
     expect(button).not.toHaveClass('text-accent-red');
   });
 });
+
+describe('ToggleButton on touch', () => {
+  it('is at least 44px tall and shows a pressed state', () => {
+    render(
+      <ToggleButton pressed={false} onToggle={() => {}}>
+        Show
+      </ToggleButton>,
+    );
+    expect(screen.getByRole('button', { name: 'Show' })).toHaveClass(
+      'touch:min-h-11',
+      'active:opacity-80',
+    );
+  });
+});

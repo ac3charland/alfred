@@ -151,3 +151,11 @@ describe('InlineNoteField', () => {
     expect(editor()).not.toHaveAttribute('maxLength');
   });
 });
+
+describe('InlineNoteField on touch', () => {
+  it('shows the pencil without a hover, on a 44px trigger', () => {
+    setup();
+    expect(trigger()).toHaveClass('touch:min-h-11');
+    expect(trigger().querySelector('svg')).toHaveClass('touch:opacity-100');
+  });
+});
