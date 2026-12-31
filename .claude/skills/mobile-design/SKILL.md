@@ -93,6 +93,9 @@ stay put.
   `smallHitTargets`), and a long-text seed per module in `e2e/support/mobile-seed.ts`. The seed
   matters: short fixture text hides every overflow bug.
 - The probe measures each hit area's size, not whether neighbours overlap.
+- **Prove a sheet or dialog scrolls with a real swipe** (`swipeUp` in `e2e/support/touch.ts`).
+  `scrollIntoViewIfNeeded`, setting `scrollTop`, `mouse.wheel` and `.tap()`'s own auto-scroll all
+  move a list no finger can.
 - A unit test that needs the touch layout stubs `matchMedia` to answer `TOUCH_QUERY`.
 - Shoot phone screenshots with `isMobile: true, hasTouch: true`; a narrow desktop window doesn't
   match `(pointer: coarse)`.
