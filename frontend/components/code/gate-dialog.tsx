@@ -11,14 +11,10 @@ import { AddNewRow, OptionRow, ProjectPicker } from '@/components/code/project-p
 import { activeEpicsForProject } from '@/lib/code/epics';
 import { useFormSubmit } from '@/lib/hooks/use-form-submit';
 import { useCodeActions, useEpics, useProjects } from '@/lib/stores/code-store';
-import type { CodeStory, Epic, Project } from '@/lib/types';
+import type { CodeStory, Epic, FactoryCandidate, Project } from '@/lib/types';
 
 /** The item being admitted to the factory — the fields the optimistic card needs. */
-export interface GateItem {
-  id: string;
-  title: string;
-  notes: string | null;
-  source_url: string | null;
+export interface GateItem extends FactoryCandidate {
   /** The project pre-assigned at capture via a prefix, if any — pre-selects (and, in bulk, locks) the gate. */
   intendedProjectId: string | null;
   /** The pre-factory epic hint, if any — pre-selects the epic when the batch is unanimous, never locks it. */

@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
+import { ClaudeBadge } from '@/components/atoms/claude-badge';
 import { RecurrenceChip } from '@/components/atoms/recurrence-chip';
 import { DispatchReadyMark } from '@/components/tasks/dispatch-ready-mark';
 import { DueDateChip } from '@/components/tasks/due-date-chip';
@@ -62,8 +63,8 @@ interface RowMetaClusterProperties {
 }
 
 /**
- * The row's metadata cluster (Folder → Project → Epic → Due → Repeat → Priority → Subtask count →
- * Overdue count), shared by the ordinary row and the select-mode branch so the two can't drift. A
+ * The row's metadata cluster (Week plan → Claude → Folder → Project → Epic → Due → Repeat →
+ * Priority → Subtask count → Overdue count), shared by the ordinary row and the select-mode branch so the two can't drift. A
  * chip appears only when its field is set — filling an empty field is the detail panel's job —
  * and every label chip that renders is editable where it renders (when `editing` is present),
  * through the same store action the panel uses. Renders nothing at all when the row carries no
@@ -101,6 +102,8 @@ export function RowMetaCluster({
     // Load-bearing: a planned unclassified capture carries no other chip outside select mode, so
     // without this term its footer — and its only badge — would not render at all.
     showWeekPlanBadge ||
+    // Likewise: a filed ticket whose project was cleared carries nothing but this.
+    node.created_by_agent ||
     showFolderChip ||
     showProjectChip ||
     showEpicChip ||
@@ -122,6 +125,9 @@ export function RowMetaCluster({
           label naming what the row IS, before the chips that say when it is due and where it
           lives. */}
       {showWeekPlanBadge && <WeekPlanBadge />}
+
+      {/* Claude — a Claude session wrote this ticket, so it is read before it is trusted. */}
+      {node.created_by_agent && <ClaudeBadge />}
 
       {/* Folder — where the row would land (or already lives). Undispatched rows only. */}
       {showFolderChip && (

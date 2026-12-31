@@ -5,6 +5,7 @@ import {
   E2E_USER,
   INGEST_API_KEY,
   LEDGER_API_KEY,
+  MCP_API_KEY,
   MOCK_PORT,
   MOCK_URL,
   RESEARCH_DELIVERY_KEY,
@@ -34,6 +35,7 @@ const mockEnvironment: Record<string, string> = {
   SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_mock',
   INGEST_API_KEY,
   LEDGER_API_KEY,
+  MCP_API_KEY,
   // As on Vercel, so every tab return in the suite runs the real deployment check.
   VERCEL_DEPLOYMENT_ID: 'dpl_e2e',
   E2E_USER_EMAIL: E2E_USER.email,

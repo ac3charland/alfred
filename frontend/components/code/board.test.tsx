@@ -158,6 +158,8 @@ function makeStory(itemId: string, epicId: string, overrides: Partial<CodeStory>
     epic_ref: `ALF-${epicId}`,
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };

@@ -51,6 +51,8 @@ function makeStory(index: number, overrides: Partial<CodeStory> = {}): CodeStory
     epic_ref: null,
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     repo_owner: 'ac3charland',
     repo_name: 'alfred',
     source_url: null,

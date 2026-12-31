@@ -10,7 +10,7 @@ import { ProjectPicker } from '@/components/code/project-picker';
 import type { ConvertedEpic } from '@/lib/api-client';
 import { useFormSubmit } from '@/lib/hooks/use-form-submit';
 import { useCodeActions, useProjects } from '@/lib/stores/code-store';
-import type { Project } from '@/lib/types';
+import type { FactoryCandidate, Project } from '@/lib/types';
 
 /** The 1-deep parent being converted — the fields the epic takes over. */
 export interface EpicGateParent {
@@ -20,12 +20,7 @@ export interface EpicGateParent {
 }
 
 /** One child of the parent, in display order — each becomes a story. */
-export interface EpicGateChild {
-  id: string;
-  title: string;
-  notes: string | null;
-  source_url: string | null;
-}
+export type EpicGateChild = FactoryCandidate;
 
 interface EpicGateDialogProperties {
   open: boolean;

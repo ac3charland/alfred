@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/atoms/button';
+import { FiledByLink } from '@/components/atoms/filed-by-link';
 import { Textarea } from '@/components/atoms/textarea';
 import { DueDateChip } from '@/components/tasks/due-date-chip';
 import { PriorityChip } from '@/components/tasks/priority-chip';
@@ -124,6 +125,7 @@ export function TaskDetailPanel({
   useAutosizeTextarea(notesRef, draftNotes, { enabled: useMediaQuery(TOUCH_QUERY) });
 
   const showChipRow = isTask || showRepeat || isCode;
+  const showFiledBy = node.created_by_agent && node.source_session_id !== null;
 
   return (
     <div
@@ -189,8 +191,14 @@ export function TaskDetailPanel({
         </div>
       )}
 
+      {showFiledBy && (
+        <div className={showChipRow ? 'mt-3' : undefined}>
+          <FiledByLink ticket={node} />
+        </div>
+      )}
+
       {/* Notes — eyebrow label + an always-editable, auto-saving body. */}
-      <div className={showChipRow ? 'mt-4' : undefined}>
+      <div className={showChipRow || showFiledBy ? 'mt-4' : undefined}>
         <label
           htmlFor={`notes-${node.id}`}
           className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.15em] text-[#5A677C] touch:text-xs"

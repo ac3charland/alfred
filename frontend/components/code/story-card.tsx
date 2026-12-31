@@ -1,5 +1,6 @@
 'use client';
 
+import { ClaudeBadge } from '@/components/atoms/claude-badge';
 import { ClickableCard } from '@/components/atoms/clickable-card';
 import { LaunchButton } from '@/components/atoms/launch-button';
 import { ReviewPrChip } from '@/components/atoms/review-pr-chip';
@@ -82,6 +83,7 @@ export function StoryCard({ story, projectColor, onOpen, onOpenSession }: StoryC
             {story.ref}
           </StoryRef>
           <StoryKindBadge story={story} />
+          {story.created_by_agent === true && <ClaudeBadge />}
           {escape ? (
             <span
               className={cn(

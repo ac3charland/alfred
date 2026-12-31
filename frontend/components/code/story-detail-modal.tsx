@@ -3,6 +3,7 @@
 import { ChevronDown, Pencil } from 'lucide-react';
 import * as React from 'react';
 
+import { ClaudeBadge } from '@/components/atoms/claude-badge';
 import {
   DialogCloseButton,
   DialogTitle,
@@ -18,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/atoms/dropdown-menu';
 import { EditableTextField } from '@/components/atoms/editable-text-field';
+import { FiledByLink } from '@/components/atoms/filed-by-link';
 import { StoryRef } from '@/components/atoms/story-ref';
 import { StateChip } from '@/components/code/state-chip';
 import { ActionBar } from '@/components/code/story-detail/action-bar';
@@ -199,7 +201,8 @@ function DetailBody({
       {projectName} <span aria-hidden="true">›</span> <EpicBreadcrumb story={story} />
     </p>
   );
-  const prLinks = (
+  // Who filed the ticket sits with these, not under Sessions: those worked on the story.
+  const links = (
     <>
       {story.refinement_pr_url === null ? null : (
         <PrLink label="Refinement PR" url={story.refinement_pr_url} />
@@ -207,8 +210,14 @@ function DetailBody({
       {story.implementation_pr_url === null ? null : (
         <PrLink label={IMPLEMENTATION_PR_LABELS[kind]} url={story.implementation_pr_url} />
       )}
+      <FiledByLink ticket={story} />
     </>
   );
+
+  const hasLinks =
+    story.refinement_pr_url !== null ||
+    story.implementation_pr_url !== null ||
+    (story.created_by_agent === true && story.source_session_id !== null);
 
   if (layout === 'sheet') {
     return (
@@ -225,6 +234,7 @@ function DetailBody({
           </StoryRef>
           <StateChip state={story.factory_state} />
           <StoryKindBadge story={story} />
+          {story.created_by_agent === true && <ClaudeBadge />}
           <div className="ml-auto">
             <DialogCloseButton />
           </div>
@@ -235,9 +245,9 @@ function DetailBody({
             <EditableTitle story={story} className="text-xl" />
             {breadcrumb}
           </div>
-          {story.refinement_pr_url === null && story.implementation_pr_url === null ? null : (
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">{prLinks}</div>
-          )}
+          {hasLinks ? (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">{links}</div>
+          ) : null}
 
           <div className="mt-6 flex flex-col gap-2">
             <h3 className={SECTION_HEADING_CLASS.sheet}>Notes</h3>
@@ -298,6 +308,7 @@ function DetailBody({
             </StoryRef>
             <StateChip state={story.factory_state} />
             <StoryKindBadge story={story} />
+            {story.created_by_agent === true && <ClaudeBadge />}
           </div>
           <EditableTitle story={story} />
           {breadcrumb}
@@ -309,7 +320,7 @@ function DetailBody({
           refinement mark — the property that decides whether this story ever needs a spec. */}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">
         <PrimaryAction story={story} onOpenSession={onOpenSession} />
-        {prLinks}
+        {links}
         {kind === 'story' ? <RefinementMark story={story} /> : null}
       </div>
 

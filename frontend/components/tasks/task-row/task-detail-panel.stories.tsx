@@ -76,6 +76,8 @@ const BASE_NODE: ItemNode = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   children: [],
 };
 
@@ -174,6 +176,24 @@ export const CodeFieldsEmpty: Story = {
       ...BASE_NODE,
       title: 'Alfred should let me snooze an item until next week',
       item_type: 'code',
+    },
+    isTask: false,
+    isCode: true,
+    showRepeat: false,
+  },
+};
+
+/** A code item a Claude session filed: the session it came from is linked above its notes. */
+export const FiledByClaude: Story = {
+  args: {
+    node: {
+      ...BASE_NODE,
+      title: 'Bug: the weekly digest lists a completed task twice',
+      notes: 'The digest query joins on the series id, so a repeated task appears once per run.',
+      item_type: 'code',
+      intended_project_id: 'p-alf',
+      created_by_agent: true,
+      source_session_id: 'session_01Filed',
     },
     isTask: false,
     isCode: true,

@@ -8,6 +8,15 @@ export type ItemStatus = Database['public']['Enums']['item_status'];
 export type ItemPriority = Database['public']['Enums']['task_priority'];
 
 export type Item = Database['public']['Tables']['items']['Row'];
+/**
+ * What an item carries into the factory: the fields its story card shows before the next reload.
+ * Who filed it is among them because a story launched straight after dispatch builds its prompt
+ * from that card.
+ */
+export type FactoryCandidate = Pick<
+  Item,
+  'id' | 'title' | 'notes' | 'source_url' | 'created_by_agent' | 'source_session_id'
+>;
 export type ItemInsert = Database['public']['Tables']['items']['Insert'];
 export type ItemUpdate = Database['public']['Tables']['items']['Update'];
 

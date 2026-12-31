@@ -37,7 +37,7 @@ import { DEFAULT_TASK_SORT, type TaskSortMode, sortNodesBy } from '@/lib/tasks/t
 import { plannedRoots } from '@/lib/tasks/weekly-plan-tasks';
 import type { ItemNode } from '@/lib/tree';
 import { buildTree, collectSubtree, makeOptimisticItem, tempId } from '@/lib/tree';
-import type { Item, ItemType } from '@/lib/types';
+import type { FactoryCandidate, Item, ItemType } from '@/lib/types';
 
 /**
  * The optimistic next occurrence of a recurring task, or `null` when none should spawn
@@ -146,14 +146,6 @@ function classifyPatch(current: ItemType, next: ClassifyTarget): api.UpdateItemI
  */
 const WIKI_SEND_MAX = 50;
 
-/** The item fields a code dispatch hands the factory gate (the code store's own input shape). */
-interface CodeDispatchItem {
-  id: string;
-  title: string;
-  notes: string | null;
-  source_url: string | null;
-}
-
 interface TaskActions {
   /** Optimistically add a task (root or subtask), then reconcile with the saved row. */
   addTask: (input: AddTaskInput) => Promise<void>;
@@ -212,7 +204,7 @@ interface TaskActions {
    */
   dispatchItems: (
     ids: string[],
-    sendToCode: (item: CodeDispatchItem, projectId: string, epicId: string) => Promise<unknown>,
+    sendToCode: (item: FactoryCandidate, projectId: string, epicId: string) => Promise<unknown>,
   ) => Promise<string[]>;
   /**
    * Bulk move: file a set of tasks (each cascading its subtree) into a folder, or back to the
@@ -998,6 +990,8 @@ export function TasksProvider({
                       title: item.title,
                       notes: item.notes,
                       source_url: item.source_url,
+                      created_by_agent: item.created_by_agent,
+                      source_session_id: item.source_session_id,
                     },
                     projectId,
                     epicId,

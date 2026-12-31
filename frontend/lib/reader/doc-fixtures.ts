@@ -76,6 +76,8 @@ export function makeDocStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-0',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };

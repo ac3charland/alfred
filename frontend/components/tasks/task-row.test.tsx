@@ -90,6 +90,8 @@ const BASE_ITEM: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 const CHILD_ITEM: Item = {
@@ -6124,6 +6126,51 @@ describe('TaskRow — the Week plan badge (ALF-195)', () => {
     // there would be invalid HTML.
     expect(badge.tagName).toBe('SPAN');
     expect(badge.closest('button')).toHaveAttribute('aria-pressed');
+  });
+});
+
+/** A ticket a Claude session filed: what its Inbox row and details say about where it came from. */
+describe('TaskRow — a ticket a Claude session filed', () => {
+  const FILED_ITEM: Item = {
+    ...BASE_ITEM,
+    item_type: 'code',
+    created_by_agent: true,
+    source_session_id: 'session_01AbCd',
+  };
+  const BADGE = { name: 'Filed by a Claude session' };
+  const LINK = { name: 'Filed by Claude session' };
+
+  it('wears the badge in the Inbox, and in select mode', async () => {
+    const user = userEvent.setup();
+    renderSelectableInbox([FILED_ITEM]);
+    expect(screen.getByRole('img', BADGE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByRole('img', BADGE).closest('button')).toHaveAttribute('aria-pressed');
+  });
+
+  it('links its details to the filing session', async () => {
+    const user = userEvent.setup();
+    renderTasks([FILED_ITEM]);
+    await openDetails(user);
+
+    const link = screen.getByRole('link', LINK);
+    expect(link).toHaveAttribute('href', 'https://claude.ai/code/session_01AbCd');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('has no link when the session reported no id, or when the owner captured it', async () => {
+    const user = userEvent.setup();
+    const view = renderTasks([{ ...FILED_ITEM, source_session_id: null }]);
+    await openDetails(user);
+    expect(screen.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(screen.queryByRole('link', LINK)).not.toBeInTheDocument();
+    view.unmount();
+
+    renderTasks([{ ...BASE_ITEM, item_type: 'code' }]);
+    await openDetails(user);
+    expect(screen.queryByRole('img', BADGE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', LINK)).not.toBeInTheDocument();
   });
 });
 

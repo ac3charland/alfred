@@ -1,5 +1,5 @@
+import { ExternalAnchor } from '@/components/atoms/external-anchor';
 import { type DetailLayout, SECTION_HEADING_CLASS } from '@/components/code/story-detail/layout';
-import { ExternalAnchor } from '@/components/code/story-detail/pr-link';
 import { sessionLabel } from '@/lib/code/launch-lane';
 import { sessionUrl } from '@/lib/code/links';
 import { formatShortDateTime } from '@/lib/date-utils';

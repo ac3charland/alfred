@@ -46,6 +46,8 @@ const ITEM: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 const FILED = { folder_id: 'f1', dispatched_at: '2026-01-01T00:00:00Z' };
