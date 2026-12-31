@@ -44,6 +44,11 @@ function startRow(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
+/** A prompt pasted into the composer reaches the hook wrapped, so the hook finds no ref in it. */
+function pastedPrompt(body: string): string {
+  return `\n\n<pasted_content id="5088">\n${body}\n</pasted_content id="5088">\n`;
+}
+
 function usage(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     requests: 1,
@@ -160,6 +165,82 @@ describe('POST /api/code/sessions/record', () => {
       expect(response.status).toBe(200);
       expect(admin.rpc).toHaveBeenCalledWith('record_code_session', {
         p_row: { ...row, launch_lane: 'refinement' },
+      });
+    });
+
+    it.each([
+      [
+        'refinement',
+        'You are refining the ticket ALF-390. Produce a SPEC ONLY.',
+        'the first prompt',
+        'prompt',
+      ],
+      [
+        'spike',
+        'You are running a SPIKE for the ticket ALF-390. Produce a FINDINGS DOCUMENT ONLY.',
+        'the first prompt',
+        'prompt',
+      ],
+      [
+        'refinement',
+        'You are refining the ticket ALF-390. Produce a SPEC ONLY.',
+        'a later stop',
+        'stop',
+      ],
+    ])(
+      'reads the ref and %s lane out of a pasted launch on %s, storing the prompt as sent',
+      async (lane, opening, _when, event) => {
+        const admin = keyed();
+        const row = {
+          event,
+          session_id: 'session_01Pasted',
+          repo: 'ac3charland/alfred',
+          prompt: pastedPrompt(`ALF-390: Session links\n\n${opening}`),
+          warnings: [],
+        };
+
+        const response = await POST(post(row, withKey));
+
+        expect(response.status).toBe(200);
+        expect(admin.rpc).toHaveBeenCalledWith('record_code_session', {
+          p_row: { ...row, ref: 'ALF-390', launch_lane: lane },
+        });
+      },
+    );
+
+    it('records a pasted hand-written prompt by its ref, with no lane', async () => {
+      const admin = keyed();
+      const row = {
+        event: 'prompt',
+        session_id: 'session_01PastedByHand',
+        repo: 'ac3charland/alfred',
+        prompt: pastedPrompt('ALF-12: have a look at this'),
+        ref: null,
+        warnings: [],
+      };
+
+      await POST(post(row, withKey));
+
+      expect(admin.rpc).toHaveBeenCalledWith('record_code_session', {
+        p_row: { ...row, ref: 'ALF-12', launch_lane: null },
+      });
+    });
+
+    it('keeps the ref the hook sent', async () => {
+      const admin = keyed();
+      const row = {
+        event: 'prompt',
+        session_id: 'session_01HookRef',
+        repo: 'ac3charland/alfred',
+        prompt: 'ALF-12: then see ALF-13',
+        ref: 'ALF-99',
+        warnings: [],
+      };
+
+      await POST(post(row, withKey));
+
+      expect(admin.rpc).toHaveBeenCalledWith('record_code_session', {
+        p_row: { ...row, launch_lane: null },
       });
     });
 

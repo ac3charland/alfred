@@ -199,6 +199,15 @@ function htmlPreviewStep(project: Project): string {
 }
 
 /**
+ * The sentence the two document-writing prompts (refinement, spike) carry so their PR names the
+ * session that wrote it. It is the only link a document gets in a repo that doesn't record its
+ * sessions, and the Worker takes the LAST session URL of a description, hence "end with".
+ */
+function sessionLinkStep(): string {
+  return 'End the PR description with this session’s own link, `https://claude.ai/code/session_…`, on its own line (your `CLAUDE_CODE_REMOTE_SESSION_ID` with `cse_` replaced by `session_`).';
+}
+
+/**
  * The shepherd step every phase prompt carries, verbatim: how a session looks after its PR once
  * it's open. The shepherd skill owns the policy; the prompt points at it because by the time a
  * session is tempted to schedule a wakeup it has stopped discovering files on its own. The
@@ -335,6 +344,7 @@ export function buildRefinementUrl(project: Project, story: CodeStory): string {
     '',
     frontmatterBlock(ref, 'refinement', SPEC_PATH_PLACEHOLDER),
     '',
+    sessionLinkStep(),
     `5. ${htmlPreviewStep(project)}`,
     `6. Before opening the PR, confirm the spec is saved, \`spec-path\` above names that spec (not the placeholder), the preview link is there if the spec is HTML, and the block is reproduced exactly.`,
     shepherdStep(),
@@ -380,6 +390,7 @@ export function buildSpikeUrl(project: Project, story: CodeStory): string {
     '',
     frontmatterBlock(ref, 'spike', SPEC_PATH_PLACEHOLDER),
     '',
+    sessionLinkStep(),
     `6. ${htmlPreviewStep(project)}`,
     `7. Before opening the PR, confirm the findings document is saved, \`spec-path\` above names that document (not the placeholder), the preview link is there, and the block is reproduced exactly.`,
     `8. Once the PR is open, turn on auto-merge for it if the findings document is the only file it changes, so it merges when CI is green. If it changes anything else, leave auto-merge off and tell me.`,
