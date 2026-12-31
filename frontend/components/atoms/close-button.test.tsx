@@ -81,7 +81,7 @@ describe('CloseButton', () => {
       'leading-none',
       'touch:h-11',
       'touch:w-11',
-      'touch:text-2xl',
+      'touch:text-4xl',
     );
     expect(button.className).not.toContain('md:');
   });
