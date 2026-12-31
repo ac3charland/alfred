@@ -1,8 +1,5 @@
 import { gitHubClient } from './github.ts';
 
-/** What GitHub sends for an absent value. The package bans the literal. */
-const NONE: unknown = JSON.parse('null');
-
 interface Request {
   url: string;
   method: string | undefined;
@@ -34,36 +31,15 @@ function client(respond: (url: string) => unknown, status = 200) {
 
 describe('gitHubClient', () => {
   it('reads every page of open pull requests into the base branch', async () => {
-    const all = Array.from({ length: 101 }, (_, index) => ({
-      number: index + 1,
-      head: { ref: 'b', repo: { full_name: 'o/r' } },
-      auto_merge: NONE,
-    }));
+    const all = Array.from({ length: 101 }, (_, index) => ({ number: index + 1, title: 't' }));
     const { github, requests } = client((url) =>
       url.endsWith('&page=1') ? all.slice(0, 100) : all.slice(100),
     );
     const pulls = await github.openPulls();
     expect(pulls).toHaveLength(101);
-    expect(pulls.at(-1)?.number).toBe(101);
+    expect(pulls.at(-1)).toEqual({ number: 101 });
     expect(requests).toHaveLength(2);
     expect(requests[0]?.url).toContain('state=open&base=main');
-  });
-
-  it('reads the head branch, whether it is in this repository, and whether auto-merge is on', async () => {
-    const { github } = client(() => [
-      {
-        number: 1,
-        head: { ref: 'a', repo: { full_name: 'o/r' } },
-        auto_merge: { method: 'merge' },
-      },
-      { number: 2, head: { ref: 'b', repo: { full_name: 'x/r' } }, auto_merge: NONE },
-      { number: 3, head: { ref: 'c', repo: NONE }, auto_merge: NONE },
-    ]);
-    await expect(github.openPulls()).resolves.toEqual([
-      { number: 1, branch: 'a', sameRepo: true, autoMerge: true },
-      { number: 2, branch: 'b', sameRepo: false, autoMerge: false },
-      { number: 3, branch: 'c', sameRepo: false, autoMerge: false },
-    ]);
   });
 
   it('takes the newest conclusion, and none when the commit has no such check', async () => {
