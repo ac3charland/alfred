@@ -3,12 +3,13 @@
  * in a bottom sheet. Geometry, the menu-to-sheet focus hand-off and dragging need a layout
  * engine, so those live in e2e/mobile-pickers.spec.ts.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import * as apiClient from '@/lib/api-client';
 import { pinClock } from '@/lib/pin-clock';
 import type { TaskScope } from '@/lib/stores/tasks-store';
+import { useTaskActions } from '@/lib/stores/tasks-store';
 import { renderWithProviders } from '@/lib/test-utils';
 import type { Epic, Folder, Item, Project } from '@/lib/types';
 
@@ -299,6 +300,32 @@ async function openDetails(user: User) {
   await user.click(await screen.findByRole('menuitem', { name: 'Open details' }));
   return screen.findByTestId('task-detail-panel');
 }
+
+describe('a sheet whose field goes away', () => {
+  it('closes, rather than offering values the row can no longer take', async () => {
+    const user = userEvent.setup();
+    const takeActions = jest.fn<undefined, [ReturnType<typeof useTaskActions>]>();
+    function Actions() {
+      takeActions(useTaskActions());
+      return null;
+    }
+    renderWithProviders(
+      <>
+        <TaskList scope={{ type: 'inbox' }} />
+        <Actions />
+      </>,
+      { folders: [FOLDER], tasks: [BASE_ITEM], projects: [PROJECT], epics: [EPIC] },
+    );
+    await openFromMenu(user, 'Priority…', 'Priority');
+
+    // Reclassified from under the open sheet: a knowledge row has no priority.
+    act(() => {
+      void takeActions.mock.lastCall?.[0].classifyItem(BASE_ITEM.id, 'knowledge');
+    });
+
+    await expectSheetGone();
+  });
+});
 
 describe('row and detail chips on touch', () => {
   it.each([
