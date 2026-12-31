@@ -136,3 +136,12 @@ describe('Calendar on touch', () => {
     }
   });
 });
+
+describe('Calendar filling its container', () => {
+  it('takes the full width, at every pointer, only when asked to', () => {
+    const { container } = render(<Calendar selected={null} onSelect={jest.fn()} fill />);
+
+    expect(container.firstElementChild).toHaveClass('w-full', 'touch:w-full');
+    expect(container.firstElementChild).not.toHaveClass('w-64', 'touch:w-[21.5rem]');
+  });
+});

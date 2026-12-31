@@ -10,6 +10,7 @@ import { RecurrenceEditor } from '@/components/tasks/recurrence/recurrence-edito
 import { activeEpicsForProject } from '@/lib/code/epics';
 import { projectBadgeClasses, projectChipClasses, projectColorFor } from '@/lib/code/project-color';
 import { todayISODate } from '@/lib/date-utils';
+import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import {
   REPEAT_PRESETS,
   type RecurrencePreset,
@@ -58,6 +59,7 @@ export function RepeatChip({ rule, dueDate, onChange }: RepeatChipProperties) {
           </Chip>
         }
         value={activePreset}
+        sheetTitle="Repeat"
         options={[
           ...REPEAT_PRESETS.map((preset) => ({ value: preset.value, label: preset.label })),
           { value: 'custom', label: 'Custom…' },
@@ -154,6 +156,7 @@ export function FolderChip({
         value={folderId}
         options={folderOptions(folders, allowClear ? 'No folder' : undefined)}
         onSelect={onSelect}
+        sheetTitle="Folder"
       />
     );
   }
@@ -169,6 +172,7 @@ export function FolderChip({
       value={folder?.id ?? null}
       options={folderOptions(folders, allowClear ? 'No folder' : undefined)}
       onSelect={onSelect}
+      sheetTitle="Folder"
     />
   );
 }
@@ -207,6 +211,7 @@ export function IntendedProjectChip({ projectId, onSelect }: IntendedProjectChip
       value={project?.id ?? null}
       options={projectOptions(projects, 'No project')}
       onSelect={onSelect}
+      sheetTitle="Project"
     />
   );
 }
@@ -243,6 +248,7 @@ export function IntendedEpicChip({
   const epic = epics.find((e) => e.id === epicId);
   const epicsForProject = activeEpicsForProject(epics, projectId);
   const color = projectColorFor(projects, projectId);
+  const isTouch = useMediaQuery(TOUCH_QUERY);
 
   if (size === 'compact') {
     // The row form renders only when an epic is set, beside the project chip.
@@ -269,14 +275,16 @@ export function IntendedEpicChip({
           </Badge>
         }
         value={epicId}
-        // The badge still shows an archived hint, which the list no longer offers — so give it the
-        // clear entry, or a project with no active epic left opens an empty popover.
+        // On touch the sheet lists what the menu and the detail chip list, clear entry included.
+        // The popover leaves it out, except for an archived hint, which the list no longer
+        // offers: without it a project with no active epic left opens an empty popover.
         options={epicOptions(
           epicsForProject,
-          epic.archived_at === null ? undefined : 'No epic',
+          isTouch || epic.archived_at !== null ? 'No epic' : undefined,
           epicId,
         )}
         onSelect={onSelect}
+        sheetTitle="Epic"
       />
     );
   }
@@ -311,6 +319,7 @@ export function IntendedEpicChip({
       value={epic?.id ?? null}
       options={epicOptions(epicsForProject, 'No epic', epic?.id ?? null)}
       onSelect={onSelect}
+      sheetTitle="Epic"
     />
   );
 }

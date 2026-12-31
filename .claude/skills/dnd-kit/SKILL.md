@@ -240,6 +240,10 @@ keyboard-focus + a11y floor with almost no work. To get them you must:
   collapsing the editor. The custom sensors omit the `activatorNode` check (alfred sets no
   `setActivatorNodeRef`), so the interactive guard is the only thing standing between a control
   and an accidental lift; any new draggable-row controls inherit the protection for free.
+- **A portalled overlay rendered inside a row still drags the row.** React events bubble through
+  portals to the sensors, so stop `mousedown`, `touchstart` and `keydown` in a wrapper around it
+  (`PickerSheet`). Test it on a row that can drag (not a code root), or "starts no drag" passes
+  with the guard removed.
 - **A single `PointerSensor` can't behave differently for mouse vs touch** — its one
   `activationConstraint` applies to every input. A `{ distance: 8 }` threshold is right for a
   mouse but wrong for touch: a scroll swipe crosses 8px instantly, so the sensor activates a drag
