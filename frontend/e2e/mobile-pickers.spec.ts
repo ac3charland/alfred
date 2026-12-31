@@ -16,7 +16,7 @@ import {
   pickerSeed,
 } from './support/picker-seed';
 import { sampleDuring } from './support/probe';
-import { createTouch } from './support/touch';
+import { createTouch, swipeUp } from './support/touch';
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -53,28 +53,9 @@ async function openFromMenu(page: Page, title: string, entry: string, sheetName:
   return sheet;
 }
 
-/**
- * Drag a finger up the sheet's list, then wait for the list to come to rest. Only a real swipe
- * proves it scrolls: `scrollIntoViewIfNeeded` moves a list that no finger can.
- */
-async function swipeUpList(page: Page, sheet: Locator) {
-  const list = sheet.getByRole('button', { name: 'No epic' }).locator('xpath=..');
-  const box = await boxOf(list);
-  const x = box.x + box.width / 2;
-  const touch = await createTouch(page);
-  await touch.down(x, box.y + box.height - 20);
-  await touch.move(x, box.y + 20, 15);
-  await touch.up();
-  let previous = -1;
-  await expect
-    .poll(async () => {
-      const top = await list.evaluate((element) => element.scrollTop);
-      const resting = top === previous;
-      previous = top;
-      return resting;
-    })
-    .toBe(true);
-  return previous;
+/** A finger swipe up the sheet's list, returning how far down it now is. */
+function swipeUpList(page: Page, sheet: Locator) {
+  return swipeUp(page, sheet.getByRole('button', { name: 'No epic' }).locator('xpath=..'));
 }
 
 /** A tap on the dimmed area, well above any sheet. */

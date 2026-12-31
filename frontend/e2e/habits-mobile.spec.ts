@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { localDaysAgo, localToday, makeHabit, makeHabitEntry } from './support/constants';
 import { expect, test } from './support/fixtures';
 import { sampleDuring } from './support/probe';
+import { swipeUp } from './support/touch';
 
 /**
  * Logging a habit day on a phone: thumb-sized squares, and an editor that rises as a bottom sheet
@@ -270,7 +271,7 @@ test.describe('a habit with more criteria than fit', () => {
     // The last criterion is below the fold, one scroll of the rows away.
     const last = sheet.getByRole('group', { name: 'Criterion 8' });
     await expect(last).not.toBeInViewport();
-    await last.scrollIntoViewIfNeeded();
+    expect(await swipeUp(page, sheet.locator('.overflow-y-auto'))).toBeGreaterThan(0);
     await expect(last).toBeInViewport();
     await expect(done).toBeInViewport();
   });
