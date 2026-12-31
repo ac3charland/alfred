@@ -66,6 +66,19 @@ await page.getByRole('textbox', { name: /notes/i }).first().fill(`${NOTES} Seen 
 await page.getByRole('textbox', { name: /notes/i }).first().blur();
 await page.waitForTimeout(1000);
 console.log(`after editing its notes: ${await flag()}`);
+const { id } = (await storedItems()).find((stored) => stored.title === TITLE);
+const cleared = await page.evaluate(
+  async (url) =>
+    (
+      await fetch(url, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ priority: 'high', created_by_agent: false, source_session_id: null }),
+      })
+    ).status,
+  `/api/items/${id}`,
+);
+console.log(`after a signed-in PATCH that sets a priority and tries to clear both (${cleared}): ${await flag()}`);
 await row(TITLE).getByRole('button', { name: 'More actions' }).click();
 await page.getByRole('menuitem', { name: 'Dispatch', exact: true }).click();
 await page.getByText(/created alf-401/i).waitFor();

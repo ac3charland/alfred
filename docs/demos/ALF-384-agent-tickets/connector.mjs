@@ -95,6 +95,13 @@ await seed(
   [{ title: 'A task, not a code ticket', item_type: 'task' }],
 );
 await call(client, 'file_code_ticket', { project: 'ALF', title: TITLE, notes: NOTES });
+const inTable = await (await fetch(`${process.env.MOCK_URL}/__mock__/state`)).json();
+console.log('In the database:');
+for (const item of inTable.items) {
+  const code = inTable.codeItems.find((row) => row.item_id === item.id);
+  console.log(`  ${item.item_type}, ${code ? `${code.ref} ${code.factory_state}` : 'undispatched'}: ${item.title}${item.notes ? ` (notes: ${clip(item.notes)})` : ''}`);
+}
+console.log('What list_open_code_tickets returns for ALF:');
 console.log(await call(client, 'list_open_code_tickets', { project: 'ALF' }));
 
 heading('A listing of more than 200');

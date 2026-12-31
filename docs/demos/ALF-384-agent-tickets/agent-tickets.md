@@ -23,7 +23,7 @@ Spec: [ALF-384](../../specs/archive/ALF-384.html)
 | AC5 · a title already open, or already filed by the session, isn't filed again | [The connector](#the-connector), *Not filed twice* |
 | AC6 · the 31st filing in 24 hours is refused | [The connector](#the-connector), *The daily ceiling* |
 | AC7 · the list holds title, ref and state of that project's open tickets only | [The connector](#the-connector), *What a listing shows* |
-| AC8 · the mark survives edits and dispatch; no other route sets it | [The prompts](#the-prompts), first lines (edit, dispatch); [The connector](#the-connector), *No other route can set the flag* |
+| AC8 · the mark survives edits and dispatch; no other route sets or clears it | [The prompts](#the-prompts), first lines (edit, clear attempt, dispatch); [The connector](#the-connector), *No other route can set the flag* |
 | AC9 · the badge on a flagged Inbox row, alone and in select mode | [The Inbox](#the-inbox) |
 | AC10 · its details link the filing session, or nothing without a session id | [The details](#the-details) |
 | AC11 · the badge and link on the story's card and detail | [The story](#the-story) |
@@ -127,6 +127,14 @@ session_id="session_01/../../evil"
   → ERROR Input validation error: Invalid arguments for tool file_code_ticket: session_id: must look like cse_… or session_…  [rows written: 0]
 
 === What a listing shows
+In the database:
+  task, undispatched: A task, not a code ticket
+  code, ALF-391 ready_for_dev: Bug: Snoozed items reappear a day early
+  code, ALF-392 needs_refinement: Group the digest by project (notes: Private notes)
+  code, ALF-380 done: Bug: The search box keeps its last query
+  code, RPL-9 ready_for_dev: Another project’s story
+  code, undispatched: Bug: The weekly digest lists a completed task twice (notes: The digest query joins on the series id,… (81 characters))
+What list_open_code_tickets returns for ALF:
 inbox             —        Bug: The weekly digest lists a completed task twice
 ready_for_dev     ALF-391  Bug: Snoozed items reappear a day early
 needs_refinement  ALF-392  Group the digest by project
@@ -177,7 +185,7 @@ The first row, dispatched as ALF-401: its card, then its detail, where the filin
 
 ## The prompts
 
-This is the run that took the screenshots above. It checks the stored mark after an edit and after the dispatch, then clicks each launch button and reads the prompt off the tab it opens. The owner's own bug is there to compare.
+This is the run that took the screenshots above. It checks the stored mark after an edit, after a request that tries to clear it, and after the dispatch, then clicks each launch button and reads the prompt off the tab it opens. The owner's own bug is there to compare.
 
 ```bash
 docs/demos/ALF-384-agent-tickets/with-app.sh screens.mjs
@@ -186,6 +194,7 @@ docs/demos/ALF-384-agent-tickets/with-app.sh screens.mjs
 ```output
 Filed in the Inbox of ALF. It has no ref until it is dispatched.
 after editing its notes: created_by_agent=true source_session_id=session_01Demo
+after a signed-in PATCH that sets a priority and tries to clear both (200): created_by_agent=true source_session_id=session_01Demo
 after dispatching it as ALF-401: created_by_agent=true source_session_id=session_01Demo
 
 === refinement: how it ends
@@ -261,9 +270,9 @@ cd .claude/skills && for s in adversarial-review implement-spec bug implement-ep
 --
 - **Keep the blast radius small.** The fix covers this defect and whatever else is broken for the
   same reason — nothing more. Found an adjacent bug? It's a new story, not a bigger diff: file it
-  once verified, where you have `file_code_ticket`, and tell the human. Refactors that "clean up while we're in here" hide the fix from its reviewer.
+  once verified, where you have `file_code_ticket`, and tell the human. Refactors that "clean up while
+  we're in here" hide the fix from its reviewer.
 - **Nothing to archive.** There's no committed spec behind a bug, so — unlike an implementation
-  PR — nothing is git-moved into `docs/specs/archive/`, and the `alfred-frontmatter` check has no
 == implement-epic
 
 A **verified bug outside this epic** is different: file it with the alfred connector's
