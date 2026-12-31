@@ -5,8 +5,9 @@
  */
 import type { Locator, Page } from '@playwright/test';
 
-import type { SeedState } from './support/constants';
+import { type SeedState, localDaysAgo, localToday, makeHabit } from './support/constants';
 import { expect, test } from './support/fixtures';
+import { VISIBLE_ABOVE_KEYBOARD_PX, fakeIosKeyboard } from './support/keyboard';
 import {
   type HitAllowance,
   pastRightEdge,
@@ -93,6 +94,11 @@ async function expectOnScreen(page: Page, overlay: Locator): Promise<void> {
     expect(box.bottom).toBeLessThanOrEqual(viewport.height + 0.5);
     expect(box.reachable).toBe(true);
   }).toPass();
+}
+
+async function bottomOf(overlay: Locator): Promise<number | null> {
+  const box = await overlay.boundingBox();
+  return box === null ? null : Math.round(box.y + box.height);
 }
 
 test.describe('phone, portrait', () => {
@@ -224,12 +230,7 @@ for (const reading of [0, 470]) {
       const expectAtRest = async (name?: string) => {
         const overlay = page.getByRole('dialog', name === undefined ? {} : { name });
         await expectOnScreen(page, overlay);
-        await expect
-          .poll(async () => {
-            const box = await overlay.boundingBox();
-            return box === null ? null : Math.round(box.y + box.height);
-          })
-          .toBe(844);
+        await expect.poll(() => bottomOf(overlay)).toBe(844);
       };
 
       await test.step('row picker sheet', async () => {
@@ -254,6 +255,57 @@ for (const reading of [0, 470]) {
     });
   });
 }
+
+test.describe('phone, with the keyboard up', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // The tap takes focus off the field before it clicks: a surface that dropped at once would
+  // leave the finger over something else.
+  for (const button of ['Cancel', 'Create']) {
+    test(`a form lifts clear of it, and one tap on ${button} lands`, async ({ page, seed }) => {
+      await fakeIosKeyboard(page);
+      await seed(tasksAndCodeSeed());
+      await page.goto(`/code/${P_ALF}`);
+      await page.getByRole('button', { name: /^New story in Communication/ }).tap();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('textbox').first().fill('Typed on a phone');
+      await expect.poll(() => bottomOf(dialog)).toBe(VISIBLE_ABOVE_KEYBOARD_PX);
+
+      await dialog.getByRole('button', { name: button }).tap();
+      await expect(dialog).toBeHidden();
+    });
+  }
+
+  test('a bottom sheet lifts clear of it, comes down after, and one tap on Done lands', async ({
+    page,
+    seed,
+  }) => {
+    await fakeIosKeyboard(page);
+    await seed({
+      habits: [
+        makeHabit('Water', {
+          started_on: localDaysAgo(30),
+          criteria: [
+            { key: 'glasses', label: 'Glasses', kind: 'count', target: 3, comparator: 'gte' },
+          ],
+        }),
+      ],
+    });
+    await page.goto('/habits');
+    await page.locator(`[data-date="${localToday()}"] button`).tap();
+    const sheet = page.getByRole('dialog', { name: /Water/ });
+    const count = sheet.getByLabel('Glasses', { exact: true });
+    await count.tap();
+    await expect.poll(() => bottomOf(sheet)).toBe(VISIBLE_ABOVE_KEYBOARD_PX);
+    await count.blur();
+    await expect.poll(() => bottomOf(sheet)).toBe(844);
+
+    await count.tap();
+    await expect.poll(() => bottomOf(sheet)).toBe(VISIBLE_ABOVE_KEYBOARD_PX);
+    await sheet.getByRole('button', { name: 'Done' }).tap();
+    await expect(sheet).toBeHidden();
+  });
+});
 
 test.describe('phone, landscape', () => {
   // Wider than the md breakpoint: only the coarse pointer says this is a phone.
