@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-390 — Session links for pasted launches</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:has([value=today]:checked) [data-opt=after],#p1:has([value=after]:checked) [data-opt=today],
+#p2:has([value=today]:checked) [data-opt=after],#p2:has([value=after]:checked) [data-opt=today]{display:none}
+
+/* Tokens from frontend/app/globals.css; row chrome from post-row.styles.ts and button.tsx. */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;
+  src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+.app{--bg:#0a0e17;--fg:#e8edf5;--surface:#0f1626;--line:#1e2a3f;--mfg:#8a96a8;
+  --green:#34d399;--blue:#60a5fa;
+  background:var(--bg);color:var(--fg);overflow:hidden;padding:14px;
+  font:400 .875rem/1.5 Geist,system-ui,sans-serif}
+.app .x-row{border:1px solid transparent;border-radius:.5rem;padding:.5rem .75rem}
+.app .x-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .5rem;font-size:.75rem;color:var(--mfg)}
+.app .x-ref{font-weight:600;color:var(--green)}
+.app .x-review{border-radius:999px;padding:.125rem .5rem;background:rgb(245 158 11/.15);color:#fbbf24}
+.app .x-title{margin-top:.375rem;font:400 1.125rem/1.375 Georgia,"Times New Roman",serif}
+.app .x-gist{margin-top:.25rem;line-height:1.625}
+.app .x-verbs{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.5rem}
+.app .x-btn{display:inline-flex;align-items:center;gap:.375rem;height:2rem;padding:0 .75rem;border-radius:.25rem;border:1px solid transparent;font-size:.75rem;font-weight:500;white-space:nowrap}
+.app .x-outline{border-color:var(--line)}
+.app .x-link{border-color:rgb(96 165 250/.4);background:rgb(96 165 250/.1);color:var(--blue)}
+.app .x-quiet{color:var(--mfg)}
+.app .x-new{outline:1px dashed #4fd1e0;outline-offset:2px}
+.app svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app .x-card{background:var(--surface);border:1px solid var(--line);border-radius:.5rem;padding:1rem 1.25rem}
+.app .x-h{font-size:.75rem;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--mfg);margin-bottom:.5rem}
+.app .x-anchor{display:inline-flex;align-items:center;gap:.375rem;color:var(--blue)}
+.app .x-anchor small{font-size:.75rem;color:var(--mfg)}
+.app .x-stack{display:flex;flex-direction:column;align-items:flex-start;gap:.375rem}
+.app .x-gap{margin-top:1.25rem}
+.sample{margin:0;padding:14px;background:var(--paper);white-space:pre-wrap;overflow-wrap:anywhere;font:.8125rem/1.55 var(--f-mono)}
+.sample mark{background:color-mix(in srgb,var(--teal) 18%,transparent);color:inherit}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>390</span><span class="sep"> — </span><span class="ttl">Session links for pasted launches</span></h1>
+  <p class="change" id="change">A session you start by pasting the launch prompt gets its link again, on spec and spike rows and on the ticket.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>Fix sessions already recorded without one?</h3>
+      <p class="pick">Yes, a one-time migration fills only the blanks</p>
+      <p class="why">Their prompts are stored, so nothing is guessed.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>What about repos that don’t record sessions?</h3>
+      <p class="pick">Spec and spike prompts ask for the link in the PR</p>
+      <p class="why">It’s their only source, and refinement PRs usually omit it.</p></li>
+  </ol>
+  <p class="legend"><span class="m-prop">→ proposed</span>: my call. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="today">Today</label>
+      <label><input type="radio" name="p1" value="after" checked>After</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="A spec row in Specs and spikes; after the fix it ends with a Refinement session link">
+        <div data-opt="today"><div class="x-row">
+            <div class="x-meta"><span class="x-ref">ALF-390</span><span>Dec 30</span><span class="x-review">In review</span></div>
+            <div class="x-title">Session links for pasted launches</div>
+            <div class="x-gist">A session started from a pasted prompt is linked from its spec row and its ticket.</div>
+            <div class="x-verbs"><span class="x-btn x-outline">Read</span><span class="x-btn x-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Review PR</span><span class="x-btn x-outline">Mark read</span><span class="x-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg> Add to Inbox</span></div>
+          </div></div>
+        <div data-opt="after"><div class="x-row">
+            <div class="x-meta"><span class="x-ref">ALF-390</span><span>Dec 30</span><span class="x-review">In review</span></div>
+            <div class="x-title">Session links for pasted launches</div>
+            <div class="x-gist">A session started from a pasted prompt is linked from its spec row and its ticket.</div>
+            <div class="x-verbs"><span class="x-btn x-outline">Read</span><span class="x-btn x-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Review PR</span><span class="x-btn x-outline">Mark read</span><span class="x-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg> Add to Inbox</span><span class="x-btn x-quiet x-new">Refinement session <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7"/></svg></span></div>
+          </div></div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>Specs &amp; spikes: the existing link now appears. The dashed outline marks what returns and isn’t drawn in the app.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p2" value="today">Today</label>
+      <label><input type="radio" name="p2" value="after" checked>After</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The ticket detail; after the fix it has a Sessions section listing the refinement session">
+        <div class="x-card">
+          <div data-opt="after"><div class="x-h">Sessions</div><div class="x-anchor x-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Refinement session <small>Dec 30, 5:01 PM</small></div><div class="x-gap"></div></div>
+          <div class="x-h">Pull requests</div>
+          <div class="x-anchor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg> Refinement PR</div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>The ticket’s detail, trimmed to two sections.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p3">
+    <div class="mount">
+      <pre class="sample">…the description the session wrote…
+
+```alfred
+alfred-ticket: ALF-390
+phase: refinement
+spec-path: docs/specs/ALF-390.html
+```
+
+<mark>https://claude.ai/code/session_01TACCG8NheQDdgbRkjJpgeJ</mark></pre>
+    </div>
+    <figcaption><b>Plate III.</b>The end of a spec or spike PR description (D2).</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>A link inside the document viewer, or a new “Ask Claude” session. You picked the missing row links.</p>
+</section>
+
+<section class="sec" id="heads-up">
+  <h2 class="side">Heads-up</h2>
+  <ul><li>Merging runs a data update on production’s session ledger.</li></ul>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>The ticket: “Add Claude session links to reader spec ‘articles’ to be able to refine, ask further questions, etc”. Rows in Specs &amp; spikes already have that link (ALF-379). Asked what to add, the owner answered: “As far as I can tell Refinement session links aren’t being recorded. Unless it’s just older ones that didn’t record them.” They chose specs and spikes, and picked neither a viewer link nor a new-session button. This is therefore a defect fix.</p>
+  <p><strong>A link has two sources</strong> (<code>docSession</code>, <code>lib/reader/docs.ts</code>): a <code>code_sessions</code> row matching the story’s ref, repo and lane, else <code>project_docs.session_id</code>, read from the PR description. The ticket’s Sessions section uses the first only.</p>
+  <p><strong>Root cause, reproduced in the refinement session (2026-12-30, so not only old sessions).</strong> Claude Code wraps a <em>pasted</em> prompt before hooks and the transcript see it:</p>
+  <pre>"\n\n&lt;pasted_content id=\"5088\"&gt;\nALF-390: …\n\nYou are refining the ticket ALF-390. …\n&lt;/pasted_content id=\"5088\"&gt;\n"</pre>
+  <ul>
+    <li><code>refOf</code> (<code>tools/session-ledger/src/hook/prompt.ts</code>) anchors at the first character, so <code>ref</code> is null. <code>getCodeSessionLinks</code> drops rows with no ref.</li>
+    <li><code>laneOfPrompt</code> takes the second blank-line-separated paragraph, which is now the tag plus the title line, so <code>launch_lane</code> is null. <code>docSession</code> needs a lane match.</li>
+    <li>A stop dry-run of that session emitted no <code>ref</code>. A throwaway CLI run (2.1.358) with a blocking UserPromptSubmit hook showed the hook receives the wrapper for <code>inline_pastes</code> and <code>pasted_content</code> input, and raw text otherwise.</li>
+  </ul>
+  <p>A prompt prefilled by the launch link and sent as is arrives raw (ALF-380’s did, from iOS), which today’s parsing handles. A paste is what the clipboard fallback produces when the app drops <code>q</code> (<code>lib/code/links.ts</code>).</p>
+  <p><strong>The fallback fails too.</strong> 8 of the 9 refinement PRs opened Dec 24–27 carry no <code>claude.ai/code/session_…</code> URL; several end with only the generic <code>https://claude.ai/code</code> footer.</p>
+  <p><strong>Older sessions</strong> are a separate, expected gap: one that ran before the ledger hook existed, and whose PR names no session, has nothing to link.</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>Fix sessions already recorded without one? · proposed</h3>
+    <p>The stored prompt is verbatim, so ref and lane can be re-derived exactly. A migration applies itself on merge (<code>migrate.yml</code>). Considered: leaving history alone (the rows the owner noticed stay linkless); running the backfill (<code>tools/session-ledger</code>), which infers from PRs, needs a manual session and misses sessions with no PR.</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>What about repos that don’t record sessions? · proposed</h3>
+    <p>Only this repo runs the hook (ALF-379 D15). Both prompts are built by alfred for every project, so one added sentence reaches them all. It stays model-followed, hence a second source and not the fix. Considered: copying the hook into each repo (each needs the ledger credential); putting the id in the <code>alfred</code> block (same reliance on the model, plus a parser and CI change).</p>
+  </section>
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d3">
+    <h4>D3 · Unwrap on the server, in the record route</h4>
+    <p>The route derives both <code>ref</code> and <code>launch_lane</code> from the prompt it receives. It takes effect on deploy for every running container, including one checked out before the fix: each Stop resends the prompt, and the RPC fills <code>ref</code> and <code>launch_lane</code> while null. Considered: fixing the hook’s <code>refOf</code> (only new sessions, and the lane still needs the server). The hook is unchanged.</p>
+  </section>
+  <section class="rec" id="d4">
+    <h4>D4 · The stored prompt keeps its wrapper</h4>
+    <p><code>prompt</code> means “as sent”, and the wrapper records that it was pasted. Only the parsing strips it.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <ul>
+    <li><strong>Unwrapping:</strong> remove every <code>&lt;pasted_content id="…"&gt;</code> and <code>&lt;/pasted_content id="…"&gt;</code> tag (the closing tag repeats the id), keep what was between them, then drop leading whitespace. A prompt without tags is returned unchanged apart from that trim.</li>
+    <li><strong>Ref:</strong> <code>^[A-Z]+-\d+</code> on the unwrapped text. The route keeps a <code>ref</code> the hook sent, and derives one only when the body has none. Text typed before a paste therefore yields no ref, as typed text does today.</li>
+    <li><strong>Lane:</strong> today’s <code>laneOfPrompt</code> rules on the unwrapped text.</li>
+    <li>Precedence between a recorded session and the PR description is unchanged.</li>
+    <li><strong>D2 sentence</strong>, added to <code>buildRefinementUrl</code> and <code>buildSpikeUrl</code>: end the PR description with this session’s own link, <code>https://claude.ai/code/session_…</code>, on its own line (<code>CLAUDE_CODE_REMOTE_SESSION_ID</code> with <code>cse_</code> replaced by <code>session_</code>). <code>sessionIdFrom</code> takes the last match, so it must be last among session URLs.</li>
+  </ul>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <pre>// frontend/lib/code/launch-lane.ts
+unwrapPasted(prompt: string): string
+refOfPrompt(prompt: string): string | null   // unwraps
+laneOfPrompt(prompt: string): LaunchLane | null   // now unwraps
+
+// POST /api/code/sessions/record — request schema unchanged.
+// p_row.ref         = body.ref ?? refOfPrompt(prompt)   (omitted when null)
+// p_row.launch_lane = laneOfPrompt(prompt)
+
+-- database/migrations/&lt;next&gt;_repair_pasted_session_refs.sql
+-- code_sessions rows whose prompt holds a paste tag:
+--   ref         = coalesce(ref, leading ref of the unwrapped prompt)
+--   launch_lane = coalesce(launch_lane, the lane, mirroring LANE_OPENINGS)
+-- Idempotent; touches no other column or row.</pre>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <ol>
+    <li><code>lib/code/launch-lane.ts</code>: the two helpers, red first.</li>
+    <li><code>app/api/code/sessions/record/route.ts</code>: fill <code>ref</code>; update its header comment.</li>
+    <li>The migration, with a case in <code>database/src/session-ledger-assertions.ts</code> that seeds rows and runs the migration file’s SQL.</li>
+    <li><code>lib/code/links.ts</code>: the D2 sentence in the two builders.</li>
+    <li><code>.claude/skills/llm-evaluation/references/recording.md</code>, under Transcript facts: a pasted prompt arrives wrapped, and the route unwraps it.</li>
+  </ol>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D3 P2"><span class="tag">AC1</span>A pasted refinement launch lists “Refinement session” on its ticket while the first turn is still running.</li>
+    <li data-trace="D3 P1"><span class="tag">AC2</span>Its spec row links “Refinement session” to <code>claude.ai/code/&lt;that session id&gt;</code>.</li>
+    <li data-trace="D3 P1"><span class="tag">AC3</span>A pasted spike launch links “Spike session” the same way.</li>
+    <li data-trace="impl"><span class="tag">AC4</span>A prompt that arrives unwrapped records the same ref and lane as today.</li>
+    <li data-trace="D1"><span class="tag">AC5</span>The migration fills the blank ref and lane of existing wrapped rows, overwrites no value, and a second run changes nothing.</li>
+    <li data-trace="D2 P3"><span class="tag">AC6</span>The spec and spike launch prompts ask for the session link at the end of the PR description.</li>
+    <li data-trace="D4"><span class="tag">AC7</span>The stored prompt is byte-for-byte what the hook sent.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D3 P2"><span class="tag">AC8</span>A session already running when the fix deploys → linked after its next turn ends.</li>
+    <li data-trace="impl"><span class="tag">AC9</span>Launch notes that quote a <code>pasted_content</code> tag (a ticket about this bug) → ref and lane unaffected.</li>
+    <li data-trace="impl"><span class="tag">AC10</span>Two pastes in one prompt → ref and lane come from the first.</li>
+    <li data-trace="D3"><span class="tag">AC11</span>Typed text, then a paste → no ref taken from inside the paste.</li>
+    <li data-trace="D3 P2"><span class="tag">AC12</span>A pasted hand-written prompt starting “ALF-12:” → on the ticket as “Session”, no lane.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <div class="scroll"><table>
+    <tr><th>Tier</th><th>Pins</th></tr>
+    <tr><td><code>launch-lane</code> unit: every builder’s prompt round-trips raw and wrapped</td><td>AC3, AC4, AC9–AC11</td></tr>
+    <tr><td>Record route: a wrapped first prompt and a wrapped stop</td><td>AC1, AC2, AC7, AC8, AC12</td></tr>
+    <tr><td>Database integration: the migration over seeded rows; a later stop fills a null ref</td><td>AC5, AC8</td></tr>
+    <tr><td><code>links</code> unit</td><td>AC6</td></tr>
+  </table></div>
+  <p>Row and ticket rendering of a recorded session is already covered (<code>docs-view.test.tsx</code>, ALF-359).</p>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Drive AC1–AC3 from a real request: post a wrapped prompt to the record route, then capture the spec row and ticket detail showing that session. For AC5, seed wrapped rows with null ref and lane in a throwaway Postgres and show them before and after. Follow the <code>create-demo</code> skill.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li>Viewer link and new-session button: offered during refinement and not picked. Either is its own story.</li>
+    <li>Unknown: how many production rows are affected, and when the CLI began wrapping pastes. Refinement had no read access to the table.</li>
+    <li>The wrapper is a CLI internal. A format change would bring the gap back silently.</li>
+    <li>Confirm after deploy: one pasted launch shows its link on the ticket.</li>
+    <li>Specs whose sessions recorded nothing and whose PR names none stay unlinked.</li>
+  </ul>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
