@@ -17,14 +17,14 @@ Spec: [ALF-390](../../specs/archive/ALF-390.html)
 | AC1 · a pasted refinement launch is on its ticket during the first turn | [On the ticket](#on-the-ticket) |
 | AC2 · its spec row links "Refinement session" to that session | [On the Reader rows](#on-the-reader-rows) |
 | AC3 · a pasted spike launch links "Spike session" the same way | [On the Reader rows](#on-the-reader-rows) |
-| AC4 · an unwrapped prompt records the same ref and lane as before | [Other prompt shapes](#other-prompt-shapes) |
+| AC4 · an unwrapped prompt records the same ref and lane as before | [The same journey, fixed](#the-same-journey-fixed) |
 | AC5 · the migration fills blank ref and lane, overwrites nothing, and a second run changes nothing | [Sessions already recorded](#sessions-already-recorded) |
-| AC6 · spec and spike launch prompts ask for the session link at the end of the PR description | [The launch prompts](#the-launch-prompts) |
-| AC7 · the stored prompt is byte for byte what the hook sent | [Other prompt shapes](#other-prompt-shapes), [Sessions already recorded](#sessions-already-recorded) |
-| AC8 · a session running at deploy is linked after its next turn ends | [Other prompt shapes](#other-prompt-shapes) |
-| AC9 · launch notes that quote a paste tag leave ref and lane unaffected | [Other prompt shapes](#other-prompt-shapes) |
-| AC10 · with two pastes, ref and lane come from the first | [Other prompt shapes](#other-prompt-shapes) |
-| AC11 · typed text then a paste takes no ref from inside the paste | [Other prompt shapes](#other-prompt-shapes) |
+| AC6 · spec and spike launch prompts ask for the session link at the end of the PR description | [The same journey, fixed](#the-same-journey-fixed) |
+| AC7 · the stored prompt is byte for byte what the hook sent | [The same journey, fixed](#the-same-journey-fixed), [Sessions already recorded](#sessions-already-recorded) |
+| AC8 · a session running at deploy is linked after its next turn ends | [The same journey, fixed](#the-same-journey-fixed) |
+| AC9 · launch notes that quote a paste tag leave ref and lane unaffected | [The same journey, fixed](#the-same-journey-fixed) |
+| AC10 · with two pastes, ref and lane come from the first | [The same journey, fixed](#the-same-journey-fixed) |
+| AC11 · typed text then a paste takes no ref from inside the paste | [The same journey, fixed](#the-same-journey-fixed) |
 | AC12 · a pasted hand-written "ALF-n:" prompt is on the ticket as "Session", no lane | [On the ticket](#on-the-ticket) |
 
 ## Before the fix
@@ -38,6 +38,8 @@ With the record route as on `main` and no unwrapping, both launches were stored 
 ![](pasted-session-links-image-2.png)
 
 ## The same journey, fixed
+
+The output below is the whole run; the screenshots follow it. From "the same refinement launch, arriving unwrapped" to "…after the next stop", each entry is a write to the real route followed by the row it left (the session already running at deploy is a row seeded as the old server stored it, then sent its next stop). The last lines are what the app's own **Refine** and **Spike** buttons prefill, read from the `q` of the page each opened.
 
 ```bash
 rm -rf /tmp/alf390/after && docs/demos/ALF-390-pasted-session-links/with-app.sh /tmp/alf390/after
@@ -103,14 +105,6 @@ A pasted hand-written prompt starting "ALF-390:" joins it as a plain "Session":
 Both rows in Specs & spikes now carry their session link (the `href`s are in the output above):
 
 ![](pasted-session-links-image-5.png)
-
-## Other prompt shapes
-
-In the journey's output above, from "the same refinement launch, arriving unwrapped" to "…after the next stop": each is a write to the real route followed by the row it left. The session already running at deploy is a row seeded as the old server stored it, then sent its next stop.
-
-## The launch prompts
-
-The end of that output is what the app's own **Refine** and **Spike** buttons prefill, read from the `q` of the page each opened.
 
 ## Sessions already recorded
 
