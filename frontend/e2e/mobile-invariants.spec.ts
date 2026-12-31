@@ -211,6 +211,50 @@ test.describe('phone, portrait', () => {
   });
 });
 
+// 0 hides a sheet above the screen; 470, a keyboard's worth, only lifts it off the edge.
+for (const reading of [0, 470]) {
+  test.describe(`phone, with ${String(reading)}px reported visible and no keyboard up`, () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+    test('overlays rest on the bottom edge all the same', async ({ page, seed }) => {
+      await page.addInitScript((height) => {
+        Object.defineProperty(VisualViewport.prototype, 'height', { get: () => height });
+      }, reading);
+      await seed(tasksAndCodeSeed());
+      const expectAtRest = async (name?: string) => {
+        const overlay = page.getByRole('dialog', name === undefined ? {} : { name });
+        await expectOnScreen(page, overlay);
+        await expect
+          .poll(async () => {
+            const box = await overlay.boundingBox();
+            return box === null ? null : Math.round(box.y + box.height);
+          })
+          .toBe(844);
+      };
+
+      await test.step('row picker sheet', async () => {
+        await page.goto(`/folders/${F_HOME}`);
+        await page.getByRole('button', { name: 'More actions' }).first().tap();
+        await page.getByRole('menuitem', { name: 'Priority…' }).tap();
+        await expectAtRest('Priority');
+      });
+
+      await test.step('delete confirm', async () => {
+        await page.goto('/?view=inbox');
+        await page.getByRole('button', { name: 'More actions' }).first().tap();
+        await page.getByRole('menuitem', { name: 'Delete' }).tap();
+        await expectAtRest();
+      });
+
+      await test.step('story sheet', async () => {
+        await page.goto('/code/needs-human-action');
+        await page.getByText('Bug: the board overflows').first().tap();
+        await expectAtRest();
+      });
+    });
+  });
+}
+
 test.describe('phone, landscape', () => {
   // Wider than the md breakpoint: only the coarse pointer says this is a phone.
   test.use({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
