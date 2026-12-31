@@ -193,7 +193,14 @@ test.describe('phone, portrait', () => {
       await expectUsable(page.getByRole('dialog'));
     });
 
-    await test.step('due date popover', async () => {
+    await test.step('row picker sheet', async () => {
+      await page.goto(`/folders/${F_HOME}`);
+      await page.getByRole('button', { name: 'More actions' }).first().tap();
+      await page.getByRole('menuitem', { name: 'Priority…' }).tap();
+      await expectUsable(page.getByRole('dialog'));
+    });
+
+    await test.step('due date sheet', async () => {
       await page.goto(`/folders/${F_HOME}`);
       await page
         .getByRole('button', { name: /^Due date/ })
