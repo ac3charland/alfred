@@ -14,7 +14,6 @@ import { PickerSheet, SheetOptionList, useSheetTrigger } from '@/components/atom
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { PRIORITY_OPTIONS, type TaskPriority } from '@/lib/priority';
 import { priorityOptions } from '@/lib/tasks/label-options';
-import { cn } from '@/lib/utils';
 
 interface PriorityMenuProperties {
   /** The current level, or `null` for unprioritised. */
@@ -28,8 +27,8 @@ interface PriorityMenuProperties {
 
 /**
  * The shared priority picker — "No priority" plus the three {@link PRIORITY_OPTIONS} levels,
- * check-marking the active one, as a dropdown or, on touch, a bottom sheet. Wraps any trigger (`children`) so the By-Priority row's chip can
- * re-prioritise in place from one menu.
+ * check-marking the active one, as a dropdown or, on touch, a bottom sheet. Wraps any trigger
+ * (`children`) so the By-Priority row's chip can re-prioritise in place from one menu.
  */
 export function PriorityMenu({
   value,
@@ -40,6 +39,10 @@ export function PriorityMenu({
   const isTouch = useMediaQuery(TOUCH_QUERY);
   const [open, setOpen] = React.useState(false);
   const sheet = useSheetTrigger(isTouch);
+  // Back through the level list rather than a cast: only a value that IS a level is written.
+  const pick = (next: string | null) => {
+    onChange(PRIORITY_OPTIONS.find((o) => o.value === next)?.value ?? null);
+  };
   return (
     <>
       <DropdownMenu
@@ -52,30 +55,19 @@ export function PriorityMenu({
           {children}
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align}>
-          <DropdownMenuItem
-            onSelect={() => {
-              onChange(null);
-            }}
-            className="justify-between"
-          >
-            <span className="text-muted-foreground">No priority</span>
-            {value === null && <Check size={12} className="text-accent-teal" />}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {PRIORITY_OPTIONS.map((option) => (
-            <DropdownMenuItem
-              key={option.value}
-              onSelect={() => {
-                onChange(option.value);
-              }}
-              className="justify-between"
-            >
-              <span className="flex items-center gap-2">
-                <option.icon size={12} className={cn('shrink-0', option.iconClass)} />
-                {option.label}
-              </span>
-              {value === option.value && <Check size={12} className="text-accent-teal" />}
-            </DropdownMenuItem>
+          {priorityOptions().map((option, index) => (
+            <React.Fragment key={option.value ?? '(none)'}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  pick(option.value);
+                }}
+                className="justify-between"
+              >
+                <span className="flex items-center gap-2">{option.label}</span>
+                {value === option.value && <Check size={12} className="text-accent-teal" />}
+              </DropdownMenuItem>
+              {index === 0 && <DropdownMenuSeparator />}
+            </React.Fragment>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -86,7 +78,7 @@ export function PriorityMenu({
             value={value}
             separatorAfter={0}
             onSelect={(next) => {
-              onChange(PRIORITY_OPTIONS.find((o) => o.value === next)?.value ?? null);
+              pick(next);
               sheet.close();
             }}
           />
