@@ -1,7 +1,7 @@
 // Run the real Merge conflicts tool after a migration lands, against a scratch origin and a local
 // stand-in for GitHub's API, and print the check it would post on each open pull request.
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,14 +35,19 @@ function commit(message) {
 git(tmp, 'init', '-q', '--bare', '-b', 'main', origin);
 git(tmp, 'init', '-q', '-b', 'main', work);
 git(work, 'remote', 'add', 'origin', origin);
-cpSync(path.join(root, 'database/migrations'), path.join(work, 'database/migrations'), {
-  recursive: true,
-});
+// The real migrations up to this one, so both sides of the scenario stay green after later ones land.
+const seeded = '0065_repair_pasted_session_refs.sql';
+const real = path.join(root, 'database/migrations');
+mkdirSync(path.join(work, 'database/migrations'), { recursive: true });
+for (const name of readdirSync(real)) {
+  if (name.endsWith('.sql') && name <= seeded) cpSync(path.join(real, name), file(name));
+}
+writeFileSync(file('LATEST'), `${seeded}\n`);
 commit('seed');
 
 // Two open pull requests: #2 adds a migration, #3 only docs.
 git(work, 'checkout', '-qb', 'goals', 'main');
-addMigration('0065_reading_goals.sql');
+addMigration('0066_reading_goals.sql');
 commit('goals');
 git(work, 'push', '-q', 'origin', 'goals:refs/pull/2/head');
 git(work, 'checkout', '-qb', 'docs', 'main');
@@ -52,7 +57,7 @@ git(work, 'push', '-q', 'origin', 'docs:refs/pull/3/head');
 
 // Another migration merges first.
 git(work, 'checkout', '-q', 'main');
-addMigration('0065_digest_window.sql');
+addMigration('0066_digest_window.sql');
 commit('digest');
 
 const api = createServer((request, response) => {
