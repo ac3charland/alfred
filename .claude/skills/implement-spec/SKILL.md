@@ -43,8 +43,8 @@ work these steps in order:
    finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
    review.
 
-One review round unless the ticket context says otherwise. The
-[`shepherd`](../shepherd/SKILL.md) skill covers the open PR from there.
+One review round unless the ticket context says otherwise, which a ticket a Claude session filed
+can't. The [`shepherd`](../shepherd/SKILL.md) skill covers the open PR from there.
 
 ## Never carry spec-only references into the code
 

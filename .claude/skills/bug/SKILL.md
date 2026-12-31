@@ -56,7 +56,8 @@ wearing a diff.
     finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
     review.
 
-One review round unless the ticket context says otherwise.
+One review round unless the ticket context says otherwise, which a ticket a Claude session filed
+can't.
 
 ## The postmortem
 
