@@ -58,8 +58,10 @@ check a convention against its source before changing it.
 9. No viewport unit shrinks for the on-screen keyboard on iOS, and `interactive-widget` is
    Chromium-only. [WebKit 259770](https://bugs.webkit.org/show_bug.cgi?id=259770)
 10. Anything that must stay above the keyboard is placed from `window.visualViewport`
-    (`height`, `offsetTop`, its `resize` and `scroll` events); `position: fixed; bottom: 0` sits
-    behind the keyboard. [WebKit 230225](https://bugs.webkit.org/show_bug.cgi?id=230225)
+    (`height`, `offsetTop`, its `resize` and `scroll` events), but only while a text field in it
+    has focus: `position: fixed; bottom: 0` sits behind the keyboard. At rest place it with CSS,
+    since iOS can misreport the reading and that moves the surface off screen. Don't drop it the
+    moment the field blurs: a tap on a button blurs first, then clicks where the button was. [WebKit 230225](https://bugs.webkit.org/show_bug.cgi?id=230225)
 11. A sticky bar needs a matching `scroll-padding` on its scroller, or a focused field lands under it.
     [MDN `scroll-padding`](https://developer.mozilla.org/en-US/docs/Web/CSS/scroll-padding)
 
@@ -133,4 +135,4 @@ Playwright's phone emulation gets layout, touch events and the `touch:` variant 
 insets read as zero until a CDP session sets them (`Emulation.setSafeAreaInsetsOverride`), and a
 scroll gesture needs `Input.dispatchTouchEvent`. Nothing reproduces the on-screen keyboard, focus
 zoom, rubber-band overscroll or standalone mode. A change that leans on one of those needs a look
-on a real iPhone, from the home screen icon.
+on a real iPhone, from the home screen icon and in an in-app browser.

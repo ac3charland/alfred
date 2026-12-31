@@ -132,6 +132,23 @@ test('the Epic sheet swipes from a chip and from Open details too', async ({ pag
   expect(await swipeUpList(page, sheet)).toBeGreaterThan(0);
 });
 
+// Stands in for an iOS in-app browser that misreports the visible height with no keyboard up.
+test('the Epic sheet is on screen even when the browser misreports what is visible', async ({
+  page,
+  seed,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(VisualViewport.prototype, 'height', { get: () => 0 });
+  });
+  await seed(pickerSeed());
+  await openInbox(page);
+  const sheet = await openFromMenu(page, EPIC_ROW, 'Epic…', 'Epic');
+
+  await expect(sheet).toBeInViewport({ ratio: 1 });
+  const box = await boxOf(sheet);
+  expect(box.y + box.height).toBe(844);
+});
+
 test('a long epic name takes at most two lines, keeping its ref and tick in view', async ({
   page,
   seed,

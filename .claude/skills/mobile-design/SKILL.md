@@ -50,7 +50,7 @@ stay put.
 | Small icon controls | `IconButton`, `CheckboxButton`, `CloseButton`, or the `tap-target` utility on your own element | The box stays dense; a centred `::before` grows the hit area to 44px |
 | Labelled checkbox | `CheckboxField` | The whole row toggles |
 | Pressed feedback | the button atoms | `active:opacity-80` |
-| Form in a modal | `FormDialog` | A bottom sheet on a phone, placed on `visualViewport` so the keyboard never covers its actions; scrolls when taller than the screen; adds a close button on touch when the content draws none |
+| Form in a modal | `FormDialog` | A bottom sheet on a phone, resting on the bottom edge by CSS and lifted by `visualViewport` only while a field in it has focus (`useIsTyping`), so the keyboard never covers its actions; scrolls when taller than the screen; adds a close button on touch when the content draws none |
 | Other modals | `BottomSheetDialog`, `SheetDialog` + `SheetFooter`, `FullScreenDialog` | See `frontend-architecture` for which to pick |
 | Menus and popovers | `DropdownMenuContent`, `PopoverContent` | 8px collision padding, capped to the room beside the trigger and to the viewport width, scroll inside; string labels truncate |
 | Picking from a list on touch | `PickerChip`'s `sheetTitle`, or `useSheetTrigger` + `PickerSheet` + `SheetOptionList` (`components/atoms/picker-sheet`) | A bottom sheet where a mouse gets a popover or submenu |
@@ -99,6 +99,10 @@ stay put.
 - **Prove a sheet or dialog scrolls with a real swipe** (`swipeUp` in `e2e/support/touch.ts`).
   `scrollIntoViewIfNeeded`, setting `scrollTop`, `mouse.wheel` and `.tap()`'s own auto-scroll all
   move a list no finger can.
+- **`setViewportSize` can't stand in for a wrong viewport reading**: it moves `innerHeight`, `dvh`
+  and `visualViewport` together. Stub `VisualViewport.prototype.height` to make them disagree.
+- **Tap a button while the keyboard is up**, with `fakeIosKeyboard` (`e2e/support/keyboard.ts`):
+  filling a field and checking the sheet's position misses a button that moves mid-tap.
 - A unit test that needs the touch layout stubs `matchMedia` to answer `TOUCH_QUERY`.
 - Shoot phone screenshots with `isMobile: true, hasTouch: true`; a narrow desktop window doesn't
   match `(pointer: coarse)`.

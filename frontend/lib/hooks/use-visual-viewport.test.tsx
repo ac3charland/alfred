@@ -25,6 +25,16 @@ describe('useVisualViewport', () => {
     expect(result.current).toBeNull();
   });
 
+  it('is null for a height no keyboard could leave visible', () => {
+    const viewport = new FakeVisualViewport();
+    viewport.height = 0;
+    installVisualViewport(viewport);
+
+    const { result } = renderHook(() => useVisualViewport());
+
+    expect(result.current).toBeNull();
+  });
+
   it("reads the visible viewport's height and offset", () => {
     const viewport = new FakeVisualViewport();
     viewport.height = 470;

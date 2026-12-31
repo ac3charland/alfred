@@ -321,7 +321,10 @@ describe('SheetDialog', () => {
     viewport.height = 470;
     viewport.offsetTop = 30;
     installVisualViewport(viewport);
-    renderSheet();
+    renderSheet(<input aria-label="Notes" />);
+    act(() => {
+      screen.getByRole('textbox', { name: 'Notes' }).focus();
+    });
 
     const content = screen.getByRole('dialog');
     expect(content).toHaveStyle({ top: '30px', height: '470px' });
@@ -333,6 +336,15 @@ describe('SheetDialog', () => {
     });
 
     expect(content).toHaveStyle({ top: '30px', height: '300px' });
+  });
+
+  it('fills the screen while nothing is being typed, whatever height is reported visible', () => {
+    installVisualViewport(new FakeVisualViewport());
+    renderSheet();
+
+    const content = screen.getByRole('dialog');
+    expect(content).toHaveClass('top-0', 'h-[100dvh]');
+    expect(content.style.height).toBe('');
   });
 
   it('falls back to the top of a 100dvh screen where the visual viewport API is absent', () => {
@@ -589,6 +601,9 @@ describe('BottomSheetDialog', () => {
     renderBottomSheet();
 
     const sheet = screen.getByRole('dialog');
+    act(() => {
+      screen.getByRole('textbox', { name: 'Count' }).focus();
+    });
     expect(sheet).toHaveStyle({ bottom: '0px', maxHeight: '828px' });
 
     // The keyboard rises: 500px stay visible, and iOS has panned 20px down the page.
@@ -600,6 +615,49 @@ describe('BottomSheetDialog', () => {
 
     expect(sheet).toHaveStyle({ bottom: '324px', maxHeight: '484px' });
     expect(sheet).not.toHaveClass('bottom-0');
+
+    // The field is left: the sheet waits for the keyboard to go, then comes down.
+    act(() => {
+      screen.getByRole('textbox', { name: 'Count' }).blur();
+    });
+    expect(sheet).toHaveStyle({ bottom: '324px' });
+    act(() => {
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    expect(sheet).toHaveClass('bottom-0');
+    expect(sheet.style.bottom).toBe('');
+  });
+
+  // An iOS in-app browser misreported the visible height with no keyboard up, which put the whole
+  // sheet above the screen (ALF-397). Only a keyboard needs the reading, so nothing else may use it.
+  it.each([0, 40, 470])(
+    'rests on the bottom edge while nothing is being typed, though %ipx is reported visible',
+    (height) => {
+      Object.defineProperty(globalThis, 'innerHeight', { configurable: true, value: 844 });
+      const viewport = new FakeVisualViewport();
+      viewport.height = height;
+      installVisualViewport(viewport);
+      renderBottomSheet();
+
+      const sheet = screen.getByRole('dialog');
+      expect(sheet).toHaveClass('bottom-0', 'max-h-[calc(100dvh-16px)]');
+      expect(sheet.style.bottom).toBe('');
+      expect(sheet.style.maxHeight).toBe('');
+    },
+  );
+
+  it('stays on screen while typing when the visible height reported is impossible', () => {
+    Object.defineProperty(globalThis, 'innerHeight', { configurable: true, value: 844 });
+    const viewport = new FakeVisualViewport();
+    viewport.height = 0;
+    installVisualViewport(viewport);
+    renderBottomSheet();
+    act(() => {
+      screen.getByRole('textbox', { name: 'Count' }).focus();
+    });
+
+    expect(screen.getByRole('dialog')).toHaveClass('bottom-0');
+    expect(screen.getByRole('dialog').style.bottom).toBe('');
   });
 
   it('falls back to the bottom of a 100dvh screen where the visual viewport API is absent', () => {
@@ -679,6 +737,21 @@ describe('FormDialog on phones and touch', () => {
     expect(dialog).toHaveStyle({ bottom: '344px', maxHeight: '484px' });
     expect(dialog).toHaveClass('rounded-t-2xl', 'max-w-none', 'overscroll-contain');
     expect(dialog).not.toHaveClass('top-1/2', 'max-w-sm');
+  });
+
+  it('rests on the bottom of the screen once nothing in it is being typed', () => {
+    match(MOBILE_QUERY, TOUCH_QUERY);
+    visible(500);
+    open();
+    act(() => {
+      screen.getByRole('textbox', { name: 'Name' }).blur();
+    });
+    act(() => {
+      globalThis.visualViewport?.dispatchEvent(new Event('resize'));
+    });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('bottom-0');
+    expect(dialog.style.bottom).toBe('');
   });
 
   it('adds a close on touch without taking focus from the first field', async () => {
