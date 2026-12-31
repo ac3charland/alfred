@@ -185,7 +185,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   <h2 class="side">Decisions</h2>
   <ol class="list">
     <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>What stops the second PR?</h3>
-      <p class="pick">A one-line file, <code>LATEST</code>, that every new migration must update.</p>
+      <p class="pick">A one-line file, <code>LATEST</code>, that every new migration must update. A lint rule enforces it.</p>
       <p class="why">Git compares it at the moment of merging, so there is no gap to slip through.</p></li>
     <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>Which PRs still need an update?</h3>
       <p class="pick">Only one adding a migration, after another migration merges. Even if their numbers differ.</p>
