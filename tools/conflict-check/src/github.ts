@@ -13,14 +13,6 @@ export interface GitHubConfig {
   fetch?: typeof globalThis.fetch;
 }
 
-/** The fields read from a pull request in GitHub's list. */
-interface PullPayload {
-  number: number;
-  /** `repo` is null when the fork it came from has been deleted. */
-  head: { ref: string; repo: { full_name: string } | null };
-  auto_merge: object | null;
-}
-
 /** The GitHub REST calls behind {@link GitHub}, authenticated with the workflow's token. */
 export function gitHubClient(config: GitHubConfig): GitHub {
   const { apiUrl, repo, token, base, fetch = globalThis.fetch } = config;
@@ -46,15 +38,8 @@ export function gitHubClient(config: GitHubConfig): GitHub {
       const pulls: Pull[] = [];
       for (let page = 1; ; page++) {
         const query = `state=open&base=${encodeURIComponent(base)}&per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
-        const batch = (await call(`pulls?${query}`)) as PullPayload[];
-        pulls.push(
-          ...batch.map(({ number, head, auto_merge }) => ({
-            number,
-            branch: head.ref,
-            sameRepo: head.repo?.full_name === repo,
-            autoMerge: auto_merge !== null,
-          })),
-        );
+        const batch = (await call(`pulls?${query}`)) as Pull[];
+        pulls.push(...batch.map(({ number }) => ({ number })));
         if (batch.length < PAGE_SIZE) return pulls;
       }
     },

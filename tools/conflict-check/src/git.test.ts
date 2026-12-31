@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { fetchPull, gitIn, isBehind, pushUpdate, repoRoot, tryMerge } from './git.ts';
+import { fetchPull, gitIn, repoRoot, tryMerge } from './git.ts';
 import type { Git } from './git.ts';
 
 // A git hook exports GIT_DIR and friends, which would point these throwaway repos at the real one.
@@ -86,9 +86,7 @@ describe('tryMerge', () => {
     moveMain(() => {
       write('é.txt', 'theirs\n');
     });
-    const merge = tryMerge(git, 'main', 'pr');
-    expect(merge).toMatchObject({ conflict: false, files: [] });
-    expect(run('ls-tree', '--name-only', merge.tree ?? '')).toContain('other.txt');
+    expect(tryMerge(git, 'main', 'pr')).toEqual({ conflict: false, files: [] });
   });
 
   it('reports a conflict git pins on no file: a directory main split in two', () => {
@@ -128,67 +126,6 @@ describe('fetchPull', () => {
 
   it('throws when the pull request cannot be fetched', () => {
     expect(() => fetchPull(git, 8)).toThrow('cannot fetch it');
-  });
-});
-
-describe('isBehind', () => {
-  it('is true only while the base branch has commits the branch lacks', () => {
-    write('other.txt', 'fine\n');
-    commit('ours');
-    expect(isBehind(git, 'main', 'pr')).toBe(false);
-    moveMain(() => {
-      write('é.txt', 'theirs\n');
-    });
-    expect(isBehind(git, 'main', 'pr')).toBe(true);
-  });
-
-  it('throws on a commit it does not have, rather than calling it behind', () => {
-    expect(() => isBehind(git, 'main', '1'.repeat(40))).toThrow('cannot compare 1111');
-  });
-});
-
-/** A pushed branch that merges cleanly but is behind `main`, with its update worked out. */
-function behindBranch() {
-  write('other.txt', 'fine\n');
-  const head = commit('ours');
-  run('push', '-q', 'origin', 'HEAD:refs/heads/feature');
-  moveMain(() => {
-    write('é.txt', 'theirs\n');
-  });
-  const { tree = '' } = tryMerge(git, 'main', head);
-  return { head, update: { base: 'main', baseName: 'main', head, branch: 'feature', tree } };
-}
-
-const remoteHead = () => run('ls-remote', 'origin', 'refs/heads/feature').split('\t', 1)[0];
-
-describe('pushUpdate', () => {
-  it('puts a merge of main on the branch, with both sides in it', () => {
-    const { head, update } = behindBranch();
-    // The workflow's runner has no identity of its own.
-    run('config', '--unset', 'user.name');
-    run('config', '--unset', 'user.email');
-    pushUpdate(git, update);
-    const updated = remoteHead() ?? '';
-    expect(run('rev-parse', `${updated}^1`, `${updated}^2`).split('\n')).toEqual([
-      head,
-      run('rev-parse', 'main'),
-    ]);
-    expect(run('show', `${updated}:other.txt`)).toBe('fine');
-    expect(run('show', `${updated}:é.txt`)).toBe('theirs');
-    expect(run('log', '-1', '--format=%s', updated)).toBe("Merge branch 'main' into feature");
-    expect(isBehind(git, 'main', updated)).toBe(false);
-  });
-
-  it('is refused when the branch moved meanwhile, leaving its commits in place', () => {
-    const { update } = behindBranch();
-    run('checkout', '-q', 'pr');
-    write('more.txt', 'pushed while the job ran\n');
-    const theirs = commit('more');
-    run('push', '-q', 'origin', 'HEAD:refs/heads/feature');
-    expect(() => {
-      pushUpdate(git, update);
-    }).toThrow('rejected');
-    expect(remoteHead()).toBe(theirs);
   });
 });
 
