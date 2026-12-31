@@ -21,6 +21,8 @@ interface CalendarProperties {
   min?: string | undefined;
   /** The latest pickable day (`YYYY-MM-DD`); later days are disabled. */
   max?: string | undefined;
+  /** Take the container's full width (a bottom sheet) rather than a popover's own. */
+  fill?: boolean | undefined;
   /** Extra controls rendered between the grid and the footer (the due-date picker's time row). */
   children?: React.ReactNode;
 }
@@ -56,7 +58,15 @@ const FULL_MONTHS = [
  * Stateless about persistence: it reports picks via `onSelect` / `onClear` and lets the caller
  * auto-save. Only the *visible* month is local state, seeded from the selection (or today).
  */
-export function Calendar({ selected, onSelect, onClear, min, max, children }: CalendarProperties) {
+export function Calendar({
+  selected,
+  onSelect,
+  onClear,
+  min,
+  max,
+  fill = false,
+  children,
+}: CalendarProperties) {
   const today = todayISODate();
   // The month in view — seeded from the selection so opening a dated chip lands on its month.
   const [view, setView] = React.useState(() => {
@@ -74,7 +84,12 @@ export function Calendar({ selected, onSelect, onClear, min, max, children }: Ca
   };
 
   return (
-    <div className="w-64 p-2 touch:w-[21.5rem] touch:max-w-full">
+    <div
+      className={cn(
+        'p-2',
+        fill ? 'w-full touch:w-full' : 'w-64 touch:w-[21.5rem] touch:max-w-full',
+      )}
+    >
       {/* Header: month + year, with prev/next navigation. */}
       <div className="flex items-center justify-between px-1 pb-2">
         <IconButton

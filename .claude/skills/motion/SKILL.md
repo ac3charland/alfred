@@ -95,6 +95,9 @@ Content is conditionally rendered ({open && <X/>})?
     animationend, and unmount immediately when reduced motion is on.
 ```
 
+**Mounted through the exit also means still re-rendering.** A pick that closes a Radix dialog and
+changes its list redraws it mid-fade. Hold the content once closing (`PickerSheet`).
+
 ---
 
 ## Plain-English → Pattern Table
