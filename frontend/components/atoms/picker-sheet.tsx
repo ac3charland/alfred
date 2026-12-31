@@ -16,6 +16,17 @@ const stop = (event: React.SyntheticEvent) => {
   event.stopPropagation();
 };
 
+/**
+ * Stops re-rendering once the sheet is closing. A pick can change the list in the same render
+ * that closes it (a cleared date drops "No due date"), which would redraw the sheet mid-fade.
+ */
+const HeldWhileClosing = React.memo(
+  function HeldWhileClosing({ children }: { open: boolean; children: React.ReactNode }) {
+    return children;
+  },
+  (_previous, next) => !next.open,
+);
+
 interface PickerSheetProperties {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,16 +63,18 @@ export function PickerSheet({
         label={title}
         {...(onCloseAutoFocus !== undefined && { onCloseAutoFocus })}
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-1 pl-4 pr-2">
-          {/* The dialog is already named by its hidden title; this is the drawn copy. */}
-          <span aria-hidden="true" className="text-base font-semibold text-foreground">
-            {title}
-          </span>
-          <DialogCloseButton />
-        </div>
-        <div className="flex max-h-[60dvh] min-h-0 flex-col overflow-y-auto overscroll-contain py-1">
-          {children}
-        </div>
+        <HeldWhileClosing open={open}>
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border py-1 pl-4 pr-2">
+            {/* The dialog is already named by its hidden title; this is the drawn copy. */}
+            <span aria-hidden="true" className="text-base font-semibold text-foreground">
+              {title}
+            </span>
+            <DialogCloseButton />
+          </div>
+          <div className="flex max-h-[60dvh] min-h-0 flex-col overflow-y-auto overscroll-contain py-1">
+            {children}
+          </div>
+        </HeldWhileClosing>
       </BottomSheetDialog>
     </div>
   );

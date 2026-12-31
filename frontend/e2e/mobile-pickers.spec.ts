@@ -362,3 +362,26 @@ test('the sheet keeps its content while it fades out', async ({ page, seed }) =>
   expect(Math.min(...heights)).toBe(open.height);
   expect(frames.at(-1)?.values).toBeNull();
 });
+
+test('a pick that changes the list leaves the closing sheet as it was', async ({ page, seed }) => {
+  await seed(pickerSeed());
+  await openInbox(page);
+  const first = await openFromMenu(page, TASK_ROW, 'Due date…', 'Due date');
+  await option(first, 'Tomorrow').tap();
+  await expect(first).toBeHidden();
+  const sheet = await openFromMenu(page, TASK_ROW, 'Due date…', 'Due date');
+  const open = await boxOf(sheet);
+
+  // Clearing takes "No due date" out of the list in the same render that closes the sheet.
+  const frames = await sampleDuring(
+    page,
+    { selector: '[role="dialog"]', read: { kind: 'rect', props: ['height'] }, durationMs: 500 },
+    () => option(sheet, 'No due date').tap(),
+  );
+  const heights = frames
+    .map((frame) => (frame.values === null ? null : Number(frame.values['height'])))
+    .filter((height): height is number => height !== null);
+
+  expect(heights.length).toBeGreaterThan(0);
+  expect(Math.min(...heights)).toBe(open.height);
+});
