@@ -214,7 +214,10 @@ Use this when:
   grabs focus on mount (a text field with an autofocus effect) are immune, which is why one popover
   in the same dialog can work while its neighbour doesn't. Guard the suppression behind a "was
   something picked?" ref so dismissing the menu with Escape still restores focus normally
-  (`components/habits/habit-menu.tsx`).
+  (`components/habits/habit-menu.tsx`). A dialog with no popover inside needs none of this: its
+  focus trap takes focus back. On **close**, a controlled dialog with no `Dialog.Trigger` returns
+  focus nowhere: `preventDefault()` in its `onCloseAutoFocus` and focus the opener
+  (`components/tasks/delete-item-dialog.tsx`).
 
 - **A menu item that opens a sibling `Popover` must open it *from* `onCloseAutoFocus`, not from
   `onSelect`.** Same focus return as above, one step worse: the popover is a sibling of the menu,

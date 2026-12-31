@@ -300,6 +300,14 @@ async function chooseDelete(user: ReturnType<typeof userEvent.setup>): Promise<v
   await activateMenuItem(user, /^delete$/i);
 }
 
+/** Choose "Delete" on an Inbox row and confirm it in the dialog that opens. */
+async function confirmDelete(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await chooseDelete(user);
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
+}
+
 /**
  * Focus a submenu trigger by name (order-independently, like `activateMenuItem`) and open
  * it with ArrowRight, leaving its first item focused. Returns once the submenu is open.
@@ -748,7 +756,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
 
     // The row is still present, animating out (fading + collapsing), not removed yet.
     expect(screen.getByText('Write tests')).toBeInTheDocument();
@@ -760,7 +768,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     endCollapse('Write tests');
 
     await waitFor(() => {
@@ -774,7 +782,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     // The fade is an opacity transition that bubbles up — only grid-template-rows commits.
     fireTransitionEnd(collapseWrapperFor('Write tests'), 'opacity');
 
@@ -786,7 +794,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     endCollapse('Write tests');
 
     expect(await screen.findByText('Write tests')).toBeInTheDocument();
@@ -798,12 +806,110 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
 
     await waitFor(() => {
       expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
     });
     expect(screen.queryByText('Write tests')).not.toBeInTheDocument();
+  });
+
+  // Delete is a hard delete that takes the subtree with it, so on the Inbox it asks first.
+  describe('delete confirmation', () => {
+    it('asks before deleting an Inbox item, leaving the row where it is', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM]);
+
+      await chooseDelete(user);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveAccessibleName('Delete “Write tests”?');
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      // The row's exit has not started: finishing a collapse commits nothing.
+      endCollapse('Write tests');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('keeps the item and returns focus to its menu button on Cancel', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM]);
+
+      await chooseDelete(user);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /more actions/i })).toHaveFocus();
+      });
+      endCollapse('Write tests');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+      expect(screen.getByText('Write tests')).toBeInTheDocument();
+    });
+
+    it('counts every descendant, nested and completed ones included', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, CHILD_ITEM, { ...GRANDCHILD_ITEM, status: 'completed' }]);
+
+      await openMenuFor(user, 'Write tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(
+        'Its 2 subtasks are deleted with it. This can’t be undone.',
+      );
+    });
+
+    it('asks before deleting a subtask of an Inbox item', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, CHILD_ITEM]);
+      await expandRow(user, 'Write tests');
+
+      await openMenuFor(user, 'Write unit tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleName('Delete “Write unit tests”?');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('asks before deleting a completed subtask of an Inbox item', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, { ...CHILD_ITEM, status: 'completed' }]);
+      await expandRow(user, 'Write tests');
+      await user.click(screen.getByRole('button', { name: /show completed/i }));
+
+      await openMenuFor(user, 'Write unit tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleName('Delete “Write unit tests”?');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('deletes a filed row without asking', async () => {
+      mockReducedMotion(true);
+      mockDeleteItem.mockResolvedValue({ success: true });
+      const user = userEvent.setup();
+      renderTasks([FILED_ITEM], ARCHIVE_VIEW);
+
+      await chooseDelete(user);
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
+      });
+    });
+
+    it('deletes from the Completed view without asking', async () => {
+      mockReducedMotion(true);
+      mockDeleteItem.mockResolvedValue({ success: true });
+      const user = userEvent.setup();
+      renderTasks([COMPLETED_ITEM], COMPLETED);
+
+      await chooseDelete(user);
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
+      });
+    });
   });
 
   describe('move to folder', () => {
@@ -815,6 +921,18 @@ describe('TaskRow', () => {
     //
     // Since ALF-185 "Move to…" belongs to rows that have already LEFT the Inbox, so these run
     // in a folder view: the fixtures are filed in Archive and move to Work.
+
+    it('truncates a long folder name rather than wrapping it', async () => {
+      const user = userEvent.setup();
+      renderTasks([FILED_ITEM], ARCHIVE_VIEW);
+
+      await user.click(screen.getByRole('button', { name: /more actions/i }));
+      await screen.findByRole('menu');
+      await openSubmenu(user, /move to…/i);
+
+      const item = screen.getByRole('menuitem', { name: FOLDER.name });
+      expect(within(item).getByText(FOLDER.name)).toHaveClass('truncate');
+    });
 
     it('calls updateItem once when moving a leaf task to a folder', async () => {
       mockUpdateItem.mockResolvedValue(BASE_ITEM);
