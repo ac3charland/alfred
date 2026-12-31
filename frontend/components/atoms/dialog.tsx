@@ -503,7 +503,8 @@ export function BottomSheetDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogOverlay className={overlayClassName} />
+        {/* Marked, so a surface under the sheet doesn't read a press here as outside itself. */}
+        <DialogOverlay data-floating-layer="" className={overlayClassName} />
         <DialogPrimitive.Content
           ref={contentRef}
           className={cn(

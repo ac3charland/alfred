@@ -6,10 +6,12 @@ import { useOutsidePress } from '@/lib/hooks/use-outside-press';
 
 /**
  * Any open Radix floating layer: a chip-picker popover / dropdown menu (both wrapped by the
- * Popper) or a dialog's content. All of these are PORTALED to `document.body`, so they sit
- * outside the dismissed surface's DOM subtree even though they belong to it logically.
+ * Popper), a dialog's content, or an overlay marked `data-floating-layer` (an overlay is the
+ * content's sibling, so no role covers it). All of these are PORTALED to `document.body`, so they
+ * sit outside the dismissed surface's DOM subtree even though they belong to it logically.
  */
-const FLOATING_LAYER_SELECTOR = '[data-radix-popper-content-wrapper],[role="dialog"]';
+const FLOATING_LAYER_SELECTOR =
+  '[data-radix-popper-content-wrapper],[role="dialog"],[data-floating-layer]';
 
 /**
  * Dismiss a transient inline surface on an outside pointer press or the Escape key.
