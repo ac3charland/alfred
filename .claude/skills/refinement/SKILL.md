@@ -43,7 +43,8 @@ once the scope is clear do you write the spec below.
      section rather than writing "None", and strip every `guide:` comment.
    - **A decision reaches the brief only if the human would see its result, it's costly to
      reverse, or it departs from the ticket, the epic or a prior spec** — every other call is
-     recorded below only. Mark each row `open` (needs their pick — a taste call, not a check you
+     recorded below only. A limit on which projects, surfaces or users it serves always gets a
+     row, even one inherited from a spike. Mark each row `open` (needs their pick — a taste call, not a check you
      skipped), `proposed` (your call; merging accepts it) or `settled` (they decided). Over 7 rows
      (epic 12) means split the spec. No `open` row survives merge: if the human approves with one
      open, say so in your PR reply.
