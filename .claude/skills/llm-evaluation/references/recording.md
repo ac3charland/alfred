@@ -36,9 +36,10 @@ Every alfred cloud session writes its own ledger row as it runs. A project hook
   no cost rather than a low one.
 
 The record route adds `launch_lane` to any write carrying a prompt, from the prompt's opening lines
-(`laneOfPrompt` in `frontend/lib/code/launch-lane.ts`; null for a hand-written prompt). Nothing after
-the session goes idle is recorded: PR outcomes, title, status and `session_record` still come from
-the [backfill](./backfill.md), whose PR-derived lane replaces the prompt's. Re-running it is safe.
+(`laneOfPrompt` in `frontend/lib/code/launch-lane.ts`; null for a hand-written prompt), and `ref`
+when the hook sent none (`refOfPrompt`). Nothing after the session goes idle is recorded: PR
+outcomes, title, status and `session_record` still come from the [backfill](./backfill.md), whose
+PR-derived lane replaces the prompt's. Re-running it is safe.
 
 ## Who owns each column
 
@@ -83,6 +84,9 @@ As of CLI 2.1.x; the hook's tests pin this shape, and an unrecognised shape degr
   transcript carries only a bare `totalTokens` per subagent (an `attachment.usage`), unpriceable.
 - `message.usage.speed` is `"standard"` or `"fast"`.
 - The launch prompt is the first `type:"user"` entry that isn't `isMeta` or a tool result.
+- A pasted prompt arrives wrapped, `<pasted_content id="…">…</pasted_content id="…">` (in the
+  transcript and in UserPromptSubmit), so the hook finds no ref in it. The route unwraps it
+  (`unwrapPasted`) before reading ref and lane; the stored prompt keeps the wrapper.
 - The ledger id is `session_` + the suffix of `CLAUDE_CODE_REMOTE_SESSION_ID=cse_…`.
 
 ## Warning codes

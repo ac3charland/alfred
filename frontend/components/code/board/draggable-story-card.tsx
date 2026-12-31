@@ -21,7 +21,14 @@ import { cn } from '@/lib/utils';
  * A story the server hasn't reconciled yet can't be dragged: it has no `ref` to PATCH (and a
  * temp item id would 404). Outside a DndContext (unit tests, stories) useDraggable is inert.
  */
-export function DraggableStoryCard({ story, ...cardProperties }: StoryCardProperties) {
+export function DraggableStoryCard({
+  story,
+  className,
+  ...cardProperties
+}: StoryCardProperties & {
+  /** Classes for the draggable wrapper — the node a lane's layout sees. */
+  className?: string | undefined;
+}) {
   const itemId = story.item_id;
   const { setNodeRef, listeners, isDragging } = useDraggable({
     id: itemId ?? '',
@@ -29,7 +36,7 @@ export function DraggableStoryCard({ story, ...cardProperties }: StoryCardProper
   });
 
   return (
-    <div ref={setNodeRef} className={cn(isDragging && 'opacity-40')} {...listeners}>
+    <div ref={setNodeRef} className={cn(isDragging && 'opacity-40', className)} {...listeners}>
       <StoryCard story={story} {...cardProperties} />
     </div>
   );
