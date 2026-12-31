@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import type { Client } from 'pg';
 
 import { type AssertionResult, attempt } from './assertions.ts';
+import { MIGRATIONS_DIR } from './migrate.ts';
 
 /**
  * The recording half of the coding-session ledger (ALF-310): the hook's write
@@ -12,6 +16,7 @@ type Row = Record<string, unknown>;
 type Role = 'authenticated' | 'service_role';
 
 const REPO = 'ac3charland/alfred';
+const PASTE_REPAIR = '0065_repair_pasted_session_refs.sql';
 
 // Invented rates in USD per MTok, shaped like the pricing page's table.
 const OPUS = { name: 'Claude Opus 5.5', in: 4, cw5m: 5, cw1h: 8, read: 0.2, out: 20 };
@@ -230,6 +235,102 @@ function backfillRow(id: string): Row {
     usage_by_model: { main: {}, subagents: {} },
     recorded_at: '2000-01-01T00:00:00Z',
   };
+}
+
+/** A prompt as Claude Code records it when it was pasted into the composer. */
+function pasted(prompt: string, id = '5088'): string {
+  return `\n\n<pasted_content id="${id}">\n${prompt}\n</pasted_content id="${id}">\n`;
+}
+
+/** A launch prompt: the ticket line, then the sentence that tells its lane. */
+function launch(opening: string): string {
+  return `ALF-390: Session links\n\n${opening}\n\n1. Ground yourself first.`;
+}
+
+interface Repair {
+  name: string;
+  prompt: string;
+  /** What the row already holds. */
+  ref?: string;
+  lane?: string;
+  /** What it holds after the repair; absent is still null. */
+  repaired: { ref?: string; lane?: string };
+}
+
+const OPENINGS: readonly (readonly [string, string])[] = [
+  ['refinement', 'You are refining the ticket ALF-390. Produce a SPEC ONLY.'],
+  ['spike', 'You are running a SPIKE for the ticket ALF-390. Produce a FINDINGS DOCUMENT ONLY.'],
+  ['bug', 'You are fixing the BUG ALF-390. This is a BUG-FIX session.'],
+  ['implementation', 'You are implementing the ticket ALF-390. Implement the merged spec.'],
+  ['bypass', 'You are implementing the ticket ALF-390. This is a SKIP-REFINEMENT session.'],
+  ['epic-refinement', 'You are refining the EPIC ALF-390. Produce an EPIC SPEC ONLY.'],
+  ['epic-implementation', 'You are implementing the EPIC ALF-390.'],
+];
+
+const REFINEMENT = launch('You are refining the ticket ALF-390. Produce a SPEC ONLY.');
+
+const REPAIRS: readonly Repair[] = [
+  ...OPENINGS.map(([lane, opening]) => ({
+    name: lane,
+    prompt: pasted(launch(opening)),
+    repaired: { ref: 'ALF-390', lane },
+  })),
+  {
+    name: 'crlf',
+    prompt: pasted(REFINEMENT).replaceAll('\n', '\r\n'),
+    repaired: { ref: 'ALF-390', lane: 'refinement' },
+  },
+  {
+    name: 'two_pastes',
+    prompt: `${pasted(REFINEMENT, 'aaaa')}${pasted('ALF-2: x\n\nYou are fixing the BUG ALF-2.', 'bbbb')}`,
+    repaired: { ref: 'ALF-390', lane: 'refinement' },
+  },
+  {
+    name: 'by_hand',
+    prompt: pasted('ALF-12: have a look at this'),
+    repaired: { ref: 'ALF-12' },
+  },
+  { name: 'typed_first', prompt: `do this:${pasted(REFINEMENT)}`, repaired: {} },
+  {
+    name: 'holds_both',
+    prompt: pasted(REFINEMENT),
+    ref: 'ALF-7',
+    lane: 'implementation',
+    repaired: { ref: 'ALF-7', lane: 'implementation' },
+  },
+  {
+    name: 'holds_ref',
+    prompt: pasted(REFINEMENT),
+    ref: 'ALF-7',
+    repaired: { ref: 'ALF-7', lane: 'refinement' },
+  },
+  {
+    name: 'holds_lane',
+    prompt: pasted(REFINEMENT),
+    lane: 'bug',
+    repaired: { ref: 'ALF-390', lane: 'bug' },
+  },
+  {
+    name: 'quotes_a_tag',
+    prompt: `${REFINEMENT}\n\nNotes: the hook saw <pasted_content id="5088">.`,
+    repaired: { ref: 'ALF-390', lane: 'refinement' },
+  },
+  // No paste tag, so not this repair's row to touch, whatever it would read as.
+  { name: 'never_pasted', prompt: REFINEMENT, repaired: {} },
+];
+
+/** Every row the paste checks made, in a stable order. */
+async function readPasted(client: Client): Promise<Row[]> {
+  const { rows } = await client.query<{ row: Row }>(
+    `select to_jsonb(s) as row from code_sessions s
+      where session_id like 'session_hook_paste%' order by session_id`,
+  );
+  return rows.map(({ row }) => row);
+}
+
+/** The columns the repair must leave alone: all but the two it fills. */
+function unrepaired(rows: Row[]): Row[] {
+  return rows.map((row) => ({ ...row, ref: undefined, launch_lane: undefined }));
 }
 
 export async function runSessionLedgerAssertions(client: Client): Promise<AssertionResult[]> {
@@ -843,6 +944,72 @@ export async function runSessionLedgerAssertions(client: Client): Promise<Assert
     },
   );
 
+  const pasteRepairResult = await attempt(
+    'the paste repair fills the blank ref and lane of sessions whose prompt arrived wrapped, ' +
+      'overwrites nothing, and changes nothing on a second run (ALF-390)',
+    async () => {
+      const repair = readFileSync(path.join(MIGRATIONS_DIR, PASTE_REPAIR), 'utf8');
+      try {
+        for (const { name, prompt, ref, lane } of REPAIRS) {
+          await client.query(
+            `insert into code_sessions (session_id, repo, prompt, prompt_source, ref, launch_lane)
+               values ($1, $2, $3, 'recorded', $4, $5)`,
+            [`session_hook_paste_${name}`, REPO, prompt, ref, lane],
+          );
+        }
+        const before = await readPasted(client);
+
+        await client.query(repair);
+        for (const { name, repaired } of REPAIRS) {
+          const row = await read(client, `session_hook_paste_${name}`);
+          expectEqual(
+            name,
+            [row['ref'], row['launch_lane']],
+            [repaired.ref ?? undefined, repaired.lane ?? undefined],
+          );
+        }
+        const after = await readPasted(client);
+        expectEqual('no other column moved', unrepaired(after), unrepaired(before));
+
+        await client.query(repair);
+        expectEqual('a second run', await readPasted(client), after);
+      } finally {
+        await cleanUp(client);
+      }
+      return `${String(REPAIRS.length)} rows: blanks filled from the unwrapped prompt, once`;
+    },
+  );
+
+  const lateRefResult = await attempt(
+    'a later stop fills the ref and lane a pasted first prompt was recorded without, and keeps ' +
+      'the stored prompt as sent (ALF-390)',
+    async () => {
+      const id = 'session_hook_paste_running';
+      const prompt = pasted(REFINEMENT);
+      try {
+        // What an unfixed server stored: the hook found no ref and the route no lane.
+        await record(client, { ...hookStop(id, prompt, 1000), ref: undefined });
+        const before = await read(client, id);
+        expectNull('no ref yet', before['ref']);
+
+        await record(client, {
+          ...hookStop(id, prompt, 2000),
+          ref: 'ALF-390',
+          launch_lane: 'refinement',
+        });
+        const after = await read(client, id);
+        expectEqual(
+          'filled',
+          [after['ref'], after['launch_lane'], after['prompt']],
+          ['ALF-390', 'refinement', prompt],
+        );
+      } finally {
+        await cleanUp(client);
+      }
+      return 'ref and lane filled while null; prompt byte for byte';
+    },
+  );
+
   const laneOwnershipResult = await attempt(
     'the backfill replaces a recorded launch lane only with a value, and an unrecorded row takes ' +
       'whatever it sends (ALF-359)',
@@ -904,6 +1071,8 @@ export async function runSessionLedgerAssertions(client: Client): Promise<Assert
     skillsKeptResult,
     fetchedResult,
     promptEventResult,
+    pasteRepairResult,
+    lateRefResult,
     laneOwnershipResult,
     publicationResult,
   ];

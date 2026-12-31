@@ -99,6 +99,18 @@ function parse(url: string): { base: string; repo: string | null; prompt: string
   };
 }
 
+describe.each([
+  ['refinement', buildRefinementUrl],
+  ['spike', buildSpikeUrl],
+])('the %s prompt’s session link', (_lane, build) => {
+  it('asks for it at the end of the PR description, and says how to form it', () => {
+    const prompt = parse(build(makeProject(), makeStory())).prompt ?? '';
+    expect(prompt).toContain(
+      'End the PR description with this session’s own link, `https://claude.ai/code/session_…`, on its own line (your `CLAUDE_CODE_REMOTE_SESSION_ID` with `cse_` replaced by `session_`).',
+    );
+  });
+});
+
 describe('buildRefinementUrl', () => {
   it('targets claude.ai/code with the project repo as owner/name', () => {
     const url = buildRefinementUrl(makeProject(), makeStory());
