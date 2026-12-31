@@ -6,6 +6,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CloseButton } from '@/components/atoms/close-button';
+import { useIsTyping } from '@/lib/hooks/use-is-typing';
 import { MOBILE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { type VisualViewportBox, useVisualViewport } from '@/lib/hooks/use-visual-viewport';
 import { cn } from '@/lib/utils';
@@ -133,12 +134,13 @@ function useScrollFocusedFieldIntoView(
 }
 
 /**
- * Where a bottom sheet sits: its bottom edge on the visible viewport's (iOS doesn't shrink the
- * layout viewport for the keyboard), never taller than what is visible less the top gap.
- * `undefined` where `visualViewport` is absent, so the caller falls back to CSS.
+ * Where a bottom sheet sits while its owner types: its bottom edge on the visible viewport's (iOS
+ * doesn't shrink the layout viewport for the keyboard), never taller than what is visible less the
+ * top gap. `undefined` otherwise, so the caller falls back to CSS: with no keyboard to clear, a
+ * wrong reading can only push the sheet off the screen, as an iOS in-app browser's did (ALF-397).
  */
-function bottomSheetPlacement(viewport: VisualViewportBox | null) {
-  if (viewport === null) return;
+function bottomSheetPlacement(viewport: VisualViewportBox | null, typing: boolean) {
+  if (viewport === null || !typing) return;
   return {
     // The gap between the layout viewport's bottom and the visible part's: the keyboard's
     // height on iOS, and 0 wherever the browser resizes the layout viewport instead.
@@ -166,9 +168,9 @@ export interface FormDialogProperties
  * body) and `overlayClassName` for the overlay's z-index. Controlled via `open` /
  * `onOpenChange`; forwards `onOpenAutoFocus` (and any other Content props).
  *
- * On a phone the card is instead a full-width sheet on the bottom of the visible viewport, so
- * the keyboard never covers its actions. It is the same element either way: rotating the phone
- * must not remount a half-filled form.
+ * On a phone the card is instead a full-width sheet on the bottom of the screen, lifted while its
+ * owner types so the keyboard never covers its actions. It is the same element either way:
+ * rotating the phone must not remount a half-filled form.
  *
  * On touch a dialog whose content draws no {@link DialogCloseButton} gets one in a band above it.
  * It follows the content in the DOM so it never takes the initial focus from the first field.
@@ -190,7 +192,8 @@ export function FormDialog({
   const viewport = useVisualViewport();
   const contentRef = React.useRef<HTMLDivElement>(null);
   useScrollFocusedFieldIntoView(viewport, contentRef);
-  const placement = isPhone ? bottomSheetPlacement(viewport) : undefined;
+  const typing = useIsTyping(contentRef);
+  const placement = isPhone ? bottomSheetPlacement(viewport, typing) : undefined;
 
   const [closeButtons, setCloseButtons] = React.useState(0);
   const registerClose = React.useCallback(() => {
@@ -472,10 +475,10 @@ export interface BottomSheetDialogProperties extends React.ComponentPropsWithout
  * `Root → Portal → Overlay → Content` scaffold as `FormDialog`, spanning the width up to 28rem
  * (centred beyond that, so a tablet gets a sheet rather than a banner), rounded on top only.
  *
- * Its bottom edge follows `window.visualViewport`, as {@link SheetDialog}'s height does: iOS
+ * While a field inside has focus, its bottom edge follows `window.visualViewport`: iOS
  * Safari does not shrink the layout viewport for the on-screen keyboard, so a plain `bottom-0`
  * sheet would sit underneath it the moment a field inside is focused. It is never taller than the
- * visible viewport less 16px. Where the API is absent it falls back to `bottom-0` and `100dvh`.
+ * visible viewport less 16px. At any other time it rests on `bottom-0`, capped by `100dvh`.
  *
  * `children` are laid out in a flex column, so a caller can pin a header and footer and give the
  * middle region `min-h-0 flex-1 overflow-y-auto` to scroll when the content does not fit.
@@ -498,7 +501,7 @@ export function BottomSheetDialog({
   const contentRef = React.useRef<HTMLDivElement>(null);
 
   useScrollFocusedFieldIntoView(viewport, contentRef);
-  const placement = bottomSheetPlacement(viewport);
+  const placement = bottomSheetPlacement(viewport, useIsTyping(contentRef));
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
