@@ -78,6 +78,9 @@ stay put.
 - **Give inputs their keyboard**: `inputMode`, `enterKeyHint`, `autoComplete`, `autoCapitalize`.
   A whole number is `numeric`; a fraction is `decimal`, since the iOS numeric pad has no point.
 - **A keyboard-shortcut hint chip hides on `touch:`.**
+- **A control that folds away content above itself scrolls back into view**, or iOS Safari, with no
+  scroll anchoring, strands the user below it. Chromium's anchoring and scroll clamping hide this
+  from a spec: set `overflow-anchor: none` and seed plenty of content underneath.
 - **`TOUCH_QUERY` is false until hydration**, on a phone too. A branch that changes a control's
   place in the tree replaces its DOM node then; change its props instead. Plain `installTouch`
   can't see this: use `installSwitchableTouch`.

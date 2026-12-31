@@ -2,6 +2,7 @@
 
 import { useDroppable } from '@dnd-kit/core';
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 
 import { Button } from '@/components/atoms/button';
 import { useBoardDrag } from '@/components/code/board/board-dnd-provider';
@@ -13,7 +14,12 @@ import type { BoardLane } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-import { laneBaseClass, laneDropActiveClass } from './swimlane.styles';
+import {
+  laneBaseClass,
+  laneCapToggleClass,
+  laneCappedCardClass,
+  laneDropActiveClass,
+} from './swimlane.styles';
 
 /**
  * The Done lane opens collapsed to its latest few completions and reveals more on demand (ALF-81):
@@ -22,6 +28,12 @@ import { laneBaseClass, laneDropActiveClass } from './swimlane.styles';
  */
 const DONE_INITIAL_VISIBLE = 3;
 const DONE_REVEAL_STEP = 5;
+
+/**
+ * How many cards an unfinished lane shows on a touch screen before it is expanded (ALF-391). A
+ * phone shows about one lane at a time, so a long one pushes every epic below it off screen.
+ */
+const TOUCH_LANE_CAP = 3;
 
 export interface SwimlaneProperties {
   /** The lane to render: one happy-path state, its label, and the stories in it. */
@@ -46,6 +58,10 @@ export interface SwimlaneProperties {
  * up only for a drag it would actually accept — a card from its own epic that isn't already in
  * this state — so the highlight never promises a move the drop refuses.
  *
+ * On a touch screen every lane but Done opens capped to its highest-priority cards, plus any
+ * blocked one (ALF-391). The cap is CSS rather than a media-query hook so the server-rendered
+ * board arrives already capped instead of collapsing at hydration.
+ *
  * An empty lane shows a faint placeholder so the column reads as "nothing here yet" rather
  * than looking broken.
  */
@@ -64,12 +80,33 @@ export function Swimlane({
   const isDropTarget = isOver && accepts;
 
   // The Done lane is capped to its latest few completions until "Show more" reveals another
-  // batch; every other lane renders every card (the counter stays at its initial value, unread).
+  // batch; every other lane renders every card (CSS caps it on touch, below), leaving the
+  // counter at its initial value, unread.
   const [visibleCount, setVisibleCount] = React.useState(DONE_INITIAL_VISIBLE);
   const collapsible = lane.state === 'done';
   const shownStories = collapsible ? lane.stories.slice(0, visibleCount) : lane.stories;
   const hiddenCount = lane.stories.length - shownStories.length;
   const revealNext = Math.min(DONE_REVEAL_STEP, hiddenCount);
+
+  const [expanded, setExpanded] = React.useState(false);
+  // `rank` is the card's place in the lane, which the store orders by priority. A blocked card is
+  // never capped: the epic's "N blocked" badge must not point at a card that isn't on screen.
+  const isOverCap = (story: CodeStory, rank: number) =>
+    !collapsible && rank >= TOUCH_LANE_CAP && story.factory_state !== 'blocked';
+  const overCapCount = lane.stories.filter((story, rank) => isOverCap(story, rank)).length;
+  const capToggle = React.useRef<HTMLButtonElement>(null);
+  const toggleCap = () => {
+    // Commit first, so the scroll measures the folded lane.
+    flushSync(() => {
+      setExpanded(!expanded);
+    });
+    // Folding removes cards above the control, which can leave the whole lane off screen (iOS
+    // Safari has no scroll anchoring). jsdom lacks `scrollIntoView`, so feature-detect it.
+    const node = capToggle.current;
+    if (expanded && typeof node?.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'center' });
+    }
+  };
 
   return (
     <section
@@ -90,7 +127,7 @@ export function Swimlane({
         {lane.stories.length === 0 ? (
           <p className="px-1 py-2 text-xs text-muted-foreground/50">No stories</p>
         ) : (
-          shownStories.map((story) => {
+          shownStories.map((story, rank) => {
             const openProperty = onOpenStory ? { onOpen: onOpenStory } : {};
             const sessionProperty = onOpenSession ? { onOpenSession } : {};
             return (
@@ -98,6 +135,7 @@ export function Swimlane({
                 key={story.item_id}
                 story={story}
                 projectColor={projectColor}
+                className={!expanded && isOverCap(story, rank) ? laneCappedCardClass : undefined}
                 {...openProperty}
                 {...sessionProperty}
               />
@@ -114,6 +152,18 @@ export function Swimlane({
             }}
           >
             Show {revealNext} more
+          </Button>
+        ) : null}
+        {overCapCount > 0 ? (
+          <Button
+            ref={capToggle}
+            variant="ghost"
+            size="sm"
+            aria-expanded={expanded}
+            className={laneCapToggleClass}
+            onClick={toggleCap}
+          >
+            {expanded ? 'Show less' : `Show ${String(overCapCount)} more`}
           </Button>
         ) : null}
       </div>
