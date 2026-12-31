@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import type { MigrationsContext } from './migrations.ts';
 
 export type Severity = 'error' | 'warn';
@@ -212,12 +210,11 @@ const latestMigration: Rule = {
     // Renumbering a clash can change which file is newest, so naming one now would mislead.
     if (clashingNumbers(migrations.migrationFiles).length > 0) return [];
 
-    const latestPath = path.join(migrations.displayPath, 'LATEST');
     return [
       {
         rule: 'latest-migration',
         severity: 'error' as const,
-        message: `LATEST ${describeLatest(migrations.latest, newest)}, but the newest migration is ${newest}. Fix: make ${newest} the only line in ${latestPath}, ending with a newline.`,
+        message: `LATEST ${describeLatest(migrations.latest, newest)}, but the newest migration is ${newest}. Fix: make ${newest} the only line in database/migrations/LATEST, ending with a newline.`,
       },
     ];
   },
