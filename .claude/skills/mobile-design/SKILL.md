@@ -101,6 +101,8 @@ stay put.
   move a list no finger can.
 - **`setViewportSize` can't stand in for a wrong viewport reading**: it moves `innerHeight`, `dvh`
   and `visualViewport` together. Stub `VisualViewport.prototype.height` to make them disagree.
+- **Tap a button while the keyboard is up**, with `fakeIosKeyboard` (`e2e/support/keyboard.ts`):
+  filling a field and checking the sheet's position misses a button that moves mid-tap.
 - A unit test that needs the touch layout stubs `matchMedia` to answer `TOUCH_QUERY`.
 - Shoot phone screenshots with `isMobile: true, hasTouch: true`; a narrow desktop window doesn't
   match `(pointer: coarse)`.
