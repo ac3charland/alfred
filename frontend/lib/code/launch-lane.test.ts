@@ -14,9 +14,12 @@ import {
   buildImplementationUrl,
   buildRefinementUrl,
   buildSpikeUrl,
-  promptFromLaunchUrl,
 } from '@/lib/code/links';
 import type { CodeStory, Epic, Project } from '@/lib/types';
+
+function promptOf(url: string): string {
+  return new URL(url).searchParams.get('q') ?? '';
+}
 
 const PROJECT: Project = {
   cloud_environment: null,
@@ -115,7 +118,7 @@ describe('unwrapPasted', () => {
 
 describe('refOfPrompt', () => {
   it.each(BUILT)('reads the %s prompt’s ref, sent as is or pasted', (_lane, ref, url) => {
-    const prompt = promptFromLaunchUrl(url);
+    const prompt = promptOf(url);
     expect(refOfPrompt(prompt)).toBe(ref);
     expect(refOfPrompt(pasted(prompt))).toBe(ref);
   });
@@ -131,21 +134,18 @@ describe('refOfPrompt', () => {
 
 describe('a pasted prompt', () => {
   it.each(BUILT)('reads as the %s lane', (lane, _ref, url) => {
-    expect(laneOfPrompt(pasted(promptFromLaunchUrl(url)))).toBe(lane);
+    expect(laneOfPrompt(pasted(promptOf(url)))).toBe(lane);
   });
 
   it('reads with CRLF line endings', () => {
-    const prompt = pasted(promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY))).replaceAll(
-      '\n',
-      '\r\n',
-    );
+    const prompt = pasted(promptOf(buildSpikeUrl(PROJECT, STORY))).replaceAll('\n', '\r\n');
     expect(laneOfPrompt(prompt)).toBe('spike');
     expect(refOfPrompt(prompt)).toBe('ALF-42');
   });
 
   it('keeps its ref and lane when its launch notes quote a paste tag', () => {
     const notes = 'The hook saw <pasted_content id="5088"> and </pasted_content id="5088">.';
-    const prompt = promptFromLaunchUrl(buildRefinementUrl(PROJECT, { ...STORY, notes }));
+    const prompt = promptOf(buildRefinementUrl(PROJECT, { ...STORY, notes }));
     expect(prompt).toContain(notes);
     for (const sent of [prompt, pasted(prompt, '77aa')]) {
       expect(refOfPrompt(sent)).toBe('ALF-42');
@@ -154,8 +154,8 @@ describe('a pasted prompt', () => {
   });
 
   it('takes its ref and lane from the first of two pastes', () => {
-    const first = promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY));
-    const second = promptFromLaunchUrl(buildEpicRefinementUrl(PROJECT, EPIC));
+    const first = promptOf(buildSpikeUrl(PROJECT, STORY));
+    const second = promptOf(buildEpicRefinementUrl(PROJECT, EPIC));
     const prompt = `${pasted(first, 'aaaa')}${pasted(second, 'bbbb')}`;
     expect(refOfPrompt(prompt)).toBe('ALF-42');
     expect(laneOfPrompt(prompt)).toBe('spike');
@@ -173,7 +173,7 @@ describe('laneOfPrompt', () => {
     ['epic-refinement', buildEpicRefinementUrl(PROJECT, EPIC)],
     ['epic-implementation', buildEpicImplementationUrl(PROJECT, EPIC)],
   ])('reads %s from its builder’s prompt', (lane, url) => {
-    expect(laneOfPrompt(promptFromLaunchUrl(url))).toBe(lane);
+    expect(laneOfPrompt(promptOf(url))).toBe(lane);
   });
 
   it('covers every lane', () => {
@@ -185,13 +185,13 @@ describe('laneOfPrompt', () => {
       buildBypassUrl(PROJECT, STORY),
       buildEpicRefinementUrl(PROJECT, EPIC),
       buildEpicImplementationUrl(PROJECT, EPIC),
-    ].map((url) => laneOfPrompt(promptFromLaunchUrl(url)));
+    ].map((url) => laneOfPrompt(promptOf(url)));
     expect(new Set(lanes)).toEqual(new Set(LAUNCH_LANES));
     expect(lanes).toHaveLength(LAUNCH_LANES.length);
   });
 
   it('reads a prompt pasted with CRLF line endings', () => {
-    const prompt = promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY)).replaceAll('\n', '\r\n');
+    const prompt = promptOf(buildSpikeUrl(PROJECT, STORY)).replaceAll('\n', '\r\n');
     expect(laneOfPrompt(prompt)).toBe('spike');
   });
 

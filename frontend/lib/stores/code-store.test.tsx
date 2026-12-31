@@ -86,6 +86,11 @@ jest.mock('@/lib/supabase/client', () => ({
   },
 }));
 
+/** The prompt carried by the launch URL the (spied) `window.open` received. */
+function openedPrompt(openSpy: jest.SpiedFunction<typeof globalThis.open>): string {
+  return new URL(String(openSpy.mock.calls[0]?.[0])).searchParams.get('q') ?? '';
+}
+
 // Capture showToast so the notification tests can assert what (if anything) the handler fires.
 const mockShowToast = jest.fn();
 jest.mock('@/lib/stores/toast-store', () => ({
@@ -93,8 +98,7 @@ jest.mock('@/lib/stores/toast-store', () => ({
   useToastActions: () => ({ showToast: mockShowToast, dismissToast: jest.fn() }),
 }));
 
-// Stub the clipboard helper so the launch tests control (and assert) the paste-fallback copy
-// without depending on a real Clipboard API under jsdom. Defaults to a successful copy.
+// Stubbed so the launch tests can assert that a launch never touches the clipboard.
 const mockCopyToClipboard = jest.fn<Promise<boolean>, [string]>();
 jest.mock('@/lib/clipboard', () => ({
   copyToClipboard: (text: string) => mockCopyToClipboard(text),
@@ -103,9 +107,6 @@ jest.mock('@/lib/clipboard', () => ({
 beforeEach(() => {
   mockRealtimeHandler = undefined;
   mockEpicRealtimeHandler = undefined;
-  // Default the paste-fallback copy to success; a test that exercises the no-clipboard path
-  // overrides this with `mockResolvedValue(false)`.
-  mockCopyToClipboard.mockResolvedValue(true);
 });
 
 const PROJECT_A: Project = {
@@ -3299,7 +3300,7 @@ describe('code-store', () => {
         expect(findStoryState(result.current.board)).toBe('in_development');
         expect(findStory(result.current.board)?.requires_refinement).toBe(false);
         expect(openSpy).toHaveBeenCalledTimes(1);
-        const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+        const prompt = openedPrompt(openSpy);
         expect(prompt).toContain('SKIP-REFINEMENT');
       });
 
@@ -3328,7 +3329,7 @@ describe('code-store', () => {
         expect(findStoryState(result.current.board)).toBe('in_development');
         expect(findStory(result.current.board)?.requires_refinement).toBe(false);
         expect(openSpy).toHaveBeenCalledTimes(1);
-        const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+        const prompt = openedPrompt(openSpy);
         expect(prompt).toContain('phase: spike');
         expect(prompt).toContain('FINDINGS DOCUMENT ONLY');
       });
@@ -3358,7 +3359,7 @@ describe('code-store', () => {
         expect(findStoryState(result.current.board)).toBe('in_development');
         expect(findStory(result.current.board)?.requires_refinement).toBe(false);
         expect(openSpy).toHaveBeenCalledTimes(1);
-        const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+        const prompt = openedPrompt(openSpy);
         // The fix PR is an implementation PR — the Worker needs no new phase for it.
         expect(prompt).toContain('phase: implementation');
         expect(prompt).toContain('BUG-FIX session');
@@ -3383,7 +3384,7 @@ describe('code-store', () => {
           await result.current.actions.openClaudeSession('ALF-42', 'implementation');
         });
 
-        const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+        const prompt = openedPrompt(openSpy);
         expect(prompt).toContain('SKIP-REFINEMENT');
         expect(prompt).not.toMatch(/merged spec/i);
       });
@@ -3405,7 +3406,7 @@ describe('code-store', () => {
           await result.current.actions.openClaudeSession('ALF-42', 'implementation');
         });
 
-        const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+        const prompt = openedPrompt(openSpy);
         expect(prompt).toMatch(/merged spec/i);
         expect(prompt).toContain('docs/specs/ALF-42.html');
       });
@@ -3468,7 +3469,7 @@ describe('code-store', () => {
         expect(openSpy).not.toHaveBeenCalled();
       });
 
-      it('copies the launch prompt to the clipboard and confirms it with a toast', async () => {
+      it('leaves the clipboard alone and shows no toast: the link carries the prompt', async () => {
         mockUpdateCodeState.mockResolvedValue(makeSavedSidecar({ factory_state: 'in_refinement' }));
         const story = makeStory('i1', 'e1', 'p1', {
           ref: 'ALF-42',
@@ -3483,51 +3484,9 @@ describe('code-store', () => {
           await result.current.actions.openClaudeSession('ALF-42', 'refinement');
         });
 
-        // The copied text is the decoded prompt the link would prefill — same text, not the URL.
-        const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
-        expect(copied).toContain('ALF-42: Wire the webhook');
-        expect(copied).not.toContain('https://claude.ai/code?');
-        expect(mockShowToast).toHaveBeenCalledWith('Prompt copied to clipboard');
-        // Still opens the tab — the copy is a fallback, not a replacement.
-        expect(openSpy).toHaveBeenCalledTimes(1);
-      });
-
-      it('opens the tab but shows NO copied toast when the clipboard write fails', async () => {
-        mockCopyToClipboard.mockResolvedValue(false);
-        mockUpdateCodeState.mockResolvedValue(makeSavedSidecar({ factory_state: 'in_refinement' }));
-        const story = makeStory('i1', 'e1', 'p1', {
-          ref: 'ALF-42',
-          factory_state: 'needs_refinement',
-        });
-        const { result } = renderHook(() => useStore('p1'), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
-        });
-
-        await act(async () => {
-          await result.current.actions.openClaudeSession('ALF-42', 'refinement');
-        });
-
-        expect(openSpy).toHaveBeenCalledTimes(1);
-        expect(mockShowToast).not.toHaveBeenCalledWith('Prompt copied to clipboard');
-      });
-
-      it('does not copy when the state write fails (nothing half-done)', async () => {
-        mockUpdateCodeState.mockRejectedValue(new Error('write failed'));
-        const story = makeStory('i1', 'e1', 'p1', {
-          ref: 'ALF-42',
-          factory_state: 'needs_refinement',
-        });
-        const { result } = renderHook(() => useStore('p1'), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
-        });
-
-        await act(async () => {
-          await expect(
-            result.current.actions.openClaudeSession('ALF-42', 'refinement'),
-          ).rejects.toThrow('write failed');
-        });
-
+        expect(openedPrompt(openSpy)).toContain('ALF-42: Wire the webhook');
         expect(mockCopyToClipboard).not.toHaveBeenCalled();
+        expect(mockShowToast).not.toHaveBeenCalled();
       });
     });
 
@@ -3546,13 +3505,13 @@ describe('code-store', () => {
         name: 'Communication Firewall',
       });
 
-      it('opens the epic-refinement url built from the epic and its project', async () => {
+      it('opens the epic-refinement url built from the epic and its project', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [] }),
         });
 
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-refinement');
+        act(() => {
+          result.current.openEpicSession('e1', 'epic-refinement');
         });
 
         expect(openSpy).toHaveBeenCalledTimes(1);
@@ -3565,71 +3524,52 @@ describe('code-store', () => {
         expect(target).toBe('_blank');
       });
 
-      it('writes NO state — an epic has no lifecycle to advance', async () => {
+      it('writes NO state — an epic has no lifecycle to advance', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [] }),
         });
 
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-refinement');
+        act(() => {
+          result.current.openEpicSession('e1', 'epic-refinement');
         });
 
         expect(mockUpdateCodeState).not.toHaveBeenCalled();
         expect(mockUpdateEpic).not.toHaveBeenCalled();
       });
 
-      it('copies the prompt to the clipboard and confirms it with a toast', async () => {
+      it('leaves the clipboard alone and shows no toast', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [] }),
         });
 
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-refinement');
-        });
-
-        const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
-        expect(copied).toContain('ALF-12: Communication Firewall');
-        expect(copied).not.toContain('https://claude.ai/code');
-        expect(mockShowToast).toHaveBeenCalledWith('Prompt copied to clipboard');
-      });
-
-      it('opens the tab but shows NO copied toast when the clipboard write fails', async () => {
-        mockCopyToClipboard.mockResolvedValue(false);
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [] }),
-        });
-
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-refinement');
+        act(() => {
+          result.current.openEpicSession('e1', 'epic-refinement');
         });
 
         expect(openSpy).toHaveBeenCalledTimes(1);
-        expect(mockShowToast).not.toHaveBeenCalledWith('Prompt copied to clipboard');
+        expect(mockCopyToClipboard).not.toHaveBeenCalled();
+        expect(mockShowToast).not.toHaveBeenCalled();
       });
 
-      it('throws (and opens nothing) when the epic is not in the store', async () => {
+      it('throws (and opens nothing) when the epic is not in the store', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [], stories: [] }),
         });
 
-        await act(async () => {
-          await expect(result.current.openEpicSession('gone', 'epic-refinement')).rejects.toThrow(
-            /not found/i,
-          );
-        });
+        expect(() => {
+          result.current.openEpicSession('gone', 'epic-refinement');
+        }).toThrow(/not found/i);
         expect(openSpy).not.toHaveBeenCalled();
       });
 
-      it('throws when the epic’s project is missing from the store', async () => {
+      it('throws when the epic’s project is missing from the store', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [], epics: [epic], stories: [] }),
         });
 
-        await act(async () => {
-          await expect(result.current.openEpicSession('e1', 'epic-refinement')).rejects.toThrow(
-            /not found|missing/i,
-          );
-        });
+        expect(() => {
+          result.current.openEpicSession('e1', 'epic-refinement');
+        }).toThrow(/not found|missing/i);
         expect(openSpy).not.toHaveBeenCalled();
       });
 
@@ -3642,13 +3582,13 @@ describe('code-store', () => {
         spec_path: 'docs/specs/epics/ALF-12.html',
       });
 
-      it('opens the epic-IMPLEMENTATION url when that phase is asked for', async () => {
+      it('opens the epic-IMPLEMENTATION url when that phase is asked for', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [specced], stories: [] }),
         });
 
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-implementation');
+        act(() => {
+          result.current.openEpicSession('e1', 'epic-implementation');
         });
 
         const [url] = openSpy.mock.calls[0] ?? [];
@@ -3659,31 +3599,17 @@ describe('code-store', () => {
         expect(prompt).toContain('docs/specs/epics/ALF-12.html');
       });
 
-      it('writes no state for the one-shot either — the PR is the only signal', async () => {
+      it('writes no state for the one-shot either — the PR is the only signal', () => {
         const { result } = renderHook(() => useCodeActions(), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [specced], stories: [] }),
         });
 
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-implementation');
+        act(() => {
+          result.current.openEpicSession('e1', 'epic-implementation');
         });
 
         expect(mockUpdateCodeState).not.toHaveBeenCalled();
         expect(mockUpdateEpic).not.toHaveBeenCalled();
-      });
-
-      it('copies the one-shot prompt too, for the mobile paste-fallback', async () => {
-        const { result } = renderHook(() => useCodeActions(), {
-          wrapper: makeWrapper({ projects: [PROJECT_A], epics: [specced], stories: [] }),
-        });
-
-        await act(async () => {
-          await result.current.openEpicSession('e1', 'epic-implementation');
-        });
-
-        const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
-        expect(copied).toContain('phase: epic-implementation');
-        expect(mockShowToast).toHaveBeenCalledWith('Prompt copied to clipboard');
       });
     });
 
@@ -4065,6 +3991,7 @@ describe('code-store', () => {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
       });
 
+      const openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
       await act(async () => {
         await result.current.actions.refreshStatuses();
       });
@@ -4072,9 +3999,10 @@ describe('code-store', () => {
         await result.current.actions.openClaudeSession('ALF-42', 'implementation');
       });
 
-      const prompt = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
+      const prompt = openedPrompt(openSpy);
       expect(prompt).toContain('Implement the merged spec committed at `docs/specs/ALF-42.md`');
       expect(prompt).not.toContain('SKIP-REFINEMENT');
+      openSpy.mockRestore();
     });
 
     it('swallows a failed fetch and leaves the seeded status intact', async () => {

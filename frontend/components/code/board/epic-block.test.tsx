@@ -24,12 +24,6 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => {} }));
 jest.mock('@/lib/api-client');
 const mockUpdateEpic = jest.mocked(api.updateEpic);
 
-// The clipboard paste-fallback: stub it so the launch resolves under jsdom.
-const mockCopyToClipboard = jest.fn<Promise<boolean>, [string]>();
-jest.mock('@/lib/clipboard', () => ({
-  copyToClipboard: (text: string) => mockCopyToClipboard(text),
-}));
-
 const PROJECT: Project = {
   color: null,
   description: null,
@@ -131,7 +125,6 @@ function renderEpicBlock(
 
 let openSpy: jest.SpiedFunction<typeof globalThis.open>;
 beforeEach(() => {
-  mockCopyToClipboard.mockResolvedValue(true);
   openSpy = jest.spyOn(globalThis, 'open').mockImplementation(() => null);
 });
 afterEach(() => {
@@ -235,7 +228,7 @@ describe('EpicBlock — the 3-dot menu', () => {
     ).toBeInTheDocument();
   });
 
-  it('opens the prefilled epic-refinement tab and copies the prompt, writing no state', async () => {
+  it('opens the prefilled epic-refinement tab, writing no state', async () => {
     const user = userEvent.setup();
     renderEpicBlock(makeEpic());
 
@@ -250,7 +243,6 @@ describe('EpicBlock — the 3-dot menu', () => {
     const prompt = new URL(opened).searchParams.get('q') ?? '';
     expect(prompt).toContain('ALF-12: Communication Firewall');
     expect(prompt).toContain('phase: epic-refinement');
-    expect(mockCopyToClipboard).toHaveBeenCalledWith(prompt);
     // The epic has no lifecycle — the launch must not PATCH the epic.
     expect(mockUpdateEpic).not.toHaveBeenCalled();
   });
@@ -281,7 +273,6 @@ describe('EpicBlock — the 3-dot menu', () => {
     expect(prompt).toContain('ALF-12: Communication Firewall');
     expect(prompt).toContain('phase: epic-implementation');
     expect(prompt).toContain('docs/specs/epics/ALF-12.html');
-    expect(mockCopyToClipboard).toHaveBeenCalledWith(prompt);
     // The one-shot advances nothing in the orchestrator — its PR is the only signal.
     expect(mockUpdateEpic).not.toHaveBeenCalled();
   });

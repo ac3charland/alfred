@@ -7,7 +7,6 @@ import type {
 import * as React from 'react';
 
 import * as api from '@/lib/api-client';
-import { copyToClipboard } from '@/lib/clipboard';
 import { nextBlockedFrom } from '@/lib/code/blocked';
 import { storyBoardHref } from '@/lib/code/board-links';
 import { type EpicLaunchPhase, LAUNCH_TARGET_STATE, type LaunchPhase } from '@/lib/code/launch';
@@ -19,7 +18,6 @@ import {
   buildEpicRefinementUrl,
   buildRefinementUrl,
   buildSpikeUrl,
-  promptFromLaunchUrl,
 } from '@/lib/code/links';
 import type { ProjectColor } from '@/lib/code/project-color';
 import { renameStateChange, requiresRefinementFor } from '@/lib/code/refinement';
@@ -420,22 +418,19 @@ export interface CodeActions {
    */
   moveStoryToEpic: (ref: string, epicId: string) => Promise<void>;
   /**
-   * The human launch: show-spinner → AWAIT the state write → copy the prompt to the clipboard →
-   * open the prefilled Claude Code tab. Awaiting before `window.open` eliminates the "looks
-   * launched but didn't persist" edge — the tab only opens once the transition is durable. The
-   * clipboard copy is a paste-fallback for the mobile app, which opens the universal link but
-   * drops the `q` prompt (a "Prompt copied to clipboard" toast confirms it). The URL is derived
-   * from the story + its project (`lib/code/links`), so the detail modal reuses this verbatim.
+   * The human launch: show-spinner → AWAIT the state write → open the prefilled Claude Code tab.
+   * Awaiting before `window.open` eliminates the "looks launched but didn't persist" edge — the
+   * tab only opens once the transition is durable. The URL is derived from the story + its
+   * project (`lib/code/links`), so the detail modal reuses this verbatim.
    */
   openClaudeSession: (ref: string, phase: LaunchPhase) => Promise<void>;
   /**
    * The epic launch (the epic 3-dot menu): build the phase's URL from the epic + its project,
-   * copy the prompt to the clipboard (the same mobile paste-fallback, toasted on success), then
-   * open the prefilled tab. `epic-refinement` writes the epic spec; `epic-implementation`
+   * then open the prefilled tab. `epic-refinement` writes the epic spec; `epic-implementation`
    * one-shots that spec into code. Mirrors `openClaudeSession` MINUS the state write — epics have
-   * no lifecycle, so neither phase has anything to await before opening.
+   * no lifecycle, so neither phase has anything to await and this one is synchronous.
    */
-  openEpicSession: (epicId: string, phase: EpicLaunchPhase) => Promise<void>;
+  openEpicSession: (epicId: string, phase: EpicLaunchPhase) => void;
   /**
    * The Backlog's single-chevron nudge: swap `ref`'s and `neighbourRef`'s `priority` on screen at
    * once, and queue the same swap for the server. The view resolves which visible neighbour to
@@ -1494,7 +1489,6 @@ export function CodeProvider({
           bug: () => buildBugUrl(project, story),
         };
         const url = buildUrlForPhase[phase]();
-        const prompt = promptFromLaunchUrl(url);
         // Pressing "Skip to Development" IS declaring that no refinement is needed, so it
         // records the same mark the modal toggle would — both routes leave identical rows. A
         // spike is the same judgement arrived at differently: it is never refined, so the launch
@@ -1505,16 +1499,9 @@ export function CodeProvider({
           NO_SPEC_PHASES.has(phase) ? { requires_refinement: false } : {},
           "Couldn't start session",
         );
-        // The link prefills the prompt on web + desktop, but the mobile Claude app opens the
-        // universal link with the composer EMPTY (it drops the `q` param). Copy the prompt to the
-        // clipboard as a paste-fallback and confirm it with a toast so a phone user can just paste.
-        // Start the copy before `window.open` so the write runs under the same user gesture, and
-        // await it only to decide whether to confirm (a failed/absent clipboard shows no toast).
-        const copied = copyToClipboard(prompt);
         window.open(url, '_blank');
-        if (await copied) showToastRef.current('Prompt copied to clipboard');
       },
-      async openEpicSession(epicId, phase) {
+      openEpicSession(epicId, phase) {
         const epic = stateRef.current.epics.find((e) => e.id === epicId);
         if (epic === undefined) {
           throw new Error(`Epic ${epicId} not found in the code store`);
@@ -1528,11 +1515,7 @@ export function CodeProvider({
           'epic-implementation': () => buildEpicImplementationUrl(project, epic),
         };
         const url = buildUrlForPhase[phase]();
-        // Same clipboard paste-fallback as the story launch (the mobile app drops `q`), started
-        // before `window.open` so the write runs under the same user gesture.
-        const copied = copyToClipboard(promptFromLaunchUrl(url));
         window.open(url, '_blank');
-        if (await copied) showToastRef.current('Prompt copied to clipboard');
       },
       reorderStory(ref, neighbourRef) {
         const { stories } = stateRef.current;
