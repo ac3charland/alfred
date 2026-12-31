@@ -83,6 +83,8 @@ const STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 
@@ -351,6 +353,21 @@ export const BugNeedsRefinement: Story = {
   },
 };
 
+/**
+ * The same bug as a Claude session filed it: the muted **Claude** badge beside its kind, and the
+ * filing session linked beside the launch button.
+ */
+export const FiledByClaude: Story = {
+  args: {
+    story: {
+      ...STORY,
+      ...BugNeedsRefinement.args.story,
+      created_by_agent: true,
+      source_session_id: 'session_01Filed',
+    },
+  },
+};
+
 /** A phone-sized capture of the dialog: the viewport is applied before the story mounts and plays. */
 const PHONE = {
   visualTest: { target: '[role="dialog"]', viewport: { width: 390, height: 844 } },
@@ -393,6 +410,12 @@ async function openBarMenu(trigger: string) {
 /** {@link NeedsRefinement} at 390×844: one short **Refine** in the action bar, with Skip to dev and the Needs refinement mark in ⋯. */
 export const MobileNeedsRefinement: Story = {
   args: NeedsRefinement.args,
+  parameters: PHONE,
+};
+
+/** {@link FiledByClaude} on a phone: ref, state, kind and Claude badges share the header with ×. */
+export const MobileFiledByClaude: Story = {
+  args: FiledByClaude.args,
   parameters: PHONE,
 };
 

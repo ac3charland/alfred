@@ -45,6 +45,7 @@ import type {
   CodeSessionLink,
   CodeStory,
   Epic,
+  FactoryCandidate,
   Project,
 } from '@/lib/types';
 
@@ -333,7 +334,7 @@ export interface CodeActions {
    * distinct name so the call site reads as the crossing between the two domains.
    */
   convertTaskToCode: (
-    item: { id: string; title: string; notes: string | null; source_url: string | null },
+    item: FactoryCandidate,
     projectId: string,
     epicId: string,
   ) => Promise<CodeStory>;
@@ -346,7 +347,7 @@ export interface CodeActions {
    */
   convertToCodeEpic: (
     parent: { id: string; title: string; notes: string | null },
-    children: { id: string; title: string; notes: string | null; source_url: string | null }[],
+    children: FactoryCandidate[],
     projectId: string,
   ) => Promise<api.ConvertedEpic>;
   /**
@@ -998,7 +999,7 @@ export function CodeProvider({
     // Shared insert-optimistic-then-reconcile path for both entry points (an item already
     // known to the Code view, and one crossing from Tasks), so neither relies on `this`.
     async function admitToFactory(
-      item: { id: string; title: string; notes: string | null; source_url: string | null },
+      item: FactoryCandidate,
       projectId: string,
       epicId: string,
     ): Promise<CodeStory> {
@@ -1174,6 +1175,8 @@ export function CodeProvider({
           title: story?.title ?? '',
           notes: story?.notes ?? null,
           source_url: story?.source_url ?? null,
+          created_by_agent: story?.created_by_agent ?? false,
+          source_session_id: story?.source_session_id ?? null,
         };
         return admitToFactory(item, projectId, epicId);
       },
@@ -1271,7 +1274,18 @@ export function CodeProvider({
         // An unchecked "Needs refinement" box lands it in Ready for Dev, so the card appears in
         // the lane the server will confirm rather than jumping across the board on reconcile.
         const optimistic = {
-          ...makeOptimisticStory({ id: tempItemId, title, notes, source_url: null }, project, epic),
+          ...makeOptimisticStory(
+            {
+              id: tempItemId,
+              title,
+              notes,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
+            project,
+            epic,
+          ),
           priority: topOfProjectPriority(stateRef.current.stories, epic.project_id),
           requires_refinement: requiresRefinement,
           factory_state: requiresRefinement

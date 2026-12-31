@@ -49,6 +49,8 @@ const task = (overrides: Partial<Item>): Item => ({
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   ...overrides,
 });
 
@@ -104,6 +106,8 @@ const STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 

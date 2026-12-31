@@ -16,9 +16,30 @@ const mockConvertToCodeEpic = jest.mocked(api.convertToCodeEpic);
 
 const PARENT: EpicGateParent = { id: 'parent-1', title: 'Construction inbox', notes: null };
 const CHILDREN: EpicGateChild[] = [
-  { id: 'c-1', title: 'Add plus button', notes: null, source_url: null },
-  { id: 'c-2', title: 'Only allow 1-deep', notes: null, source_url: null },
-  { id: 'c-3', title: 'Convert on send', notes: null, source_url: null },
+  {
+    id: 'c-1',
+    title: 'Add plus button',
+    notes: null,
+    source_url: null,
+    created_by_agent: false,
+    source_session_id: null,
+  },
+  {
+    id: 'c-2',
+    title: 'Only allow 1-deep',
+    notes: null,
+    source_url: null,
+    created_by_agent: false,
+    source_session_id: null,
+  },
+  {
+    id: 'c-3',
+    title: 'Convert on send',
+    notes: null,
+    source_url: null,
+    created_by_agent: false,
+    source_session_id: null,
+  },
 ];
 
 const PROJECT: Project = {

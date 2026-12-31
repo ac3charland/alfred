@@ -205,6 +205,8 @@ function makeStory(
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -1135,7 +1137,14 @@ describe('code-store', () => {
         let returned: CodeStory | undefined;
         await act(async () => {
           returned = await result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Convert me',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1158,7 +1167,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.actions.convertTaskToCode(
-              { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'Convert me',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             ),
@@ -1179,7 +1195,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.convertTaskToCode(
-              { id: 'task-1', title: 'No project', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'No project',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'missing',
               'missing',
             ),
@@ -1198,7 +1221,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Pending', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Pending',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1228,7 +1258,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Gated', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Gated',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1265,7 +1302,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Gated', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Gated',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1285,9 +1329,30 @@ describe('code-store', () => {
     describe('convertToCodeEpic (the epic conversion)', () => {
       const PARENT = { id: 'parent-1', title: 'Construction inbox', notes: 'epic notes' };
       const CHILDREN = [
-        { id: 'ch-1', title: 'S1', notes: null, source_url: null },
-        { id: 'ch-2', title: 'S2', notes: null, source_url: null },
-        { id: 'ch-3', title: 'S3', notes: null, source_url: null },
+        {
+          id: 'ch-1',
+          title: 'S1',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
+        {
+          id: 'ch-2',
+          title: 'S2',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
+        {
+          id: 'ch-3',
+          title: 'S3',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
       ];
 
       const SAVED_EPIC: Epic = {
@@ -1761,7 +1826,14 @@ describe('code-store', () => {
 
           act(() => {
             void result.current.actions.convertTaskToCode(
-              { id: 'task-1', title, notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title,
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             );
@@ -1789,7 +1861,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Convert me',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -2121,6 +2200,8 @@ describe('code-store', () => {
           epic_ref: 'ALF-1',
           epic_archived_at: null,
           epic_spec_path: null,
+          created_by_agent: false,
+          source_session_id: null,
         });
         const { result } = renderHook(() => useStore('p1'), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [e1, e2], stories: [story] }),
@@ -3729,7 +3810,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.convertTaskToCode(
-              { id: 'task-1', title: 'X', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'X',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             ),

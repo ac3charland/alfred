@@ -81,6 +81,8 @@ function planned(title: string, plan: WeeklyPlan, order: number, overrides: Part
     // The batch stamps position 0 as the NEWEST row, so plan order is newest-first.
     created_at: new Date(Date.parse(plan.uploaded_at) - order).toISOString(),
     weekly_plan_id: plan.id,
+    created_by_agent: false,
+    source_session_id: null,
     ...overrides,
   } satisfies Item;
 }

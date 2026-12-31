@@ -38,6 +38,8 @@ const BASE_NODE: ItemNode = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   children: [],
 };
 
@@ -182,6 +184,37 @@ describe('RowMetaCluster — the Week plan badge', () => {
 
     expect(screen.getByLabelText('Week plan item').tagName).toBe('SPAN');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('RowMetaCluster — the Claude badge', () => {
+  const BADGE = { name: 'Filed by a Claude session' };
+
+  function renderCluster(node: ItemNode) {
+    return render(
+      <RowMetaCluster
+        node={node}
+        isTask={false}
+        isTopLevelTask={false}
+        recurrenceRule={null}
+        showReadyPip={false}
+      />,
+    );
+  }
+
+  it('renders as an inert span even when it is the row’s only metadata', () => {
+    renderCluster({ ...BASE_NODE, item_type: 'code', created_by_agent: true });
+
+    const badge = screen.getByRole('img', BADGE);
+    expect(badge).toHaveTextContent('Claude');
+    expect(badge.tagName).toBe('SPAN');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('is absent from an item the owner captured', () => {
+    renderCluster({ ...BASE_NODE, item_type: 'code', weekly_plan_id: 'plan-1' });
+
+    expect(screen.queryByRole('img', BADGE)).not.toBeInTheDocument();
   });
 });
 

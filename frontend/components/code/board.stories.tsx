@@ -89,6 +89,8 @@ function story(
     epic_ref: epicId === 'e1' ? 'ALF-1' : 'ALF-2',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
   };
 }

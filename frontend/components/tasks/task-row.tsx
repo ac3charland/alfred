@@ -627,6 +627,8 @@ export function TaskRow({
     title: child.title,
     notes: child.notes,
     source_url: child.source_url,
+    created_by_agent: child.created_by_agent,
+    source_session_id: child.source_session_id,
   }));
   // The RPC needs real ids — disable the epic actions while any row in the group is still an
   // unreconciled temp id (the same guard canDrag applies).

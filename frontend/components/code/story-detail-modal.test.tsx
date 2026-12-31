@@ -97,6 +97,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -2071,5 +2073,56 @@ describe('StoryDetailModal session links', () => {
   it('has no Sessions section when the story has none', () => {
     const { dialog } = renderModal(makeStory(), { sessions: SESSIONS.slice(3) });
     expect(dialog.queryByRole('heading', { name: 'Sessions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a story a Claude session filed', () => {
+  const originalMatchMedia = globalThis.matchMedia;
+  const FILED = { created_by_agent: true, source_session_id: 'session_01Filed' };
+  const BADGE = { name: 'Filed by a Claude session' };
+  const LINK = { name: 'Filed by Claude session' };
+
+  afterEach(() => {
+    globalThis.matchMedia = originalMatchMedia;
+  });
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('wears the badge and links the filing session on %s', (_layout, isPhone) => {
+    globalThis.matchMedia = (query: string) =>
+      Object.assign(originalMatchMedia(query), { matches: isPhone && query === TOUCH_QUERY });
+    const { dialog } = renderModal(makeStory(FILED), {
+      sessions: [
+        {
+          session_id: 'session_01Worked',
+          ref: 'ALF-42',
+          repo: 'ac3charland/alfred',
+          launch_lane: 'refinement',
+          session_created_at: '2026-07-20T15:02:00Z',
+        },
+      ],
+    });
+
+    expect(dialog.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(dialog.getByRole('link', LINK)).toHaveAttribute(
+      'href',
+      'https://claude.ai/code/session_01Filed',
+    );
+    // Sessions lists what worked on the story, which the filing session didn't.
+    const section = dialog.getByRole('heading', { name: 'Sessions' }).closest('section');
+    expect(section).not.toContainElement(dialog.getByRole('link', LINK));
+  });
+
+  it('has the badge but no link when the session reported no id', () => {
+    const { dialog } = renderModal(makeStory({ ...FILED, source_session_id: null }));
+    expect(dialog.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(dialog.queryByRole('link', LINK)).not.toBeInTheDocument();
+  });
+
+  it('has neither on the owner’s own story', () => {
+    const { dialog } = renderModal(makeStory());
+    expect(dialog.queryByRole('img', BADGE)).not.toBeInTheDocument();
+    expect(dialog.queryByRole('link', LINK)).not.toBeInTheDocument();
   });
 });

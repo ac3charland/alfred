@@ -36,6 +36,8 @@ const BASE_STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 
@@ -185,6 +187,19 @@ export const BugReadyForReview: Story = {
       ref: 'ALF-49',
       title: 'Bug: the capture box keeps its draft after submit',
       implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/64',
+    },
+  },
+};
+
+/** A bug a Claude session filed: the muted **Claude** badge follows its kind. */
+export const FiledByClaude: Story = {
+  args: {
+    story: {
+      ...BASE_STORY,
+      ref: 'ALF-51',
+      title: 'Bug: the weekly digest lists a completed task twice',
+      created_by_agent: true,
+      source_session_id: 'session_01Filed',
     },
   },
 };
