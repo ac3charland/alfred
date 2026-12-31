@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { Chip } from '@/components/atoms/chip';
@@ -96,19 +96,13 @@ describe('PickerSheet', () => {
     expect(document.querySelector('[data-floating-layer]')).not.toBeNull();
   });
 
-  it('keeps a press inside it from reaching a draggable ancestor', async () => {
+  it('keeps a mouse press or a key inside it from reaching a draggable ancestor', async () => {
     const user = userEvent.setup();
     const onMouseDown = jest.fn();
-    const onTouchStart = jest.fn();
     const onKeyDown = jest.fn();
     render(
       // Events from a portal still bubble through the React tree to the row that owns it.
-      <div
-        role="presentation"
-        onMouseDown={onMouseDown}
-        onTouchStart={onTouchStart}
-        onKeyDown={onKeyDown}
-      >
+      <div role="presentation" onMouseDown={onMouseDown} onKeyDown={onKeyDown}>
         <PickerSheet open onOpenChange={jest.fn()} title="Epic">
           <p>rows</p>
         </PickerSheet>
@@ -116,12 +110,30 @@ describe('PickerSheet', () => {
     );
 
     await user.pointer({ keys: '[MouseLeft]', target: screen.getByText('rows') });
-    await user.pointer({ keys: '[TouchA]', target: screen.getByText('rows') });
     await user.keyboard('[Space]');
 
     expect(onMouseDown).not.toHaveBeenCalled();
-    expect(onTouchStart).not.toHaveBeenCalled();
     expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
+  // The dialog's scroll lock listens on `document` for where each swipe starts; one it never
+  // hears of is read as a pull past the top of the list, and cancelled.
+  it('lets a touch inside it reach the document, so its list can be swiped', () => {
+    const onDocumentTouch = jest.fn();
+    document.addEventListener('touchstart', onDocumentTouch);
+    render(
+      <PickerSheet open onOpenChange={jest.fn()} title="Epic">
+        <p>rows</p>
+      </PickerSheet>,
+    );
+
+    // `user.pointer`'s touch keys fire pointer events only, never `touchstart`.
+    fireEvent.touchStart(screen.getByText('rows'), {
+      changedTouches: [{ clientX: 0, clientY: 0 }],
+    });
+
+    expect(onDocumentTouch).toHaveBeenCalled();
+    document.removeEventListener('touchstart', onDocumentTouch);
   });
 });
 

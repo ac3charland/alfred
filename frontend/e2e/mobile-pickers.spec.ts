@@ -53,6 +53,30 @@ async function openFromMenu(page: Page, title: string, entry: string, sheetName:
   return sheet;
 }
 
+/**
+ * Drag a finger up the sheet's list, then wait for the list to come to rest. Only a real swipe
+ * proves it scrolls: `scrollIntoViewIfNeeded` moves a list that no finger can.
+ */
+async function swipeUpList(page: Page, sheet: Locator) {
+  const list = sheet.getByRole('button', { name: 'No epic' }).locator('xpath=..');
+  const box = await boxOf(list);
+  const x = box.x + box.width / 2;
+  const touch = await createTouch(page);
+  await touch.down(x, box.y + box.height - 20);
+  await touch.move(x, box.y + 20, 15);
+  await touch.up();
+  let previous = -1;
+  await expect
+    .poll(async () => {
+      const top = await list.evaluate((element) => element.scrollTop);
+      const resting = top === previous;
+      previous = top;
+      return resting;
+    })
+    .toBe(true);
+  return previous;
+}
+
 /** A tap on the dimmed area, well above any sheet. */
 async function tapDimmed(page: Page) {
   await page.touchscreen.tap(195, 40);
@@ -90,13 +114,41 @@ test('⋯ → Epic… raises a sheet that fits, scrolls to the last epic and sav
 
   const last = option(sheet, LAST_EPIC);
   await expect(last).not.toBeInViewport();
-  await last.scrollIntoViewIfNeeded();
+  expect(await swipeUpList(page, sheet)).toBeGreaterThan(0);
+  await swipeUpList(page, sheet);
+  await expect(last).toBeInViewport();
   await expect(sheet.getByRole('button', { name: 'Close' })).toBeInViewport();
   await last.tap();
 
   await expect(sheet).toBeHidden();
   await expect(row(page, EPIC_ROW).getByRole('button', { name: 'Epic: ALF-20' })).toBeVisible();
   await expect(row(page, EPIC_ROW).getByRole('button', { name: 'More actions' })).toBeFocused();
+});
+
+test('the Epic sheet swipes from a chip and from Open details too', async ({ page, seed }) => {
+  await seed(pickerSeed());
+  await openInbox(page);
+  const menuSheet = await openFromMenu(page, EPIC_ROW, 'Epic…', 'Epic');
+  await option(menuSheet, 'Inbox triage and dispatch').tap();
+  await expect(menuSheet).toBeHidden();
+  const sheet = sheetNamed(page, 'Epic');
+
+  await row(page, EPIC_ROW).getByRole('button', { name: 'Epic: ALF-1' }).tap();
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  expect(await swipeUpList(page, sheet)).toBeGreaterThan(0);
+  await sheet.getByRole('button', { name: 'Close' }).tap();
+  await expect(sheet).toBeHidden();
+
+  await row(page, EPIC_ROW).getByRole('button', { name: 'More actions' }).tap();
+  await page.getByRole('menuitem', { name: 'Open details' }).tap();
+  await page
+    .getByTestId('task-detail-panel')
+    .getByRole('button', { name: 'Epic', exact: true })
+    .tap();
+  await expect(sheet).toBeVisible();
+  await settle(page);
+  expect(await swipeUpList(page, sheet)).toBeGreaterThan(0);
 });
 
 test('a long epic name takes at most two lines, keeping its ref and tick in view', async ({
