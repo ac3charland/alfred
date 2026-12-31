@@ -49,8 +49,9 @@ wearing a diff.
    to report only. Dispatch it in the background and wait for its completion notification (the
    adversarial-review skill says how) — that wait is your own work, not a check-in.
 9. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones — a new
-   defect gets its own red test first — raise adjacent bugs with the human (they're new stories),
-   and decline the rest only with evidence. Push through the normal gates.
+   defect gets its own red test first. File verified adjacent bugs with `file_code_ticket` where
+   you have it (the adversarial-review skill says how) and tell the human, since they're new
+   stories. Decline the rest only with evidence. Push through the normal gates.
 10. **Record the round.** Add an *Adversarial review* section to the PR description — every
     finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
     review.
@@ -116,8 +117,9 @@ phase: implementation
   wrong. Clamping a `NaN` at the render site leaves the bug alive one layer up, and the next
   ticket is the same bug wearing different clothes.
 - **Keep the blast radius small.** The fix covers this defect and whatever else is broken for the
-  same reason — nothing more. Found an adjacent bug? Tell the human; it's a new story, not a
-  bigger diff. Refactors that "clean up while we're in here" hide the fix from its reviewer.
+  same reason — nothing more. Found an adjacent bug? It's a new story, not a bigger diff: file it
+  once verified, where you have `file_code_ticket`, and tell the human. Refactors that "clean up while
+  we're in here" hide the fix from its reviewer.
 - **Nothing to archive.** There's no committed spec behind a bug, so — unlike an implementation
   PR — nothing is git-moved into `docs/specs/archive/`, and the `alfred-frontmatter` check has no
   archive rule to satisfy here.

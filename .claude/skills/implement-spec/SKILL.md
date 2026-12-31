@@ -36,8 +36,9 @@ work these steps in order:
    Tell it to report only. Dispatch it in the background and wait for its completion notification
    (the adversarial-review skill says how) — that wait is your own work, not a check-in.
 7. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones test-first,
-   raise real out-of-scope ones with the human, and decline the rest only with evidence. Push
-   through the normal gates.
+   file verified out-of-scope bugs with `file_code_ticket` where you have it (the
+   adversarial-review skill says how), raise the rest with the human, and decline only with
+   evidence. Push through the normal gates.
 8. **Record the round.** Add an *Adversarial review* section to the PR description — every
    finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
    review.
