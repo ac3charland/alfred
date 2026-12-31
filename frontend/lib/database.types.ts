@@ -930,6 +930,7 @@ export type Database = {
           classify_attempts: number
           completed_at: string | null
           created_at: string
+          created_by_agent: boolean
           dispatched_at: string | null
           due_date: string | null
           due_time: string | null
@@ -946,6 +947,7 @@ export type Database = {
           recurrence: Json | null
           recurrence_series_id: string | null
           sort_order: number
+          source_session_id: string | null
           source_url: string | null
           status: Database["public"]["Enums"]["item_status"]
           title: string
@@ -960,6 +962,7 @@ export type Database = {
           classify_attempts?: number
           completed_at?: string | null
           created_at?: string
+          created_by_agent?: boolean
           dispatched_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -976,6 +979,7 @@ export type Database = {
           recurrence?: Json | null
           recurrence_series_id?: string | null
           sort_order?: number
+          source_session_id?: string | null
           source_url?: string | null
           status?: Database["public"]["Enums"]["item_status"]
           title: string
@@ -990,6 +994,7 @@ export type Database = {
           classify_attempts?: number
           completed_at?: string | null
           created_at?: string
+          created_by_agent?: boolean
           dispatched_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -1006,6 +1011,7 @@ export type Database = {
           recurrence?: Json | null
           recurrence_series_id?: string | null
           sort_order?: number
+          source_session_id?: string | null
           source_url?: string | null
           status?: Database["public"]["Enums"]["item_status"]
           title?: string
@@ -1728,6 +1734,7 @@ export type Database = {
           classify_attempts: number | null
           completed_at: string | null
           created_at: string | null
+          created_by_agent: boolean | null
           dispatched_at: string | null
           due_date: string | null
           due_time: string | null
@@ -1744,6 +1751,7 @@ export type Database = {
           recurrence: Json | null
           recurrence_series_id: string | null
           sort_order: number | null
+          source_session_id: string | null
           source_url: string | null
           status: Database["public"]["Enums"]["item_status"] | null
           title: string | null
@@ -1758,6 +1766,7 @@ export type Database = {
           classify_attempts?: number | null
           completed_at?: string | null
           created_at?: string | null
+          created_by_agent?: boolean | null
           dispatched_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -1774,6 +1783,7 @@ export type Database = {
           recurrence?: Json | null
           recurrence_series_id?: string | null
           sort_order?: number | null
+          source_session_id?: string | null
           source_url?: string | null
           status?: Database["public"]["Enums"]["item_status"] | null
           title?: string | null
@@ -1788,6 +1798,7 @@ export type Database = {
           classify_attempts?: number | null
           completed_at?: string | null
           created_at?: string | null
+          created_by_agent?: boolean | null
           dispatched_at?: string | null
           due_date?: string | null
           due_time?: string | null
@@ -1804,6 +1815,7 @@ export type Database = {
           recurrence?: Json | null
           recurrence_series_id?: string | null
           sort_order?: number | null
+          source_session_id?: string | null
           source_url?: string | null
           status?: Database["public"]["Enums"]["item_status"] | null
           title?: string | null
@@ -1860,6 +1872,7 @@ export type Database = {
           blocked_reason: string | null
           code_created_at: string | null
           code_updated_at: string | null
+          created_by_agent: boolean | null
           epic_archived_at: string | null
           epic_id: string | null
           epic_name: string | null
@@ -1883,6 +1896,7 @@ export type Database = {
           repo_name: string | null
           repo_owner: string | null
           requires_refinement: boolean | null
+          source_session_id: string | null
           source_url: string | null
           spec_markdown: string | null
           spec_path: string | null
@@ -2252,6 +2266,7 @@ export type Database = {
           classify_attempts: number
           completed_at: string | null
           created_at: string
+          created_by_agent: boolean
           dispatched_at: string | null
           due_date: string | null
           due_time: string | null
@@ -2268,6 +2283,7 @@ export type Database = {
           recurrence: Json | null
           recurrence_series_id: string | null
           sort_order: number
+          source_session_id: string | null
           source_url: string | null
           status: Database["public"]["Enums"]["item_status"]
           title: string
@@ -2356,6 +2372,7 @@ export type Database = {
           classify_attempts: number
           completed_at: string | null
           created_at: string
+          created_by_agent: boolean
           dispatched_at: string | null
           due_date: string | null
           due_time: string | null
@@ -2372,6 +2389,7 @@ export type Database = {
           recurrence: Json | null
           recurrence_series_id: string | null
           sort_order: number
+          source_session_id: string | null
           source_url: string | null
           status: Database["public"]["Enums"]["item_status"]
           title: string
