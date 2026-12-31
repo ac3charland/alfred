@@ -21,7 +21,7 @@ const closeButtonVariants = cva(
         // devices keep the dense header close. `leading-none` follows `text-lg`, or
         // tailwind-merge drops it.
         dialog:
-          'inline-flex h-auto w-auto items-center justify-center p-1 text-lg leading-none touch:h-11 touch:w-11 touch:text-2xl',
+          'inline-flex h-auto w-auto items-center justify-center p-1 text-lg leading-none touch:h-11 touch:w-11 touch:text-4xl',
       },
     },
     defaultVariants: { variant: 'icon' },
