@@ -132,8 +132,9 @@ describe('PickerSheet', () => {
       changedTouches: [{ clientX: 0, clientY: 0 }],
     });
 
-    expect(onDocumentTouch).toHaveBeenCalled();
+    // Removed before asserting, so a failure can't leave the listener behind for later tests.
     document.removeEventListener('touchstart', onDocumentTouch);
+    expect(onDocumentTouch).toHaveBeenCalled();
   });
 });
 
