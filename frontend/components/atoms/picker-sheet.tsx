@@ -8,9 +8,11 @@ import { OptionButton } from '@/components/atoms/option-button';
 import type { PickerChipOption } from '@/components/atoms/picker-chip';
 
 /**
- * Stop a press or key from reaching the React ancestors of whatever opened the sheet. Events
- * bubble through portals by React tree, not DOM tree, so without this a 250ms hold on the
+ * Stop a mouse press or key from reaching the React ancestors of whatever opened the sheet.
+ * Events bubble through portals by React tree, not DOM tree, so without this a drag on the
  * sheet's title would lift the task row behind it, and Space would start a keyboard drag.
+ * Never `touchstart`: React stops the native event at `body`, so the dialog's scroll lock
+ * (listening on `document`) cancels every swipe. `RowTouchSensor` refuses the touch instead.
  */
 const stop = (event: React.SyntheticEvent) => {
   event.stopPropagation();
@@ -50,13 +52,7 @@ export function PickerSheet({
 }: PickerSheetProperties) {
   return (
     // `contents`: the wrapper only intercepts events; it takes no part in the row's layout.
-    <div
-      role="presentation"
-      className="contents"
-      onMouseDown={stop}
-      onTouchStart={stop}
-      onKeyDown={stop}
-    >
+    <div role="presentation" className="contents" onMouseDown={stop} onKeyDown={stop}>
       <BottomSheetDialog
         open={open}
         onOpenChange={onOpenChange}

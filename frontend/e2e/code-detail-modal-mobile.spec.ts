@@ -8,6 +8,7 @@ import {
   makeProject,
 } from './support/constants';
 import { expect, test } from './support/fixtures';
+import { swipeUp } from './support/touch';
 
 /**
  * The story detail on a phone: a full-screen sheet sized to the part of the screen above the
@@ -120,10 +121,10 @@ test('scrolling the body to the end leaves the header, the × and the action bar
   const sheet = await openSheet(page, seed, { notes: longNote() });
   const { header, body, footer } = regions(sheet);
 
+  // A finger moves it: the content is taller than its region.
+  expect(await swipeUp(page, body)).toBeGreaterThan(0);
   await scrollToEnd(body);
 
-  // It really scrolled: the content is taller than its region.
-  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   const headerBox = await box(header);
   expect(headerBox.y).toBe(0);
   const closeBox = await box(sheet.getByRole('button', { name: 'Close' }));
