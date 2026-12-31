@@ -53,7 +53,7 @@ stay put.
 | Form in a modal | `FormDialog` | A bottom sheet on a phone, placed on `visualViewport` so the keyboard never covers its actions; scrolls when taller than the screen; adds a close button on touch when the content draws none |
 | Other modals | `BottomSheetDialog`, `SheetDialog` + `SheetFooter`, `FullScreenDialog` | See `frontend-architecture` for which to pick |
 | Menus and popovers | `DropdownMenuContent`, `PopoverContent` | 8px collision padding, capped to the room beside the trigger and to the viewport width, scroll inside; string labels truncate |
-| Picking from a list on touch | `PickerChip`'s `sheetTitle`, or `SheetPicker` / `PickerSheet` + `SheetOptionList` (`components/atoms/picker-sheet`) | A bottom sheet where a mouse gets a popover or submenu |
+| Picking from a list on touch | `PickerChip`'s `sheetTitle`, or `useSheetTrigger` + `PickerSheet` + `SheetOptionList` (`components/atoms/picker-sheet`) | A bottom sheet where a mouse gets a popover or submenu |
 | Outside-press dismiss | `useOutsidePress` (`lib/hooks`), used by `useDismiss` and `InlineEditField` | A mouse dismisses on `pointerdown`, a finger only on a completed tap, so starting a scroll never cancels an edit. A modal's `DialogOverlay` has no role: give it `data-floating-layer`, or tapping it also dismisses what's underneath |
 | Growing textarea | `useAutosizeTextarea` (`lib/hooks`) | Height follows content |
 | Notch and home indicator | `viewport` export in `app/layout.tsx` (`viewportFit: 'cover'`), shell header, drawer, sheets, toast viewport | Each edge-touching surface pads itself with `env(safe-area-inset-*)` |
@@ -78,6 +78,9 @@ stay put.
 - **Give inputs their keyboard**: `inputMode`, `enterKeyHint`, `autoComplete`, `autoCapitalize`.
   A whole number is `numeric`; a fraction is `decimal`, since the iOS numeric pad has no point.
 - **A keyboard-shortcut hint chip hides on `touch:`.**
+- **`TOUCH_QUERY` is false until hydration**, on a phone too. A branch that changes a control's
+  place in the tree replaces its DOM node then; change its props instead. Plain `installTouch`
+  can't see this: use `installSwitchableTouch`.
 
 ## Testing
 
