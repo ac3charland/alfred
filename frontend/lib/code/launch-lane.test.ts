@@ -1,4 +1,11 @@
-import { LAUNCH_LANES, laneOfPrompt, sessionLabel, toLaunchLane } from '@/lib/code/launch-lane';
+import {
+  LAUNCH_LANES,
+  laneOfPrompt,
+  refOfPrompt,
+  sessionLabel,
+  toLaunchLane,
+  unwrapPasted,
+} from '@/lib/code/launch-lane';
 import {
   buildBugUrl,
   buildBypassUrl,
@@ -73,6 +80,87 @@ const EPIC: Epic = {
   spec_markdown: null,
   refinement_pr_url: null,
 };
+
+/** A prompt as Claude Code hands it to hooks and the transcript when it was pasted. */
+function pasted(prompt: string, id = '5088'): string {
+  return `\n\n<pasted_content id="${id}">\n${prompt}\n</pasted_content id="${id}">\n`;
+}
+
+/** Every builder's real prompt, with the lane and ref it must read as. */
+const BUILT: readonly (readonly [string, string, string])[] = [
+  ['refinement', 'ALF-42', buildRefinementUrl(PROJECT, STORY)],
+  ['spike', 'ALF-42', buildSpikeUrl(PROJECT, STORY)],
+  ['bug', 'ALF-42', buildBugUrl(PROJECT, STORY)],
+  ['implementation', 'ALF-42', buildImplementationUrl(PROJECT, STORY)],
+  ['bypass', 'ALF-42', buildBypassUrl(PROJECT, STORY)],
+  ['epic-refinement', 'ALF-12', buildEpicRefinementUrl(PROJECT, EPIC)],
+  ['epic-implementation', 'ALF-12', buildEpicImplementationUrl(PROJECT, EPIC)],
+];
+
+describe('unwrapPasted', () => {
+  it('keeps what was pasted, without its tags or the blank lines before it', () => {
+    expect(unwrapPasted(pasted('ALF-42: fix it\n\nPlease.'))).toBe('ALF-42: fix it\n\nPlease.\n\n');
+  });
+
+  it('keeps typed text around a paste', () => {
+    expect(unwrapPasted(`look at this:${pasted('a log line')}thanks`)).toBe(
+      'look at this:\n\n\na log line\n\nthanks',
+    );
+  });
+
+  it('only trims the start of a prompt with no paste tags', () => {
+    expect(unwrapPasted('  \nALF-42: <b>bold</b>\n')).toBe('ALF-42: <b>bold</b>\n');
+  });
+});
+
+describe('refOfPrompt', () => {
+  it.each(BUILT)('reads the %s prompt’s ref, sent as is or pasted', (_lane, ref, url) => {
+    const prompt = promptFromLaunchUrl(url);
+    expect(refOfPrompt(prompt)).toBe(ref);
+    expect(refOfPrompt(pasted(prompt))).toBe(ref);
+  });
+
+  it.each([
+    ['an empty prompt', ''],
+    ['a prompt that opens with no ref', 'fix the ALF-42 login page'],
+    ['text typed before a pasted prompt', `do this:${pasted('ALF-42: fix it')}`],
+  ])('is null for %s', (_name, prompt) => {
+    expect(refOfPrompt(prompt)).toBeNull();
+  });
+});
+
+describe('a pasted prompt', () => {
+  it.each(BUILT)('reads as the %s lane', (lane, _ref, url) => {
+    expect(laneOfPrompt(pasted(promptFromLaunchUrl(url)))).toBe(lane);
+  });
+
+  it('reads with CRLF line endings', () => {
+    const prompt = pasted(promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY))).replaceAll(
+      '\n',
+      '\r\n',
+    );
+    expect(laneOfPrompt(prompt)).toBe('spike');
+    expect(refOfPrompt(prompt)).toBe('ALF-42');
+  });
+
+  it('keeps its ref and lane when its launch notes quote a paste tag', () => {
+    const notes = 'The hook saw <pasted_content id="5088"> and </pasted_content id="5088">.';
+    const prompt = promptFromLaunchUrl(buildRefinementUrl(PROJECT, { ...STORY, notes }));
+    expect(prompt).toContain(notes);
+    for (const sent of [prompt, pasted(prompt, '77aa')]) {
+      expect(refOfPrompt(sent)).toBe('ALF-42');
+      expect(laneOfPrompt(sent)).toBe('refinement');
+    }
+  });
+
+  it('takes its ref and lane from the first of two pastes', () => {
+    const first = promptFromLaunchUrl(buildSpikeUrl(PROJECT, STORY));
+    const second = promptFromLaunchUrl(buildEpicRefinementUrl(PROJECT, EPIC));
+    const prompt = `${pasted(first, 'aaaa')}${pasted(second, 'bbbb')}`;
+    expect(refOfPrompt(prompt)).toBe('ALF-42');
+    expect(laneOfPrompt(prompt)).toBe('spike');
+  });
+});
 
 describe('laneOfPrompt', () => {
   // The guard against prompt-copy drift: every builder's real prompt, decoded from its `q` param.
