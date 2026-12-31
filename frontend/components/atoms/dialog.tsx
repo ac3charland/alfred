@@ -386,10 +386,11 @@ export interface SheetDialogProperties extends React.ComponentPropsWithoutRef<
 /**
  * A full-bleed sheet sized to the part of the screen the user can see: the same
  * `Root → Portal → Overlay → Content` scaffold as `FormDialog`, but the content fills the
- * screen (no radius, border or padding) and tracks `window.visualViewport`, so a phone's
- * on-screen keyboard shortens it instead of covering its lower half. That is what
+ * screen (no radius, border or padding) and, while a field inside has focus, tracks
+ * `window.visualViewport`, so a phone's on-screen keyboard shortens it instead of covering its
+ * lower half. That is what
  * {@link FullScreenDialog}'s `100dvh` cannot do: iOS Safari doesn't shrink `dvh` for the keyboard.
- * Where the API is absent the sheet falls back to `top-0 h-[100dvh]`.
+ * Otherwise the sheet is `top-0 h-[100dvh]`.
  *
  * `children` are the header and the scrolling body (`min-h-0 flex-1 overflow-y-auto`); after them
  * the sheet renders an always-present, `shrink-0` footer. A story's resting action bar goes there
@@ -411,6 +412,7 @@ export function SheetDialog({
 }: SheetDialogProperties) {
   const viewport = useVisualViewport();
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const visible = useIsTyping(contentRef) ? viewport : null;
   const [footer, setFooter] = React.useState<HTMLElement | null>(null);
   const [claims, setClaims] = React.useState(0);
 
@@ -435,15 +437,13 @@ export function SheetDialog({
           ref={contentRef}
           className={cn(
             'fixed inset-x-0 z-50 flex w-screen flex-col bg-surface pt-[env(safe-area-inset-top)]',
-            viewport === null && 'top-0 h-[100dvh]',
+            visible === null && 'top-0 h-[100dvh]',
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
             'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 motion-reduce:animate-none',
             className,
           )}
           style={
-            viewport === null
-              ? style
-              : { ...style, top: viewport.offsetTop, height: viewport.height }
+            visible === null ? style : { ...style, top: visible.offsetTop, height: visible.height }
           }
           // No description anywhere — silences the Radix warning without inventing prose.
           aria-describedby={undefined}

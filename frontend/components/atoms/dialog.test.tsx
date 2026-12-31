@@ -321,7 +321,10 @@ describe('SheetDialog', () => {
     viewport.height = 470;
     viewport.offsetTop = 30;
     installVisualViewport(viewport);
-    renderSheet();
+    renderSheet(<input aria-label="Notes" />);
+    act(() => {
+      screen.getByRole('textbox', { name: 'Notes' }).focus();
+    });
 
     const content = screen.getByRole('dialog');
     expect(content).toHaveStyle({ top: '30px', height: '470px' });
@@ -333,6 +336,15 @@ describe('SheetDialog', () => {
     });
 
     expect(content).toHaveStyle({ top: '30px', height: '300px' });
+  });
+
+  it('fills the screen while nothing is being typed, whatever height is reported visible', () => {
+    installVisualViewport(new FakeVisualViewport());
+    renderSheet();
+
+    const content = screen.getByRole('dialog');
+    expect(content).toHaveClass('top-0', 'h-[100dvh]');
+    expect(content.style.height).toBe('');
   });
 
   it('falls back to the top of a 100dvh screen where the visual viewport API is absent', () => {
