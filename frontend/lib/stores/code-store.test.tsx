@@ -3589,7 +3589,7 @@ describe('code-store', () => {
 
         const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
         expect(copied).toContain('ALF-12: Communication Firewall');
-        expect(copied).not.toContain('https://claude.ai/code?');
+        expect(copied).not.toContain('https://claude.ai/code');
         expect(mockShowToast).toHaveBeenCalledWith('Prompt copied to clipboard');
       });
 
