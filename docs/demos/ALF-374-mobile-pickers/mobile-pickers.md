@@ -70,6 +70,8 @@ The clip counts PATCH requests across all three closes.
 
 ## Calendar
 
+Panels 1–2 pick the 15th. Panels 3–4 reopen it from the chip: saving a time keeps the sheet up, and tapping the day again closes it.
+
 ![](mobile-pickers-image-7.png)
 
 ## Tablet and desktop
@@ -86,7 +88,7 @@ A mouse at 1280px keeps the submenu and the popover.
 
 ## Short window
 
-At 1280×500 with a mouse: the submenu fits, and End reaches the last epic. This already shipped on main while the spec waited; the branch adds the regression test.
+At 1280×500 with a mouse: the submenu fits, and End reaches the last epic. This already shipped on main while the spec waited; the branch adds the regression test. A still can't show a wheel; `picker-submenu-short-window.spec.ts` pins that it reaches the end too.
 
 ![](mobile-pickers-image-11.png)
 
