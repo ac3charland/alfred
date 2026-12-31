@@ -22,7 +22,8 @@ reporter's screenshot. The phone's actual reading was not observed.
 | Same cause · every other picker sheet on a task row | [Folder sheet](#folder-sheet), standing for Project, Priority, Repeat and Due date, which share it |
 | Same cause · form and confirmation dialogs on a phone | [Delete dialog](#delete-dialog) |
 | Same cause · the full-screen story sheet | [Story sheet](#story-sheet) |
-| The keyboard still lifts a sheet while its owner types | Not shown: emulation has no on-screen keyboard; pinned by "rides the visible viewport's bottom edge" in `dialog.test.tsx` |
+| Same cause · the habit day sheet | [Typing in a sheet](#typing-in-a-sheet), at rest |
+| The keyboard still lifts a sheet, and a button in it takes one tap | [Typing in a sheet](#typing-in-a-sheet) |
 
 ## Epic sheet
 
@@ -63,3 +64,17 @@ A story opened on the Code board before the fix: the sheet collapses to a strip 
 After: it fills the screen, with the action bar at the bottom.
 
 ![After: story sheet filling the screen](sheet-off-screen-image-8.png)
+
+## Typing in a sheet
+
+Here the browser reports honestly, and a stub stands in for the iOS keyboard: 470px of the 844px screen stays visible while a field has focus. The keyboard itself is not drawn. The habit day sheet, at rest.
+
+![Habit day sheet at rest on the bottom edge](sheet-off-screen-image-9.png)
+
+Typing a count: the sheet lifts clear of where the keyboard would be.
+
+![Habit day sheet lifted above the keyboard area while the count field has focus](sheet-off-screen-image-10.png)
+
+One tap on Done, with the keyboard still up: the count is saved and the sheet closes.
+
+![Habits page with the sheet closed and today marked met](sheet-off-screen-image-11.png)
