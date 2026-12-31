@@ -1,17 +1,15 @@
 name: Migration numbers
 
-# Two branches cut from the same `main` can each take the next migration number; both pass their own
-# checks, both merge, and `main` ends up with two `0042_*.sql` files whose relative order nobody chose.
-# This job checks the migrations directory of the tree that is ABOUT to land, so it catches the number
-# a sibling PR took after this branch was cut. The rule (`unique-number`) lives in tools/migration-lint
-# and also runs in `check:fast` (a required check) with the other migration rules; this job runs it
-# alone, in seconds, so a clash is reported by name long before `check-fast` finishes — see the
+# Two branches cut from the same `main` can each take the next migration number and both pass their
+# own checks. What stops both merging is `database/migrations/LATEST`, which names the newest
+# migration: every new one edits that line, so the second PR to merge conflicts on it, and GitHub
+# won't merge a conflicting PR however old its checks are. The numbering rules in tools/migration-lint
+# keep that line honest. They also run in `check:fast` (a required check); this job runs them alone,
+# in seconds, so a mistake is reported by name long before `check-fast` finishes. See the
 # migration-lint skill.
 #
 # actions/checkout on `pull_request` defaults to `refs/pull/<n>/merge`: the PR merged into `main` as of
-# the last push to the PR, not the branch tip. That result goes stale when `main` moves afterwards, and
-# a re-run reuses the same merge commit; only a new push or "Update branch" re-merges. Forcing a fresh
-# merge before every merge is the "Require branches to be up to date" branch protection, not code.
+# the last push to the PR, not the branch tip.
 on:
   pull_request:
 
@@ -32,5 +30,5 @@ jobs:
       # a path filter skips never reports, and GitHub then blocks the merge on it forever; and the
       # linter is dependency-free Node (it needs `npm run -w`, not node_modules), so the whole job
       # takes seconds instead of waiting on an install.
-      - name: Check migration numbers are unique
-        run: npm run lint:migrations -w tools/migration-lint -- --rule unique-number
+      - name: Check migration numbering
+        run: npm run lint:migrations -w tools/migration-lint -- --rule unique-number --rule no-gaps --rule latest-migration

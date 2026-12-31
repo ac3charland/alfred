@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 import type { MigrationsContext } from './migrations.ts';
 
 export type Severity = 'error' | 'warn';
@@ -110,6 +112,28 @@ function migrationNumber(file: string): number | undefined {
   return digits === undefined ? undefined : Number.parseInt(digits, 10);
 }
 
+/** Every migration that has a number, lowest first; files sharing one stay in filename order. */
+function numbered(files: readonly string[]): { number: number; file: string }[] {
+  return files
+    .flatMap((file) => {
+      const number = migrationNumber(file);
+      return number === undefined ? [] : [{ number, file }];
+    })
+    .toSorted((a, b) => a.number - b.number);
+}
+
+/** The numbers more than one file claims, each with those files, legacy clashes excepted. */
+function clashingNumbers(files: readonly string[]): [number, string[]][] {
+  const byNumber = new Map<number, string[]>();
+  for (const { number, file } of numbered(files)) {
+    byNumber.set(number, [...(byNumber.get(number) ?? []), file]);
+  }
+  return [...byNumber].filter(([number, sharing]) => {
+    const legacy = LEGACY_SHARED_NUMBERS.get(number);
+    return sharing.length > 1 && !sharing.every((file) => legacy?.has(file));
+  });
+}
+
 /** A migration number as it appears in filenames: zero-padded to four digits. */
 function formatNumber(number: number): string {
   return String(number).padStart(4, '0');
@@ -130,30 +154,15 @@ const uniqueNumber: Rule = {
   description:
     'No two migrations may share a NNNN number (applied legacy clashes excepted), and every .sql name must start with one.',
   check(migrations) {
-    const byNumber = new Map<number, string[]>();
-    const unnumbered: string[] = [];
-    for (const file of migrations.migrationFiles) {
-      const number = migrationNumber(file);
-      if (number === undefined) {
-        unnumbered.push(file);
-        continue;
-      }
-      byNumber.set(number, [...(byNumber.get(number) ?? []), file]);
-    }
+    const clashes = clashingNumbers(migrations.migrationFiles).map(([number, files]) => ({
+      rule: 'unique-number',
+      severity: 'error' as const,
+      message: `migration number ${formatNumber(number)} is used by ${String(files.length)} files: ${files.join(', ')}. Usually two branches cut from the same main each took the next number. Their order is then nobody's choice: a fresh database (and the integration suite) applies them by filename, production by whichever merged first. Fix: renumber every migration your branch added, keeping their relative order, so they follow main's highest number (git ls-tree --name-only origin/main database/migrations/ | tail -1) — renaming only the colliding one can move it past a later migration of yours that depends on it. If your branch added neither file, the clash is already on main: see "A clash already on main" in the migration-lint skill. Never rename a migration that is applied (everything on main is): the ledger is keyed by filename, so the new name would run again. After renumbering, update LATEST to your last migration.`,
+    }));
 
-    const clashes = [...byNumber].flatMap(([number, files]) => {
-      if (files.length < 2) return [];
-      const legacy = LEGACY_SHARED_NUMBERS.get(number);
-      if (legacy !== undefined && files.every((file) => legacy.has(file))) return [];
-      return [
-        {
-          rule: 'unique-number',
-          severity: 'error' as const,
-          message: `migration number ${formatNumber(number)} is used by ${String(files.length)} files: ${files.join(', ')}. Usually two branches cut from the same main each took the next number. Their order is then nobody's choice: a fresh database (and the integration suite) applies them by filename, production by whichever merged first. Fix: renumber every migration your branch added, keeping their relative order, so they follow main's highest number (git ls-tree --name-only origin/main database/migrations/ | tail -1) — renaming only the colliding one can move it past a later migration of yours that depends on it. If your branch added neither file, the clash is already on main: see "A clash already on main" in the migration-lint skill. Never rename a migration that is applied (everything on main is): the ledger is keyed by filename, so the new name would run again.`,
-        },
-      ];
-    });
-
+    const unnumbered = migrations.migrationFiles.filter(
+      (file) => migrationNumber(file) === undefined,
+    );
     const strays = unnumbered.map((file) => ({
       rule: 'unique-number',
       severity: 'error' as const,
@@ -165,7 +174,70 @@ const uniqueNumber: Rule = {
 };
 
 /**
+ * Numbers run from 1 with none skipped. {@link latestMigration} depends on it: with a gap, two pull
+ * requests could each fill it without changing the highest number, so neither would have to edit
+ * `LATEST` and both would merge.
+ */
+const noGaps: Rule = {
+  name: 'no-gaps',
+  description: 'Every number from 1 to the highest migration number must have a file.',
+  check(migrations) {
+    const numbers = new Set(numbered(migrations.migrationFiles).map(({ number }) => number));
+    let expected = 1;
+    while (numbers.has(expected)) expected += 1;
+    // Nothing above the first absent number means the run is unbroken.
+    if ([...numbers].every((number) => number < expected)) return [];
+    return [
+      {
+        rule: 'no-gaps',
+        severity: 'error' as const,
+        message: `no migration is numbered ${formatNumber(expected)}, though higher numbers exist. New migrations continue from the highest number without skipping any. Fix: renumber the migrations your branch added, keeping their order, so they follow main's highest number.`,
+      },
+    ];
+  },
+};
+
+/**
+ * `LATEST` holds the newest migration's filename, so every branch that adds a migration edits the
+ * same line. Git then refuses to merge the second of two such pull requests, against `main` as it is
+ * at that moment — which no check run earlier can promise. It holds the whole filename because two
+ * branches writing the same bare number would make the same edit, and merge cleanly.
+ */
+const latestMigration: Rule = {
+  name: 'latest-migration',
+  description: 'LATEST must hold the newest migration filename and one newline, nothing else.',
+  check(migrations) {
+    const newest = numbered(migrations.migrationFiles).at(-1)?.file;
+    if (newest === undefined || migrations.latest === `${newest}\n`) return [];
+    // Renumbering a clash can change which file is newest, so naming one now would mislead.
+    if (clashingNumbers(migrations.migrationFiles).length > 0) return [];
+
+    const latestPath = path.join(migrations.displayPath, 'LATEST');
+    return [
+      {
+        rule: 'latest-migration',
+        severity: 'error' as const,
+        message: `LATEST ${describeLatest(migrations.latest, newest)}, but the newest migration is ${newest}. Fix: make ${newest} the only line in ${latestPath}, ending with a newline.`,
+      },
+    ];
+  },
+};
+
+/** What `LATEST` holds now, for a message: escaped, so a stray line or line ending shows. */
+function describeLatest(latest: string | undefined, newest: string): string {
+  if (latest === undefined) return 'is missing';
+  if (latest === newest) return `says ${JSON.stringify(latest)} with no trailing newline`;
+  return `says ${JSON.stringify(latest.replace(/\n$/, ''))}`;
+}
+
+/**
  * The active rule set, applied to the migrations directory in registration order.
  * This array is the extension point: append a {@link Rule} to lint something new.
  */
-export const rules: readonly Rule[] = [sequenceGrant, viewGrant, uniqueNumber];
+export const rules: readonly Rule[] = [
+  sequenceGrant,
+  viewGrant,
+  uniqueNumber,
+  noGaps,
+  latestMigration,
+];

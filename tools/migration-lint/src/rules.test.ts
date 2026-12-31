@@ -11,6 +11,7 @@ function makeMigrations(overrides: Partial<MigrationsContext> = {}): MigrationsC
     sequenceUsageGrants: new Map(),
     createdViews: [],
     viewSelectGrants: new Map(),
+    latest: undefined,
     ...overrides,
   };
 }
@@ -48,6 +49,7 @@ function migrationsFromSql(files: Record<string, string>): MigrationsContext {
   const createdViews = [...viewCreateFile].map(([name, file]) => ({ name, file }));
   return makeMigrations({
     migrationFiles: Object.keys(files),
+    latest: `${Object.keys(files).at(-1) ?? ''}\n`,
     createdSequences,
     sequenceUsageGrants,
     createdViews,
@@ -58,6 +60,11 @@ function migrationsFromSql(files: Record<string, string>): MigrationsContext {
 /** A migrations directory holding just these filenames (bodies are irrelevant to numbering). */
 function migrationsNamed(...names: string[]): MigrationsContext {
   return makeMigrations({ migrationFiles: names });
+}
+
+/** The same, with `LATEST` holding exactly `latest` — `undefined` for no such file. */
+function withLatest(latest: string | undefined, ...names: string[]): MigrationsContext {
+  return makeMigrations({ migrationFiles: names, latest });
 }
 
 function findingsFor(
@@ -276,6 +283,7 @@ describe('unique-number', () => {
     expect(finding?.message).toMatch(/renumber every migration your branch added/i);
     expect(finding?.message).toContain('keeping their');
     expect(finding?.message).toContain('origin/main');
+    expect(finding?.message).toContain('update LATEST');
   });
 
   it('says what to do when the clash is already on main, and never to rename an applied file', () => {
@@ -362,12 +370,158 @@ describe('unique-number', () => {
   });
 });
 
+describe('no-gaps', () => {
+  it('passes when there are no migrations', () => {
+    expect(findingsFor('no-gaps', makeMigrations())).toHaveLength(0);
+  });
+
+  it('passes an unbroken run from 1, legacy shared numbers and unnumbered files included', () => {
+    const upTo30 = Array.from(
+      { length: 30 },
+      (_, index) => `${String(index + 1).padStart(4, '0')}_m.sql`,
+    );
+    expect(
+      findingsFor(
+        'no-gaps',
+        migrationsNamed(
+          ...upTo30,
+          '0031_realtime_items.sql',
+          '0031_respace_code_priority.sql',
+          '0032_next.sql',
+          'notes.sql',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('names the first skipped number only, and says to continue from the highest', () => {
+    const [finding, ...rest] = findingsFor(
+      'no-gaps',
+      migrationsNamed('0001_a.sql', '0002_b.sql', '0004_d.sql', '0006_f.sql'),
+    );
+    expect(rest).toHaveLength(0);
+    expect(finding?.severity).toBe('error');
+    expect(finding?.message).toContain('0003');
+    expect(finding?.message).not.toContain('0005');
+    expect(finding?.message).toContain('continue from the highest number without skipping');
+  });
+
+  it('counts from 1, so a skipped first number fails too', () => {
+    const [finding] = findingsFor('no-gaps', migrationsNamed('0002_b.sql'));
+    expect(finding?.message).toContain('0001');
+  });
+});
+
+describe('latest-migration', () => {
+  const twoMigrations = ['0001_a.sql', '0002_b.sql'];
+
+  it('passes a directory with no migrations and no LATEST', () => {
+    expect(findingsFor('latest-migration', makeMigrations())).toHaveLength(0);
+  });
+
+  it('passes when LATEST is the newest filename and one newline', () => {
+    expect(
+      findingsFor('latest-migration', withLatest('0002_b.sql\n', ...twoMigrations)),
+    ).toHaveLength(0);
+  });
+
+  it('fails a migration added without updating LATEST, giving the line to write', () => {
+    const [finding] = findingsFor('latest-migration', withLatest('0001_a.sql\n', ...twoMigrations));
+    expect(finding?.severity).toBe('error');
+    expect(finding?.message).toContain('says "0001_a.sql"');
+    expect(finding?.message).toContain(
+      'make 0002_b.sql the only line in database/migrations/LATEST',
+    );
+  });
+
+  it.each<[string, string | undefined, string]>([
+    ['is deleted', undefined, 'is missing'],
+    ['is empty', '', 'says ""'],
+    ['has no trailing newline', '0002_b.sql', 'with no trailing newline'],
+    ['has a blank second line', '0002_b.sql\n\n', String.raw`says "0002_b.sql\n"`],
+    [
+      'has an older name above the newest',
+      '0001_a.sql\n0002_b.sql\n',
+      String.raw`0001_a.sql\n0002_b.sql`,
+    ],
+    ['has a name below the newest', '0002_b.sql\n0001_a.sql\n', String.raw`0002_b.sql\n0001_a.sql`],
+    ['has a Windows line ending', '0002_b.sql\r\n', String.raw`0002_b.sql\r`],
+    ['holds only the number', '0002\n', 'says "0002"'],
+  ])('fails when LATEST %s', (_case, latest, says) => {
+    const [finding, ...rest] = findingsFor(
+      'latest-migration',
+      withLatest(latest, ...twoMigrations),
+    );
+    expect(rest).toHaveLength(0);
+    expect(finding?.message).toContain(says);
+    expect(finding?.message).toContain('make 0002_b.sql the only line');
+  });
+
+  it('wants the last of several new migrations', () => {
+    const names = ['0001_a.sql', '0002_mine_first.sql', '0003_mine_second.sql'];
+    expect(
+      findingsFor('latest-migration', withLatest('0002_mine_first.sql\n', ...names)),
+    ).toHaveLength(1);
+    expect(
+      findingsFor('latest-migration', withLatest('0003_mine_second.sql\n', ...names)),
+    ).toHaveLength(0);
+  });
+
+  it('takes the highest number, not the last filename', () => {
+    // By filename `9_b.sql` sorts after `0010_c.sql`.
+    expect(
+      findingsFor('latest-migration', withLatest('0010_c.sql\n', '0010_c.sql', '9_b.sql')),
+    ).toHaveLength(0);
+  });
+
+  it('takes the last filename among legacy files sharing the highest number', () => {
+    expect(
+      findingsFor(
+        'latest-migration',
+        withLatest(
+          '0031_respace_code_priority.sql\n',
+          '0031_realtime_items.sql',
+          '0031_respace_code_priority.sql',
+        ),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('leaves files with no number to unique-number', () => {
+    expect(
+      findingsFor('latest-migration', withLatest('0001_a.sql\n', '0001_a.sql', 'notes.sql')),
+    ).toHaveLength(0);
+  });
+
+  it('stays silent over a taken number, so nobody is told to write a filename about to change', () => {
+    const clashing = withLatest('0001_a.sql\n', '0001_a.sql', '0002_theirs.sql', '0002_mine.sql');
+    const findings = lintMigrations(clashing);
+    expect(findings.map((finding) => finding.rule)).toEqual(['unique-number']);
+    expect(findings[0]?.message).toMatch(/renumber every migration your branch added/i);
+    expect(findings[0]?.message).not.toContain('the only line');
+  });
+
+  it('passes every rule once the taken number is renumbered and LATEST follows', () => {
+    const kept = withLatest('0002_mine.sql\n', '0001_a.sql', '0002_theirs.sql', '0002_mine.sql');
+    expect(lintMigrations(kept).map((finding) => finding.rule)).toEqual(['unique-number']);
+    const renumbered = withLatest(
+      '0003_mine.sql\n',
+      '0001_a.sql',
+      '0002_theirs.sql',
+      '0003_mine.sql',
+    );
+    expect(lintMigrations(renumbered)).toEqual([]);
+  });
+});
+
 describe('lint orchestration', () => {
   it('registers the rules', () => {
     expect(rules.map((rule) => rule.name)).toEqual([
       'sequence-grant',
       'view-grant',
       'unique-number',
+      'no-gaps',
+      'latest-migration',
     ]);
   });
 

@@ -16,7 +16,8 @@ Usage:
 
 Options:
   --rule <name>     Run only this rule (repeatable). The Migration numbers CI
-                    workflow uses --rule unique-number; check:fast runs them all.
+                    workflow runs the three numbering rules (unique-number, no-gaps,
+                    latest-migration); check:fast runs them all.
   --help, -h        Show this help.
 
 Rules:
@@ -29,6 +30,11 @@ Rules:
                      already applied in production are tolerated), and every .sql name
                      must start with one. Renumber what your branch added; never rename
                      a migration that is applied.
+  ✗ no-gaps        — every number from 1 to the highest must have a file, so new
+                     migrations continue from the highest.
+  ✗ latest-migration — the LATEST file must hold the newest migration's filename and one
+                     newline. Every new migration edits that one line, so git refuses to
+                     merge the second of two branches that each add one.
 
 In this repo, run it through the package script: npm run lint:migrations -w tools/migration-lint
 `;
