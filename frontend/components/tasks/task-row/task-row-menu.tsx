@@ -234,6 +234,7 @@ export function TaskRowMenu({
         {...(field.disabledHint !== undefined && { hint: field.disabledHint })}
         {...(field.separatorAfter !== undefined && { separatorAfter: field.separatorAfter })}
         onSelect={field.onSelect}
+        truncateLabels={field.truncateLabels === true}
       />
     );
 

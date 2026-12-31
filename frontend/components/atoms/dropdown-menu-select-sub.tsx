@@ -33,6 +33,8 @@ interface DropdownMenuSelectSubProperties {
    * the divider doesn't move when "No due date" appears. Omit for a list that needs no divider.
    */
   separatorAfter?: number;
+  /** Cut a long string label off with an ellipsis instead of wrapping it. */
+  truncateLabels?: boolean;
 }
 
 /**
@@ -73,6 +75,7 @@ export function DropdownMenuSelectSub({
   disabled = false,
   hint,
   separatorAfter,
+  truncateLabels = false,
 }: DropdownMenuSelectSubProperties) {
   return (
     <DropdownMenuSub>
@@ -93,7 +96,11 @@ export function DropdownMenuSelectSub({
               }}
             >
               <span className="flex min-w-0 items-center gap-2">
-                <OptionLabel option={option} />
+                {truncateLabels && typeof option.label === 'string' ? (
+                  <span className="truncate">{option.label}</span>
+                ) : (
+                  <OptionLabel option={option} />
+                )}
               </span>
               {option.value === value && <Check size={12} className="text-accent-teal" />}
             </DropdownMenuItem>

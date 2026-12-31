@@ -41,6 +41,8 @@ export interface RowMenuField {
   disabled?: boolean;
   /** Why the entry is disabled. */
   disabledHint?: string;
+  /** The desktop submenu cuts long names off; the touch sheet always wraps them. */
+  truncateLabels?: boolean;
   onSelect: (value: string | null) => void;
 }
 
@@ -241,6 +243,7 @@ export function useRowMenuFields({
       title: 'Move to',
       value: undefined,
       options: folderOptions(folders, 'Inbox'),
+      truncateLabels: true,
       onSelect: (value) => {
         onMoveToFolder(value ?? undefined);
       },
