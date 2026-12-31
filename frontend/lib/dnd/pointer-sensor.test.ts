@@ -16,13 +16,18 @@ function makeMouseEvent(overrides: { button?: number; target?: EventTarget | nul
   return { nativeEvent } as unknown as MouseEvent;
 }
 
-/** Build a minimal React-style touchstart event for the touch activator handler. */
-function makeTouchEvent(overrides: { touchCount?: number; target?: EventTarget | null } = {}) {
-  const nativeEvent = {
-    touches: { length: overrides.touchCount ?? 1 },
-    target: overrides.target ?? document.createElement('div'),
-  };
-  return { nativeEvent } as unknown as TouchEvent;
+/**
+ * Build a minimal React-style touchstart event for the touch activator handler. The target sits
+ * inside the draggable (`currentTarget`) unless `portaled`, as a sheet drawn in `body` would.
+ */
+function makeTouchEvent(
+  overrides: { touchCount?: number; target?: HTMLElement; portaled?: boolean } = {},
+) {
+  const currentTarget = document.createElement('div');
+  const target = overrides.target ?? document.createElement('div');
+  if (overrides.portaled !== true) currentTarget.append(target);
+  const nativeEvent = { touches: { length: overrides.touchCount ?? 1 }, target };
+  return { nativeEvent, currentTarget } as unknown as TouchEvent;
 }
 
 describe('RowMouseSensor activator', () => {
@@ -91,6 +96,13 @@ describe('RowTouchSensor activator', () => {
     const event = makeTouchEvent({ target: document.createElement('button') });
 
     expect(handler(event, { onActivation })).toBe(false);
+    expect(onActivation).not.toHaveBeenCalled();
+  });
+
+  it('does NOT start a drag from a press that reached the draggable through a portal', () => {
+    const onActivation = jest.fn();
+
+    expect(handler(makeTouchEvent({ portaled: true }), { onActivation })).toBe(false);
     expect(onActivation).not.toHaveBeenCalled();
   });
 
