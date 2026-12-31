@@ -102,6 +102,9 @@ export const INGEST_API_KEY = 'mock_ingest_key';
 /** The session-ledger key — accepted by the two ledger routes and nothing else. */
 export const LEDGER_API_KEY = 'mock_ledger_key';
 
+/** The alfred connector's key — accepted by /api/mcp and nothing else. */
+export const MCP_API_KEY = 'mock_mcp_key';
+
 /** A seed payload: the rows the mock should hold for a test. */
 export interface SeedState {
   folders?: Folder[];
@@ -247,6 +250,8 @@ export function makeItem(title: string, overrides: Partial<Item> = {}): Item {
     classified_guess: overrides.classified_guess ?? null,
     classify_attempts: overrides.classify_attempts ?? 0,
     weekly_plan_id: overrides.weekly_plan_id ?? null,
+    created_by_agent: overrides.created_by_agent ?? false,
+    source_session_id: overrides.source_session_id ?? null,
   };
 }
 

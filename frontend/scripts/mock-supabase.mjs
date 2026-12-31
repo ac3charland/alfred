@@ -318,6 +318,15 @@ function matchesCondition(row, column, condition) {
       // SQL's `<>` is unknown — so false — against a null, exactly as PostgREST answers it.
       return row[column] !== null && row[column] !== undefined && String(row[column]) !== value;
     }
+    case 'ilike': {
+      // `%`, `_` and PostgREST's `*` are wildcards; a backslash makes the next character literal.
+      const pattern = value.replaceAll(/\\(.)|[%*]|_|[^\\]/gs, (token, escaped) => {
+        if (escaped === undefined && (token === '%' || token === '*')) return '.*';
+        if (escaped === undefined && token === '_') return '.';
+        return (escaped ?? token).replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+      });
+      return new RegExp(`^${pattern}$`, 'is').test(String(row[column] ?? ''));
+    }
     case 'in': {
       // `in.("a","b")` — supabase-js quotes each element, so strip the wrapping parens and
       // any quotes before comparing.
@@ -532,6 +541,9 @@ function newItem(input) {
     // The week-plan document this item was created from (migration 0030); null = an ordinary
     // capture. Only `create_weekly_plan_items` ever sets it.
     weekly_plan_id: input.weekly_plan_id ?? null,
+    // Who filed it (migration 0066): only the MCP route ever sets either.
+    created_by_agent: input.created_by_agent ?? false,
+    source_session_id: input.source_session_id ?? null,
     // The recurrence lineage (migration 0006), so a seeded recurring task can be completed into
     // its next occurrence through `complete_and_spawn`.
     recurrence: input.recurrence ?? null,
@@ -1187,6 +1199,8 @@ function codeStoryRows() {
       epic_archived_at: epic.archived_at,
       epic_spec_path: epic.spec_path ?? null,
       requires_refinement: code.requires_refinement ?? true,
+      created_by_agent: item.created_by_agent ?? false,
+      source_session_id: item.source_session_id ?? null,
     });
   }
   return rows;
@@ -2274,6 +2288,27 @@ function handleRest(req, res, url, body) {
           details: `Key (${column})=(${String(duplicate[column])}) already exists.`,
           hint: null,
           message: `duplicate key value violates unique constraint "reader_publications_${column}_key"`,
+        });
+        return;
+      }
+    }
+    // Migration 0066's unique index: one session can't file the same title twice.
+    if (rest === 'items') {
+      const refiled = inputs.find(
+        (input) =>
+          input?.source_session_id != null &&
+          items.some(
+            (row) =>
+              row.source_session_id === input.source_session_id &&
+              String(row.title).toLowerCase() === String(input.title).toLowerCase(),
+          ),
+      );
+      if (refiled !== undefined) {
+        sendJson(res, 409, {
+          code: '23505',
+          details: null,
+          hint: null,
+          message: 'duplicate key value violates unique constraint "items_agent_dedupe"',
         });
         return;
       }

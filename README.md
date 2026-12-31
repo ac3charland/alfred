@@ -50,6 +50,7 @@ Fill in `frontend/.env.local` (Supabase → Project Settings):
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | API → `sb_publishable_…` key | public, client-safe |
 | `SUPABASE_SERVICE_ROLE_KEY` | API → `sb_secret_…` key | **server-only**, bypasses RLS |
 | `INGEST_API_KEY` | generate: `openssl rand -hex 32` | server-only; the Siri ingress secret |
+| `MCP_API_KEY` | generate: `openssl rand -hex 32` | server-only; opens `/api/mcp`, the connector Claude sessions file code tickets through. Unset, it answers 401 |
 | `DATABASE_URL` | Database → Connection string → **Direct connection** (URI) | migrations and ad-hoc `psql` only |
 
 `.env.local` is gitignored — never commit real secrets.

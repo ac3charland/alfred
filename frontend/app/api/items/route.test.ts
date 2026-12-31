@@ -721,6 +721,26 @@ async function postDue(body: Record<string, unknown>) {
   return { response, chain };
 }
 
+it('POST /api/items never marks a capture as a Claude session’s, whatever the body says', async () => {
+  const mockSupabase = makeMockSupabase(TEST_USER, { data: TEST_ITEM, error: undefined });
+  mockCreateClient.mockResolvedValue(mockSupabase as never);
+  await POST(
+    makeRequest('http://localhost/api/items', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Mine',
+        created_by_agent: true,
+        source_session_id: 'session_01AbCd',
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    }),
+  );
+  const [[inserted]] = mockSupabase._chain.insert.mock.calls as [[object]];
+  expect(inserted).toMatchObject({ title: 'Mine' });
+  expect(inserted).not.toHaveProperty('created_by_agent');
+  expect(inserted).not.toHaveProperty('source_session_id');
+});
+
 describe('POST /api/items — due_time', () => {
   it('inserts the time beside its date', async () => {
     const { chain } = await postDue({

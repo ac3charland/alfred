@@ -18,6 +18,8 @@ declare namespace NodeJS {
     INGEST_API_KEY?: string;
     // The session-ledger key — accepted only by the two ledger routes; unset rejects every keyed call.
     LEDGER_API_KEY?: string;
+    // The alfred connector's key — accepted only by /api/mcp; unset rejects every call.
+    MCP_API_KEY?: string;
     BASE_URL?: string;
     // Vercel's id for this deployment, and the copy next.config.ts compiles into the bundle.
     VERCEL_DEPLOYMENT_ID?: string;
