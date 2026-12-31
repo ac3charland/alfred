@@ -15,7 +15,7 @@ The report (ALF-394): on a phone, the Epic bottom sheet in the Inbox doesn't scr
 | The Epic sheet from ⋯ → Epic… scrolls to the last epic | [Before and after](#before-and-after) |
 | The Epic sheet from the row chip scrolls | [Row chip](#row-chip) |
 | The Epic sheet from Open details scrolls | [Open details](#open-details) |
-| Other long picker lists scroll | [Folder sheet](#folder-sheet) |
+| The other picker sheets (Project, Folder, Repeat, Priority, Due date) scroll | [Folder sheet](#folder-sheet), standing in for all five: they share `PickerSheet`, where the cause was |
 | Holding the sheet's title or dimmed area still lifts no row | Not shown: nothing differs from before; pinned by `mobile-pickers.spec.ts` "holding the sheet’s title or the dimmed area starts no row drag" |
 
 ## Before and after
@@ -34,16 +34,16 @@ Phone viewport (390×844, touch). The white circle is the finger, drawn by the c
 
 Opened from the row's `ALF-1` chip, then swiped twice:
 
-![](picker-sheet-scroll-image-3.png)
+![Epic sheet from the row chip, scrolled to the last epic](picker-sheet-scroll-image-3.png)
 
 ## Open details
 
 Opened from the Epic chip in Open details, then swiped twice. It matches the shot above because the sheet covers the open panel:
 
-![](picker-sheet-scroll-image-4.png)
+![Epic sheet from Open details, scrolled to the last epic](picker-sheet-scroll-image-4.png)
 
 ## Folder sheet
 
 ⋯ → Folder… with 20 folders, then swiped twice. The last folder is on screen:
 
-![](picker-sheet-scroll-image-5.png)
+![Folder sheet, scrolled to the last folder](picker-sheet-scroll-image-5.png)
