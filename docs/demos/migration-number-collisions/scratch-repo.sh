@@ -1,5 +1,7 @@
 # Sourced by the demo's blocks, from the repo root: a throwaway git repo holding a copy of this
-# repo's real migrations, so no block opens a pull request or touches `main`.
+# repo's real migrations, so no block opens a pull request or touches `main`. The copy stops at
+# SEEDED, so the blocks print the same thing after later migrations land.
+SEEDED=0065_repair_pasted_session_refs.sql
 ROOT=$PWD
 SCRATCH=$(mktemp -d)
 MIGRATIONS=$SCRATCH/database/migrations
@@ -9,8 +11,12 @@ g() {
   git -C "$SCRATCH" -c user.name=demo -c user.email=demo@example.com -c commit.gpgsign=false "$@"
 }
 
-mkdir -p "$SCRATCH/database"
-cp -R "$ROOT/database/migrations" "$MIGRATIONS"
+mkdir -p "$MIGRATIONS"
+for file in "$ROOT"/database/migrations/*.sql; do
+  cp "$file" "$MIGRATIONS/"
+  if [ "${file##*/}" = "$SEEDED" ]; then break; fi
+done
+echo "$SEEDED" >"$MIGRATIONS/LATEST"
 g init -q -b main
 g add -A
 g commit -qm seed

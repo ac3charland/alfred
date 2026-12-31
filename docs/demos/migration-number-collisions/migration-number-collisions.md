@@ -6,7 +6,7 @@ branch: claude/sleepy-johnson-ipkzbn
 
 *2026-12-31T14:22:20.302Z*
 
-Every new migration must write its filename into `database/migrations/LATEST`, so the second of two migration PRs conflicts in git. All runs use a throwaway repo holding a copy of the real migrations (`scratch-repo.sh`); nothing here touches `main`.
+Every new migration must write its filename into `database/migrations/LATEST`, so the second of two migration PRs conflicts in git. All runs use a throwaway repo holding a copy of the real migrations (`scratch-repo.sh`, which stops at `0065`); nothing here touches `main`.
 
 Spec: [ALF-380](../../specs/archive/ALF-380.html)
 
@@ -44,10 +44,10 @@ lint:migrations -w tools/migration-lint -- --rule unique-number --rule no-gaps -
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-add 0065_reading_goals.sql
+add 0066_reading_goals.sql
 echo '# check:fast';          lint
 echo '# unique-numbers job';  lint $NUMBERING
-latest 0065_reading_goals.sql
+latest 0066_reading_goals.sql
 echo '# after writing the line'; lint
 ```
 
@@ -55,14 +55,14 @@ echo '# after writing the line'; lint
 # check:fast
 
 database/migrations
-  ✗ error [latest-migration] LATEST says "0064_project_docs.sql", but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+  ✗ error [latest-migration] LATEST says "0065_repair_pasted_session_refs.sql", but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 
 migration-lint: 1 error(s), 0 warning(s).
 exit 1
 # unique-numbers job
 
 database/migrations
-  ✗ error [latest-migration] LATEST says "0064_project_docs.sql", but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+  ✗ error [latest-migration] LATEST says "0065_repair_pasted_session_refs.sql", but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 
 migration-lint: 1 error(s), 0 warning(s).
 exit 1
@@ -76,26 +76,26 @@ exit 0
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-add 0065_reading_goals.sql
+add 0066_reading_goals.sql
 try() { echo "# $1"; lint $NUMBERING | grep -E 'LATEST|^exit' | sed 's/^ *//'; }
 rm "$MIGRATIONS/LATEST";                                                      try deleted
 : >"$MIGRATIONS/LATEST";                                                      try empty
-printf '0064_project_docs.sql\n0065_reading_goals.sql\n' >"$MIGRATIONS/LATEST"; try 'extra line'
-printf '0065_reading_goals.sql' >"$MIGRATIONS/LATEST";                         try 'no newline'
+printf '0065_repair_pasted_session_refs.sql\n0066_reading_goals.sql\n' >"$MIGRATIONS/LATEST"; try 'extra line'
+printf '0066_reading_goals.sql' >"$MIGRATIONS/LATEST";                         try 'no newline'
 ```
 
 ```output
 # deleted
-✗ error [latest-migration] LATEST is missing, but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+✗ error [latest-migration] LATEST is missing, but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 exit 1
 # empty
-✗ error [latest-migration] LATEST says "", but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+✗ error [latest-migration] LATEST says "", but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 exit 1
 # extra line
-✗ error [latest-migration] LATEST says "0064_project_docs.sql\n0065_reading_goals.sql", but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+✗ error [latest-migration] LATEST says "0065_repair_pasted_session_refs.sql\n0066_reading_goals.sql", but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 exit 1
 # no newline
-✗ error [latest-migration] LATEST says "0065_reading_goals.sql" with no trailing newline, but the newest migration is 0065_reading_goals.sql. Fix: make 0065_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
+✗ error [latest-migration] LATEST says "0066_reading_goals.sql" with no trailing newline, but the newest migration is 0066_reading_goals.sql. Fix: make 0066_reading_goals.sql the only line in database/migrations/LATEST, ending with a newline.
 exit 1
 ```
 
@@ -105,8 +105,8 @@ Both branches in each pair are cut from the same `main` and pass every rule on t
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-branch digest-window 0065_digest_window.sql
-branch reading-goals 0065_reading_goals.sql
+branch digest-window 0066_digest_window.sql
+branch reading-goals 0066_reading_goals.sql
 g checkout -q -b docs-only main; echo notes >"$SCRATCH/NOTES.md"; g add -A; g commit -qm docs; g checkout -q main
 merge_box reading-goals
 merge digest-window
@@ -115,8 +115,8 @@ merge_box docs-only
 ```
 
 ```output
-digest-window adds 0065_digest_window.sql, LATEST = 0065_digest_window.sql, lint: exit 0
-reading-goals adds 0065_reading_goals.sql, LATEST = 0065_reading_goals.sql, lint: exit 0
+digest-window adds 0066_digest_window.sql, LATEST = 0066_digest_window.sql, lint: exit 0
+reading-goals adds 0066_reading_goals.sql, LATEST = 0066_reading_goals.sql, lint: exit 0
 reading-goals -> main: merges cleanly
 merged digest-window into main
 reading-goals -> main: CONFLICT in database/migrations/LATEST
@@ -127,16 +127,16 @@ Different numbers: one branch adds two migrations. It names the second, and stil
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-branch one-migration 0065_digest_window.sql
-branch two-migrations 0065_reading_goals.sql 0066_reading_streaks.sql
+branch one-migration 0066_digest_window.sql
+branch two-migrations 0066_reading_goals.sql 0067_reading_streaks.sql
 merge one-migration;  merge_box two-migrations
 g reset -q --hard HEAD^
 merge two-migrations; merge_box one-migration
 ```
 
 ```output
-one-migration adds 0065_digest_window.sql, LATEST = 0065_digest_window.sql, lint: exit 0
-two-migrations adds 0065_reading_goals.sql 0066_reading_streaks.sql, LATEST = 0066_reading_streaks.sql, lint: exit 0
+one-migration adds 0066_digest_window.sql, LATEST = 0066_digest_window.sql, lint: exit 0
+two-migrations adds 0066_reading_goals.sql 0067_reading_streaks.sql, LATEST = 0067_reading_streaks.sql, lint: exit 0
 merged one-migration into main
 two-migrations -> main: CONFLICT in database/migrations/LATEST
 merged two-migrations into main
@@ -149,33 +149,33 @@ The second branch merges `main` and keeps its own line, leaving its number taken
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-branch digest-window 0065_digest_window.sql
-branch reading-goals 0065_reading_goals.sql
+branch digest-window 0066_digest_window.sql
+branch reading-goals 0066_reading_goals.sql
 merge digest-window
 g checkout -q reading-goals
 g merge -q --no-edit main >/dev/null 2>&1 || cat "$MIGRATIONS/LATEST"
-echo '# keep my line';  latest 0065_reading_goals.sql
+echo '# keep my line';  latest 0066_reading_goals.sql
 lint $NUMBERING
-echo '# renumber';  g mv database/migrations/0065_reading_goals.sql database/migrations/0066_reading_goals.sql
-latest 0066_reading_goals.sql
+echo '# renumber';  g mv database/migrations/0066_reading_goals.sql database/migrations/0067_reading_goals.sql
+latest 0067_reading_goals.sql
 lint $NUMBERING
 g add -A; g commit -qm renumber; g checkout -q main
 merge_box reading-goals
 ```
 
 ```output
-digest-window adds 0065_digest_window.sql, LATEST = 0065_digest_window.sql, lint: exit 0
-reading-goals adds 0065_reading_goals.sql, LATEST = 0065_reading_goals.sql, lint: exit 0
+digest-window adds 0066_digest_window.sql, LATEST = 0066_digest_window.sql, lint: exit 0
+reading-goals adds 0066_reading_goals.sql, LATEST = 0066_reading_goals.sql, lint: exit 0
 merged digest-window into main
 <<<<<<< HEAD
-0065_reading_goals.sql
+0066_reading_goals.sql
 =======
-0065_digest_window.sql
+0066_digest_window.sql
 >>>>>>> main
 # keep my line
 
 database/migrations
-  ✗ error [unique-number] migration number 0065 is used by 2 files: 0065_digest_window.sql, 0065_reading_goals.sql. Usually two branches cut from the same main each took the next number. Their order is then nobody's choice: a fresh database (and the integration suite) applies them by filename, production by whichever merged first. Fix: renumber every migration your branch added, keeping their relative order, so they follow main's highest number (git ls-tree --name-only origin/main database/migrations/ | tail -1) — renaming only the colliding one can move it past a later migration of yours that depends on it. If your branch added neither file, the clash is already on main: see "A clash already on main" in the migration-lint skill. Never rename a migration that is applied (everything on main is): the ledger is keyed by filename, so the new name would run again. After renumbering, update LATEST to your last migration.
+  ✗ error [unique-number] migration number 0066 is used by 2 files: 0066_digest_window.sql, 0066_reading_goals.sql. Usually two branches cut from the same main each took the next number. Their order is then nobody's choice: a fresh database (and the integration suite) applies them by filename, production by whichever merged first. Fix: renumber every migration your branch added, keeping their relative order, so they follow main's highest number (git ls-tree --name-only origin/main database/migrations/ | tail -1) — renaming only the colliding one can move it past a later migration of yours that depends on it. If your branch added neither file, the clash is already on main: see "A clash already on main" in the migration-lint skill. Never rename a migration that is applied (everything on main is): the ledger is keyed by filename, so the new name would run again. After renumbering, update LATEST to your last migration.
 
 migration-lint: 1 error(s), 0 warning(s).
 exit 1
@@ -192,15 +192,15 @@ A skipped number would let two PRs fill the gap without raising the highest, so 
 
 ```bash
 . docs/demos/migration-number-collisions/scratch-repo.sh
-add 0066_reading_goals.sql
-latest 0066_reading_goals.sql
+add 0067_reading_goals.sql
+latest 0067_reading_goals.sql
 lint $NUMBERING
 ```
 
 ```output
 
 database/migrations
-  ✗ error [no-gaps] no migration is numbered 0065, though higher numbers exist. New migrations continue from the highest number without skipping any. Fix: renumber the migrations your branch added, keeping their order, so they follow main's highest number.
+  ✗ error [no-gaps] no migration is numbered 0066, though higher numbers exist. New migrations continue from the highest number without skipping any. Fix: renumber the migrations your branch added, keeping their order, so they follow main's highest number.
 
 migration-lint: 1 error(s), 0 warning(s).
 exit 1
@@ -209,12 +209,13 @@ exit 1
 The committed directory, legacy shared numbers included, against all five rules:
 
 ```bash
-cat database/migrations/LATEST
+newest=$(ls database/migrations/*.sql | tail -1)
+[ "$(cat database/migrations/LATEST)" = "${newest##*/}" ] && echo 'LATEST names the newest migration'
 npm run --silent lint:migrations -w tools/migration-lint
 ```
 
 ```output
-0064_project_docs.sql
+LATEST names the newest migration
 
 migration-lint: 0 error(s), 0 warning(s).
 ```
@@ -263,12 +264,11 @@ grep -rniE 'up.to.date.{0,4}(branch|requirement)|requires? (an )?(a )?.{0,12}up.
 A fresh PostgreSQL cluster, the real migrations directory with `LATEST` in it, and the function the deploy on merge calls.
 
 ```bash
-node docs/demos/migration-number-collisions/applier.mjs 2>&1 | grep -E '^(LATEST|migrations applied|\*\.sql|ledger)'
+node docs/demos/migration-number-collisions/applier.mjs 2>&1 | grep -E '^(LATEST|every|one)'
 ```
 
 ```output
 LATEST is in the directory: true
-migrations applied: 69
-*.sql files on disk: 69
-ledger rows: 69
+every *.sql file applied, and nothing else: true
+one ledger row for each: true
 ```

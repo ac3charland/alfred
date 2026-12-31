@@ -16,10 +16,10 @@ try {
   const onDisk = readdirSync(MIGRATIONS_DIR);
   console.log(`LATEST is in the directory: ${onDisk.includes('LATEST')}`);
   const plan = await deployMigrations(client);
-  console.log(`migrations applied: ${plan.apply.length}`);
-  console.log(`*.sql files on disk: ${onDisk.filter((name) => name.endsWith('.sql')).length}`);
+  const sql = onDisk.filter((name) => name.endsWith('.sql')).length;
   const ledger = await client.query('select count(*)::int as n from public.schema_migrations');
-  console.log(`ledger rows: ${ledger.rows[0].n}`);
+  console.log(`every *.sql file applied, and nothing else: ${plan.apply.length === sql}`);
+  console.log(`one ledger row for each: ${ledger.rows[0].n === sql}`);
 } finally {
   await client.end();
   cluster.stop();
