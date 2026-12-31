@@ -70,9 +70,6 @@ git fetch origin main && git merge-tree --write-tree --name-only FETCH_HEAD HEAD
 Use `FETCH_HEAD`, not `origin/main`: a single-branch clone never updates `origin/main`, so the check
 would pass on a stale one.
 
-While auto-merge is on, the `merge-conflicts` workflow may merge `main` into your branch. Fetch and
-fast-forward before you commit again, or your push is refused.
-
 The `merge-conflict` check only covers *later* merges to `main`. It comes from a workflow
 (`.github/workflows/merge-conflicts.yml`), since GitHub sends no event for a new conflict. In a repo
 without it, run the command above whenever something else wakes you, and leave it at that.

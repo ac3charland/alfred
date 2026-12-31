@@ -168,8 +168,7 @@ commit's *pre-merge* version into the changed base, hits the very conflict you f
 auto-merge stalls — your resolution lives only in the merge commit's tree, which is never
 replayed. `git rebase origin/main` puts it in ordinary commits, where it survives.
 
-A merge that resolved nothing is harmless: the `merge-conflicts` workflow makes one whenever it
-updates a branch waiting on auto-merge, and only when the two sides merge cleanly.
+A merge that resolved nothing is harmless.
 
 To linearize a branch whose resolution is already trapped in a merge commit, don't re-resolve it
 commit by commit — lift the tree you already validated:
