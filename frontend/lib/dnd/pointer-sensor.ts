@@ -55,6 +55,15 @@ export function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 /**
+ * True when the press landed outside the draggable's own DOM and only reached it through the
+ * React tree, as a press in a sheet, menu or dialog the row drew into `body` does.
+ */
+function isThroughPortal({ currentTarget, nativeEvent }: TouchEvent): boolean {
+  const { target } = nativeEvent;
+  return !(target instanceof Node && currentTarget.contains(target));
+}
+
+/**
  * A `MouseSensor` that begins a drag from any part of the draggable EXCEPT its interactive
  * controls. Mirrors dnd-kit's default mouse activator (ignore non-primary buttons, fire
  * `onActivation`) and adds the {@link isInteractiveTarget} guard so the row's buttons and
@@ -79,16 +88,19 @@ export class RowMouseSensor extends MouseSensor {
 /**
  * A `TouchSensor` that begins a drag from any part of the draggable EXCEPT its interactive
  * controls. Mirrors dnd-kit's default touch activator (ignore multi-touch, fire
- * `onActivation`) and adds the {@link isInteractiveTarget} guard. Paired with a
- * `{ delay, tolerance }` constraint in the provider so a plain swipe scrolls the list and
- * only a press-and-hold lifts the row.
+ * `onActivation`) and adds the {@link isInteractiveTarget} and portal guards. A portaled
+ * surface must not stop `touchstart` itself: that also hides it from a dialog's scroll lock.
+ * Paired with a `{ delay, tolerance }` constraint in the provider so a plain swipe scrolls the
+ * list and only a press-and-hold lifts the row.
  */
 export class RowTouchSensor extends TouchSensor {
   static override activators = [
     {
       eventName: 'onTouchStart' as const,
-      handler: ({ nativeEvent: event }: TouchEvent, options: TouchSensorOptions): boolean => {
+      handler: (reactEvent: TouchEvent, options: TouchSensorOptions): boolean => {
+        const { nativeEvent: event } = reactEvent;
         if (event.touches.length > 1) return false;
+        if (isThroughPortal(reactEvent)) return false;
         if (isInteractiveTarget(event.target)) return false;
         // Call through `options` (not a destructured method) so `this` stays bound.
         options.onActivation?.({ event });

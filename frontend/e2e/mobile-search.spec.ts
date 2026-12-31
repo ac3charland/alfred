@@ -7,6 +7,7 @@ import {
   makeWikiPage,
 } from './support/constants';
 import { expect, test } from './support/fixtures';
+import { swipeUp } from './support/touch';
 
 /**
  * Global search on a phone: a header icon opens a full-screen sheet with full-width, 44px,
@@ -111,12 +112,10 @@ test('full-width, touch-sized results that scroll, reaching and opening the last
   expect(heights).toHaveLength(19);
   for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
 
-  // Regression for "can't scroll": a wheel over the results moves the list.
+  // Regression for "can't scroll": a finger over the results moves the list.
   const region = sheet.getByTestId('search-results-region');
   expect(await region.evaluate((element) => element.scrollTop)).toBe(0);
-  await region.hover();
-  await page.mouse.wheel(0, 600);
-  await expect.poll(() => region.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await swipeUp(page, region)).toBeGreaterThan(0);
 
   // The last result can be reached and opened.
   const lastOption = listbox.getByRole('option').last();

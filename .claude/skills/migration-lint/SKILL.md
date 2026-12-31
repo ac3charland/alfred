@@ -1,14 +1,14 @@
 ---
 name: migration-lint
 description: >
-  Covers migration-lint, the static linter over database/migrations/*.sql that runs in the
-  global check:fast (pre-commit) and the Migration numbers CI workflow. Use when running or
-  interpreting migration-lint, fixing a sequence-grant, view-grant or unique-number finding,
-  picking a new migration's number, adding or changing a rule, or wiring it into the build.
-  Trigger on: "migration-lint", "lint the migrations", "sequence-grant", "view-grant",
-  "unique-number", "duplicate migration number", "migration number conflict", "permission denied
-  for sequence", "permission denied for view", "missing grant", "add a migration-lint rule", or
-  editing tools/migration-lint.
+  Covers migration-lint, the linter over database/migrations, and migration numbering: the
+  database/migrations/LATEST file that stops two branches both taking a number. Use when adding a
+  migration or picking its number, resolving a merge conflict in LATEST, fixing a sequence-grant,
+  view-grant, unique-number, no-gaps or latest-migration finding, adding or changing a rule, or
+  wiring it into the build. Trigger on: "migration-lint", "lint the migrations", "add a migration",
+  "LATEST", "duplicate migration number", "migration number conflict", "skipped number",
+  "permission denied for sequence", "permission denied for view", "missing grant", or editing
+  tools/migration-lint.
 ---
 
 # migration-lint — lint the SQL migrations
@@ -23,7 +23,7 @@ grant is forgotten is a latent 500 (`permission denied for sequence`, shipped on
 
 It runs in the repo's **`check:fast`** gate (pre-commit), wired into the **root** `check:fast`
 ahead of the workspace fan-out (mirroring `skill-lint`) — static and fast, relevant on every
-commit. The `unique-number` rule also runs alone in its own CI workflow (below). The deeper,
+commit. The numbering rules also run by themselves in their own CI workflow (below). The deeper,
 real-Postgres counterpart is the `database` integration suite (`check:slow`); see the `supabase`
 and `backpressure` skills.
 
@@ -43,7 +43,9 @@ npm run lint:migrations -w tools/migration-lint -- --rule unique-number   # only
 | --- | --- | --- |
 | `sequence-grant` | a `create sequence X` has no `grant usage` (or `all`) on `X` to all of `anon`, `authenticated`, `service_role` anywhere in the migrations | add `grant usage on sequence X to anon, authenticated, service_role;` |
 | `view-grant` | a bare `create view X` (NOT `create or replace`) has no `grant select` (or `all`) on `X` to all three roles **at or after** that create | add `grant select on X to anon, authenticated, service_role;` in the same migration |
-| `unique-number` | two migrations share a `NNNN` number (compared as integers: `42_x.sql` clashes with `0042_y.sql`), or a `.sql` name has no numeric prefix | renumber **every migration your branch added**, in order, to follow `main`'s highest; rename a misnamed file to `NNNN_name.sql` |
+| `unique-number` | two migrations share a `NNNN` number (compared as integers: `42_x.sql` clashes with `0042_y.sql`), or a `.sql` name has no numeric prefix | renumber **every migration your branch added**, in order, to follow `main`'s highest, then update `LATEST`; rename a misnamed file to `NNNN_name.sql` |
+| `no-gaps` | a number between 1 and the highest has no file | renumber so your migrations continue from `main`'s highest |
+| `latest-migration` | `LATEST` is missing, or isn't exactly the highest-numbered filename plus one newline (silent while `unique-number` reports a clash) | write that line, as the finding gives it |
 
 **`sequence-grant` aggregates grants across all files** (order-insensitive) — a grant in a
 **later** migration satisfies an earlier `create sequence` (that's how `0008` clears `0005`).
@@ -57,41 +59,43 @@ ignored. This is the view analogue of the sequence 500: a `security_invoker` vie
 grant fails every read with `permission denied for view X` → a 500 (the `0014`→`0017` `v_code_stories`
 bug; see the `supabase` skill).
 
-## Migration numbers: `unique-number`
+## Migration numbers and `LATEST`
 
-Two branches cut from the same `main` each take the next number, each passes its own checks, both
-merge. The applier's ledger is keyed by **filename**, so nothing crashes — but the pair's order is
+Two branches cut from the same `main` each take the next number, and each passes its own checks. The
+applier's ledger is keyed by **filename**, so nothing would crash, but the pair's order would be
 nobody's choice: a fresh database (and the integration suite) applies them by filename, production
 by whichever merged first.
 
+**`database/migrations/LATEST` stops both merging.** It holds the newest migration's full filename
+and one newline. Every new migration raises the highest number (`unique-number` and `no-gaps` see to
+that), so it has to change that one line, and the second PR to merge conflicts on it. GitHub refuses
+a conflicting PR however old its checks are, so `main` needs no "up to date" requirement. A branch
+that adds no migration is unaffected. Never give the file a merge driver: `merge=union` in
+`.gitattributes` would keep both lines.
+
 - **Pick the number from a fresh trunk**, never from your branch's directory:
-  `git fetch origin main && git ls-tree --name-only origin/main database/migrations/ | tail -1`.
-- **On a clash, renumber every migration your branch added**, keeping their order, so they follow
-  `main`'s highest. Renaming only the colliding file can move it past a later migration of yours that
-  depends on it.
+  `git fetch origin main && git show FETCH_HEAD:database/migrations/LATEST`. Write your filename to
+  `LATEST` (the last one, if you add several).
+- **A conflict in `LATEST`** means another migration merged first, even if your numbers differ.
+  Rebase onto `main`, renumber **every migration your branch added** (keeping their order) to follow
+  `main`'s highest, write your new last filename to `LATEST`, push. Renaming only a colliding file
+  can move it past a later migration of yours that depends on it.
 - **Never rename an applied migration** — everything on `main` is (`migrate.yml` runs on every
   push). Under a new filename the ledger sees it as pending and runs it again.
-- **A clash already on `main`** (it got past the checks; every PR's `check-fast` is now red): rename
-  the newer file if `migrate.yml` has not applied it yet; once both are applied, add the files to
-  `LEGACY_SHARED_NUMBERS` in its own PR, by exact filename.
-- **Four legacy clashes are grandfathered** (`0031`, `0041`, `0042`, `0060`) the same way, so another
+- **A clash already on `main`** (every PR's `check-fast` is now red): rename the newer file if
+  `migrate.yml` has not applied it yet; once both are applied, add the files to
+  `LEGACY_SHARED_NUMBERS` in its own PR, by exact filename. Either way `LATEST` must end up naming
+  the highest.
+- **Four legacy clashes are grandfathered** (`0031`, `0041`, `0042`, `0060`) that way, so another
   file at any of those numbers still fails. A unit test keeps their files on disk.
 - **A `.sql` file with no numeric prefix fails too:** the applier still runs it, sorted by name, but
   it can never be checked for a clash.
-- **Where it runs and what it can see.** Hooks lint your branch only, so a sibling PR's number is
-  invisible locally. CI's `pull_request` checkout is the PR *merged into* `main` (see the `git`
-  skill, "CI tests the merge with main"), so `check-fast` and the standalone
-  `.github/workflows/migration-numbers.yml` (`unique-numbers`: `--rule unique-number` only, no
-  install, seconds) both see it — as of the PR's last push. That result goes stale when `main`
-  moves, and a re-run reuses the same merge commit; only a push or "Update branch" re-merges. So the
-  guarantee is a **repo setting, not code**. `main` already requires `check-fast`, which already
-  runs this rule; what adds enforcement is **"Require branches to be up to date before merging"**,
-  plus **"Do not allow bypassing the above settings"** (enforcement is `non_admins`, and the owner
-  is the admin). Its cost: every merge puts every other open PR out of date, and each then needs an
-  update and a full `check-slow`. The standalone workflow is a faster, single-meaning signal, not
-  extra enforcement. Merge queues need an organization-owned repo, and `ci.yml` has no
-  `merge_group` trigger. A required check must never be `paths:`-filtered: a skipped one never
-  reports and blocks the merge.
+- **Where the rules run.** `check:fast` runs them all; `.github/workflows/migration-numbers.yml`
+  (job `unique-numbers`, a required check) runs the three numbering rules with no install, in
+  seconds. A required check must never be `paths:`-filtered: a skipped one never reports and blocks
+  the merge.
+- **What gets past it:** an admin merging over a red check that skipped `LATEST`, or two PRs that
+  each replace the same old migration under its number (never renaming one already rules that out).
 
 ## Everyday gotchas
 
@@ -111,7 +115,7 @@ by whichever merged first.
 ## Maintaining the tool
 
 Standard rule-registry split mirroring `tools/demo-lint`: `src/migrations.ts` gathers the pure
-`MigrationsContext` (the migration filenames; created sequences + USAGE grants; created views +
+`MigrationsContext` (the migration filenames; `LATEST`'s content; created sequences + USAGE grants; created views +
 order-aware SELECT grants, where a bare `create view` resets that view's grant set — parsed via
 `stripNonCode` / `parseSql`), `src/rules.ts` holds the rule registry (add a `Rule` to the exported
 `rules` array to lint something new), `src/lint.ts` runs them, `src/cli.ts` is the entry point

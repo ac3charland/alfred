@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,8 @@ export interface MigrationsContext {
    * before a `drop view`/`create view` can't mask a missing re-grant.
    */
   readonly viewSelectGrants: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The raw content of `LATEST`, or undefined when there is no such file. */
+  readonly latest: string | undefined;
 }
 
 // src/migrations.ts → repo root is three levels up, then into the migrations directory.
@@ -286,6 +288,12 @@ function listSqlFiles(dir: string): string[] {
     .toSorted();
 }
 
+/** The raw content of the directory's `LATEST` file, or undefined when it has none. */
+function readLatest(dir: string): string | undefined {
+  const file = path.join(dir, 'LATEST');
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+}
+
 /**
  * Parse the migrations directory into the pure data the rules consume. Reads every
  * `*.sql` file in `migrationsDir` (sorted by filename), strips non-code from each,
@@ -339,5 +347,6 @@ export function gatherMigrations(
     sequenceUsageGrants,
     createdViews,
     viewSelectGrants,
+    latest: readLatest(absolute),
   };
 }
