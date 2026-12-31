@@ -616,9 +616,13 @@ describe('BottomSheetDialog', () => {
     expect(sheet).toHaveStyle({ bottom: '324px', maxHeight: '484px' });
     expect(sheet).not.toHaveClass('bottom-0');
 
-    // The field is left: the sheet comes down even if iOS never reports the keyboard gone.
+    // The field is left: the sheet waits for the keyboard to go, then comes down.
     act(() => {
       screen.getByRole('textbox', { name: 'Count' }).blur();
+    });
+    expect(sheet).toHaveStyle({ bottom: '324px' });
+    act(() => {
+      viewport.dispatchEvent(new Event('resize'));
     });
     expect(sheet).toHaveClass('bottom-0');
     expect(sheet.style.bottom).toBe('');
@@ -741,6 +745,9 @@ describe('FormDialog on phones and touch', () => {
     open();
     act(() => {
       screen.getByRole('textbox', { name: 'Name' }).blur();
+    });
+    act(() => {
+      globalThis.visualViewport?.dispatchEvent(new Event('resize'));
     });
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveClass('bottom-0');

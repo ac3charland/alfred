@@ -9,8 +9,8 @@ export interface VisualViewportBox {
   offsetTop: number;
 }
 
-/** No keyboard leaves less than this visible, so a smaller reading is wrong (ALF-397). */
-const MIN_VISIBLE_HEIGHT_PX = 100;
+/** Too little to be a screen, even a short one with the keyboard up: a wrong reading (ALF-397). */
+const MIN_VISIBLE_HEIGHT_PX = 50;
 
 // `useSyncExternalStore` compares snapshots with `Object.is`, so an identical reading must hand
 // back the identical object or every scroll event would re-render its subscribers.
