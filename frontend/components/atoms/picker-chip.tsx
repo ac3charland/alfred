@@ -4,7 +4,7 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 
 import { OptionButton } from '@/components/atoms/option-button';
-import { SheetOptionList, SheetPicker } from '@/components/atoms/picker-sheet';
+import { PickerSheet, SheetOptionList, useSheetTrigger } from '@/components/atoms/picker-sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
 import { TOUCH_QUERY, useMediaQuery } from '@/lib/hooks/use-media-query';
 import { cn } from '@/lib/utils';
@@ -87,39 +87,46 @@ export function PickerChip({
 }: PickerChipProperties) {
   const [open, setOpen] = React.useState(false);
   const isTouch = useMediaQuery(TOUCH_QUERY);
-  if (isTouch && sheetTitle !== undefined) {
-    return (
-      <SheetPicker trigger={trigger} title={sheetTitle}>
-        {(close) => (
+  const asSheet = isTouch && sheetTitle !== undefined;
+  const sheet = useSheetTrigger(asSheet);
+  return (
+    <>
+      <Popover
+        open={!asSheet && open}
+        onOpenChange={(next) => {
+          if (!asSheet) setOpen(next);
+        }}
+      >
+        <PopoverTrigger asChild {...sheet.triggerProps}>
+          {trigger}
+        </PopoverTrigger>
+        <PopoverContent className={cn('max-h-[264px] w-[186px] overflow-y-auto', contentClassName)}>
+          {options.map((option) => (
+            <PickerListItem
+              key={option.value ?? '(none)'}
+              active={option.value === value}
+              onSelect={() => {
+                onSelect(option.value);
+                setOpen(false);
+              }}
+            >
+              <OptionLabel option={option} />
+            </PickerListItem>
+          ))}
+        </PopoverContent>
+      </Popover>
+      {sheet.sheetProps !== null && (
+        <PickerSheet {...sheet.sheetProps} title={sheetTitle ?? ''}>
           <SheetOptionList
             options={options}
             value={value}
             onSelect={(next) => {
               onSelect(next);
-              close();
+              sheet.close();
             }}
           />
-        )}
-      </SheetPicker>
-    );
-  }
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent className={cn('max-h-[264px] w-[186px] overflow-y-auto', contentClassName)}>
-        {options.map((option) => (
-          <PickerListItem
-            key={option.value ?? '(none)'}
-            active={option.value === value}
-            onSelect={() => {
-              onSelect(option.value);
-              setOpen(false);
-            }}
-          >
-            <OptionLabel option={option} />
-          </PickerListItem>
-        ))}
-      </PopoverContent>
-    </Popover>
+        </PickerSheet>
+      )}
+    </>
   );
 }

@@ -1,7 +1,6 @@
 'use client';
 
 import { Check } from 'lucide-react';
-import { Slot } from 'radix-ui';
 import * as React from 'react';
 
 import { BottomSheetDialog, DialogCloseButton } from '@/components/atoms/dialog';
@@ -120,53 +119,49 @@ export function SheetOptionList({
   });
 }
 
-interface SheetPickerProperties {
-  /** The chip or badge that opens the sheet. */
-  trigger: React.ReactElement;
-  title: string;
-  /** The sheet's body; call `close` once a pick has been made. */
-  children: (close: () => void) => React.ReactNode;
-}
-
 /**
- * A chip that opens a {@link PickerSheet}, and takes focus back when the sheet closes. It opens
- * on `click`, never `pointerdown`, so the opening tap can't also land on the sheet it raised.
+ * Turns a popover or menu trigger into a sheet trigger while `active` (touch). Spread
+ * `triggerProps` onto the desktop primitive's own Trigger, hold that primitive closed, and draw a
+ * {@link PickerSheet} from `sheetProps` beside it. The trigger never moves in the tree, so learning
+ * at hydration that the device is touch doesn't replace its node. It opens on `click`, never
+ * `pointerdown`, so the opening tap can't also land on the sheet it raised.
  */
-export function SheetPicker({ trigger, title, children }: SheetPickerProperties) {
+export function useSheetTrigger(active: boolean) {
   const [open, setOpen] = React.useState(false);
   // Mounted from the first opening: a list of rows would otherwise carry a dialog per chip.
   const [opened, setOpened] = React.useState(false);
-  const triggerRef = React.useRef<HTMLElement>(null);
-  return (
-    <>
-      <Slot.Root
-        ref={triggerRef}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => {
-          setOpened(true);
-          setOpen(true);
-        }}
-      >
-        {trigger}
-      </Slot.Root>
-      {opened && (
-        <PickerSheet
-          open={open}
-          onOpenChange={setOpen}
-          title={title}
-          onCloseAutoFocus={(event) => {
-            // A pick can remove the chip itself; then focus is left where the browser puts it.
-            if (triggerRef.current?.isConnected !== true) return;
-            event.preventDefault();
-            triggerRef.current.focus();
-          }}
-        >
-          {children(() => {
-            setOpen(false);
-          })}
-        </PickerSheet>
-      )}
-    </>
-  );
+  const ref = React.useRef<HTMLButtonElement>(null);
+  const show = () => {
+    setOpened(true);
+    setOpen(true);
+  };
+  const close = () => {
+    setOpen(false);
+  };
+  const touchProps = {
+    'aria-haspopup': 'dialog' as const,
+    'aria-expanded': open,
+    onClick: show,
+    // A menu trigger cancels these keys to open itself, which would swallow the click.
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      show();
+    },
+  };
+  const sheetProps = {
+    open,
+    onOpenChange: setOpen,
+    onCloseAutoFocus: (event: Event) => {
+      // A pick can remove the chip itself; then focus is left where the browser puts it.
+      if (ref.current?.isConnected !== true) return;
+      event.preventDefault();
+      ref.current.focus();
+    },
+  };
+  return {
+    triggerProps: { ref, ...(active && touchProps) },
+    sheetProps: active && opened ? sheetProps : null,
+    close,
+  };
 }

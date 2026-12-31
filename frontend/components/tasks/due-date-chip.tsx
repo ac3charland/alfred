@@ -4,7 +4,7 @@ import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
 import { Chip } from '@/components/atoms/chip';
-import { SheetPicker } from '@/components/atoms/picker-sheet';
+import { PickerSheet, useSheetTrigger } from '@/components/atoms/picker-sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/atoms/popover';
 import { DueDatePicker } from '@/components/tasks/due-date-picker';
 import {
@@ -184,6 +184,7 @@ export function DueDateChip({
 }: DueDateChipProperties) {
   const [open, setOpen] = React.useState(false);
   const isTouch = useMediaQuery(TOUCH_QUERY);
+  const sheet = useSheetTrigger(isTouch);
   const dueTime = dueDate === null ? null : normalizeDueTime(rawDueTime);
   // The device's clock format is the browser's to know; until hydration ends, render the label
   // the server can reproduce (en-US), then the device's own straight after.
@@ -232,22 +233,28 @@ export function DueDateChip({
     />
   );
 
-  if (isTouch) {
-    return (
-      <SheetPicker trigger={trigger} title="Due date">
-        {picker}
-      </SheetPicker>
-    );
-  }
-
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent>
-        {picker(() => {
-          setOpen(false);
-        })}
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover
+        open={!isTouch && open}
+        onOpenChange={(next) => {
+          if (!isTouch) setOpen(next);
+        }}
+      >
+        <PopoverTrigger asChild {...sheet.triggerProps}>
+          {trigger}
+        </PopoverTrigger>
+        <PopoverContent>
+          {picker(() => {
+            setOpen(false);
+          })}
+        </PopoverContent>
+      </Popover>
+      {sheet.sheetProps !== null && (
+        <PickerSheet {...sheet.sheetProps} title="Due date">
+          {picker(sheet.close)}
+        </PickerSheet>
+      )}
+    </>
   );
 }

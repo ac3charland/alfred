@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { Chip } from '@/components/atoms/chip';
-import { PickerSheet, SheetOptionList, SheetPicker } from '@/components/atoms/picker-sheet';
+import { PickerSheet, SheetOptionList, useSheetTrigger } from '@/components/atoms/picker-sheet';
 
 const OPTIONS = [
   { value: null, label: 'No epic' },
@@ -125,26 +125,26 @@ describe('PickerSheet', () => {
   });
 });
 
-describe('SheetPicker', () => {
-  function renderPicker() {
-    render(
-      <SheetPicker trigger={<Chip aria-label="Epic">ALF-120</Chip>} title="Epic">
-        {(close) => (
-          <SheetOptionList
-            options={OPTIONS}
-            value="e1"
-            onSelect={() => {
-              close();
-            }}
-          />
+describe('useSheetTrigger', () => {
+  function Harness() {
+    const sheet = useSheetTrigger(true);
+    return (
+      <>
+        <Chip aria-label="Epic" {...sheet.triggerProps}>
+          ALF-120
+        </Chip>
+        {sheet.sheetProps !== null && (
+          <PickerSheet {...sheet.sheetProps} title="Epic">
+            <SheetOptionList options={OPTIONS} value="e1" onSelect={sheet.close} />
+          </PickerSheet>
         )}
-      </SheetPicker>,
+      </>
     );
   }
 
   it('opens from its trigger and closes on a pick, handing focus back', async () => {
     const user = userEvent.setup();
-    renderPicker();
+    render(<Harness />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Epic' }));
@@ -160,7 +160,7 @@ describe('SheetPicker', () => {
 
   it('closes on Escape', async () => {
     const user = userEvent.setup();
-    renderPicker();
+    render(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'Epic' }));
     await user.keyboard('[Escape]');
