@@ -294,7 +294,8 @@ describe('WikiWeb — touch', () => {
     fireEvent(stage(), finger('pointerup', 2, 420, 200));
     fireEvent(stage(), finger('pointerup', 1, 300, 200));
 
-    expect(screen.getByRole('button', { name: 'Fit the web' })).toBeInTheDocument();
+    // A 24px icon over the canvas: the hit area is what reaches 44px on touch.
+    expect(screen.getByRole('button', { name: 'Fit the web' })).toHaveClass('tap-target');
   });
 
   it('leaves one finger to the page: it neither drags a node nor pans', () => {

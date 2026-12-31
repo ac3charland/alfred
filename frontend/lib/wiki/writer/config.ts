@@ -1,5 +1,6 @@
 /**
- * The wiki writer's configuration, read from environment.
+ * The wiki writer's configuration, read from environment. The header's ingest PR link reads
+ * GitHub with it too.
  *
  * Alfred writes into the knowledge wiki's repo through GitHub's Git Data API with a fine-grained
  * PAT scoped to that one repo. Without the token (e.g. local dev) `getWikiConfig()` answers
@@ -19,7 +20,10 @@ export interface WikiConfig {
   owner: string;
   /** The repo name, e.g. `knowledge`. */
   name: string;
-  /** The fine-grained PAT with Contents: read and write on that one repo. */
+  /**
+   * The fine-grained PAT on that one repo: Contents: read and write to send, and Pull requests:
+   * read for the header's link to the latest ingest PR.
+   */
   token: string;
   /** The API origin every request is built on, with no trailing slash. */
   apiUrl: string;

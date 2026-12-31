@@ -62,6 +62,23 @@ describe('StatsRail', () => {
     expect(screen.getByTitle(/in the last 7 days/i)).toHaveAttribute('data-figure', 'misses-left');
   });
 
+  // A phone has no hover, so what the titles say has to be on the screen there.
+  it('writes the two explanations out as captions on touch only', () => {
+    render(<StatsRail habitName="Morning routine" stats={stats()} />);
+
+    for (const caption of [/^hit rate: met days/i, /^misses left: allowance/i]) {
+      const line = screen.getByText(caption);
+      expect(line.parentElement).toHaveClass('hidden', 'touch:flex');
+    }
+  });
+
+  it('enlarges its 10px and 11px text on touch', () => {
+    render(<StatsRail habitName="Morning routine" stats={stats()} />);
+
+    expect(screen.getByText('longest')).toHaveClass('touch:text-xs');
+    expect(screen.getByText('47 of ~66 banked days')).toHaveClass('touch:text-xs');
+  });
+
   it('carries the banked-day caption with its tilde, and spells the hedge out for the meter', () => {
     render(<StatsRail habitName="Morning routine" stats={stats()} />);
 

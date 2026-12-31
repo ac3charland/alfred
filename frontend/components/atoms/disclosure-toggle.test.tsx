@@ -58,3 +58,10 @@ describe('DisclosureToggle', () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('DisclosureToggle on touch', () => {
+  it('gives the inline toggle a 44px floor', () => {
+    render(<DisclosureToggle>Show completed</DisclosureToggle>);
+    expect(screen.getByRole('button', { name: 'Show completed' })).toHaveClass('touch:min-h-11');
+  });
+});

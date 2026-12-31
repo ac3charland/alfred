@@ -31,6 +31,7 @@ export function WikiSearchable({ children }: WikiSearchableProperties) {
         />
         <Input
           type="search"
+          enterKeyHint="search"
           aria-label="Search the wiki"
           placeholder="Search the wiki"
           value={query}

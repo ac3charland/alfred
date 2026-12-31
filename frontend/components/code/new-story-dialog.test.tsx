@@ -201,3 +201,10 @@ describe('NewStoryDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 });
+
+describe('NewStoryDialog — phone keyboard', () => {
+  it('labels the return key on the title', () => {
+    renderDialog();
+    expect(screen.getByLabelText('Title')).toHaveAttribute('enterkeyhint', 'done');
+  });
+});

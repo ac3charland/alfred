@@ -7,9 +7,11 @@ import { FullScreenDialog } from '@/components/atoms/dialog';
 import { EmptyState } from '@/components/atoms/empty-state';
 import { Spinner } from '@/components/atoms/spinner';
 import { SpecDocument } from '@/components/code/spec-view';
+import { markdownWrapClass } from '@/components/wiki/wiki-markdown.styles';
 import * as api from '@/lib/api-client';
 import { type DocEntry, docGithubUrl, docTitle, isUnread } from '@/lib/reader/docs';
 import { useReaderDocsActions } from '@/lib/stores/reader-docs-store';
+import { cn } from '@/lib/utils';
 
 import { SpecVerb } from './doc-verbs';
 
@@ -134,12 +136,14 @@ export function DocViewer({
         />
       )}
       {load.status === 'ready' && (
-        <SpecDocument
-          key={load.version}
-          spec={load.text}
-          heading={doc.kind === 'spec' ? 'Spec' : 'Findings'}
-          fill
-        />
+        <div className={cn('h-full', markdownWrapClass)}>
+          <SpecDocument
+            key={load.version}
+            spec={load.text}
+            heading={doc.kind === 'spec' ? 'Spec' : 'Findings'}
+            fill
+          />
+        </div>
       )}
     </FullScreenDialog>
   );

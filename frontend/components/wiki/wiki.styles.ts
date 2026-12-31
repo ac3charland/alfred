@@ -1,4 +1,5 @@
 import { MODULE_ACCENT } from '@/lib/modules';
+import type { WikiIngestPull } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /**
@@ -9,12 +10,17 @@ import { cn } from '@/lib/utils';
  * `wiki-markdown.styles.ts`.
  */
 
+/** The view's root: wiki text is full of unbroken names, and every block here inherits this. */
+export const wikiViewClass = 'flex flex-col gap-6 [overflow-wrap:anywhere]';
+
 /** The count beside a section's heading. */
 export const groupCountClass = 'ml-2 font-normal tabular-nums text-muted-foreground/70';
 
 /** One page row: the Reader row's padding, radius and hover wash, as a whole-row link. */
 export const pageRowClass = cn(
   'block rounded-lg px-3 py-2',
+  // A row with no summary is one line: centre it in the touch target.
+  'touch:flex touch:min-h-11 touch:flex-col touch:justify-center',
   'transition-colors duration-100 motion-reduce:transition-none hover:bg-secondary/25',
   'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
 );
@@ -45,5 +51,19 @@ export const eyebrowClass = cn(
 export const pageTitleClass = 'font-serif text-3xl leading-tight text-foreground';
 
 /** The back link above the page: quiet until hovered. */
-export const backLinkClass =
-  'text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none';
+export const backLinkClass = cn(
+  'text-sm text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none',
+  'touch:inline-block touch:self-start touch:py-3',
+);
+
+/** The header's ingest PR link: violet while it waits for review, quiet once it is settled. */
+export function ingestPullClass(state: WikiIngestPull['state']): string {
+  return cn(
+    'self-start rounded-sm text-sm underline-offset-4 hover:underline',
+    'touch:flex touch:min-h-11 touch:items-center',
+    'focus:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+    state === 'open'
+      ? MODULE_ACCENT.wiki.text
+      : 'text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none',
+  );
+}

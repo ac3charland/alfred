@@ -140,6 +140,14 @@ export interface SeedState {
   wikiSync?: WikiSync[];
   /** Folder names already taken in the wiki repo's inbox/ when the test starts. */
   githubInbox?: string[];
+  /** The wiki repo's pull requests, newest first, as GitHub lists them. */
+  githubPulls?: {
+    number: number;
+    html_url: string;
+    state: 'open' | 'closed';
+    merged_at: string | null;
+    head: { ref: string; repo: { full_name: string } };
+  }[];
   /** Session-ledger rows (`code_sessions`); the story detail links those naming a ticket. */
   codeSessions?: (CodeSessionLink & { prompt?: string | null })[];
   /** The specs and spike findings the Reader lists. */

@@ -48,6 +48,8 @@
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
  *     GET  …/git/ref/heads/main   GET …/git/commits/{sha}   GET …/git/trees/{sha}
  *     POST …/git/trees            POST …/git/commits         PATCH …/git/refs/heads/main
+ *   and the wiki header's one read, answered from the seeded `githubPulls`:
+ *     GET  /__mock__/github/repos/…/pulls
  *   Instapaper (not part of Supabase — the Reader's Send route calls it from the Next server,
  *   where page.route() can't reach, so INSTAPAPER_API_URL points it here):
  *     POST /api/1/bookmarks/add                               → a bookmark, or a seeded error
@@ -2548,7 +2550,7 @@ function nextSha(prefix) {
 }
 
 /** A repo at its first commit, with `inbox/` holding `inboxNames` (each an empty folder tree). */
-function freshGithub(inboxNames = []) {
+function freshGithub(inboxNames = [], pulls = []) {
   const trees = {};
   const inboxEntries = inboxNames.map((name) => {
     const sha = nextSha('t');
@@ -2565,6 +2567,7 @@ function freshGithub(inboxNames = []) {
   const head = nextSha('c');
   return {
     head,
+    pulls,
     trees,
     commits: { [head]: { sha: head, tree: rootSha, parents: [], message: 'init', files: {} } },
     /**
@@ -2608,6 +2611,11 @@ function handleGithub(req, res, url, body) {
 
   if (req.headers['authorization'] !== `Bearer ${WIKI_TOKEN}`) {
     sendJson(res, 401, { message: 'Bad credentials' });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === `/__mock__/github/repos/${WIKI_REPO}/pulls`) {
+    sendJson(res, 200, github.pulls);
     return;
   }
 
@@ -2884,7 +2892,10 @@ function handleControl(req, res, url, body) {
     digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
     // already taken (so a send's folder-name suffixing can be exercised).
-    github = freshGithub(Array.isArray(body?.githubInbox) ? body.githubInbox : []);
+    github = freshGithub(
+      Array.isArray(body?.githubInbox) ? body.githubInbox : [],
+      Array.isArray(body?.githubPulls) ? body.githubPulls : [],
+    );
     // Park the sequence above every seeded rank so gate-created stories append at the bottom.
     syncPrioritySequence();
     sendJson(res, 200, {

@@ -65,6 +65,11 @@ describe('ReaderInboxCapture', () => {
     expect(field()).toHaveFocus();
   });
 
+  it('labels the phone keyboard’s Enter key Send', () => {
+    renderCapture();
+    expect(field()).toHaveAttribute('enterkeyhint', 'send');
+  });
+
   it('holds Add while the text is blank or only whitespace, and Enter creates nothing', async () => {
     const user = userEvent.setup();
     renderCapture();

@@ -69,7 +69,8 @@ function Eyebrow({ entry }: { entry: DocEntry }) {
   return (
     <ViewLink
       href={storyBoardHref(doc.project_id, story.ref)}
-      className={cn(eyebrowClass, 'hover:underline')}
+      // Its own hit area rather than a taller line, so the eyebrow row keeps its height.
+      className={cn(eyebrowClass, 'tap-target hover:underline')}
     >
       {label}
     </ViewLink>
@@ -194,7 +195,11 @@ export function DocRow({
                 </Badge>
               )}
             </div>
-            <ClickableCard className="rounded-sm focus-visible:ring-2" onClick={on(read)}>
+            {/* The margin keeps the title's target out from under the ticket link's. */}
+            <ClickableCard
+              className="rounded-sm focus-visible:ring-2 touch:mt-2 touch:min-h-11"
+              onClick={on(read)}
+            >
               <span className={cn('block', titleClass)}>{docTitle(entry)}</span>
             </ClickableCard>
             {line !== undefined && <p className={LINE_CLASS[line.tone]}>{line.text}</p>}

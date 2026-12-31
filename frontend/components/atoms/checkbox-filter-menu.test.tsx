@@ -118,3 +118,17 @@ describe('CheckboxFilterMenu', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: 'Alfred' })).toBeInTheDocument();
   });
 });
+
+describe('CheckboxFilterMenu on touch', () => {
+  it('gives the trigger and each row a 44px floor', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={ALL} />);
+    const trigger = screen.getByRole('button', { name: 'Filter by thing' });
+    expect(trigger).toHaveClass('touch:min-h-11');
+
+    await user.click(trigger);
+    for (const item of await screen.findAllByRole('menuitemcheckbox')) {
+      expect(item).toHaveClass('touch:min-h-11');
+    }
+  });
+});

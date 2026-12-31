@@ -68,3 +68,40 @@ describe('CheckboxField', () => {
     expect(box).toHaveAttribute('aria-labelledby');
   });
 });
+
+describe('CheckboxField row', () => {
+  it.each(['Needs refinement', 'Straight to Ready for Dev.'])(
+    'toggles from a click on “%s”, not just the box',
+    async (text) => {
+      const onCheckedChange = jest.fn();
+      const user = userEvent.setup();
+      render(
+        <CheckboxField
+          label="Needs refinement"
+          hint="Straight to Ready for Dev."
+          checked={false}
+          onCheckedChange={onCheckedChange}
+        />,
+      );
+
+      await user.click(screen.getByText(text));
+
+      expect(onCheckedChange).toHaveBeenCalledWith(true);
+    },
+  );
+
+  it('is a 44px row on touch, described by its hint', () => {
+    render(
+      <CheckboxField
+        label="Needs refinement"
+        hint="Straight to Ready for Dev."
+        checked={false}
+        onCheckedChange={jest.fn()}
+      />,
+    );
+
+    const row = screen.getByRole('checkbox', { name: 'Needs refinement' });
+    expect(row).toHaveClass('touch:min-h-11');
+    expect(row).toHaveAccessibleDescription('Straight to Ready for Dev.');
+  });
+});

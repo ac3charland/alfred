@@ -15,6 +15,8 @@ import {
   chevronButtonClass,
   chevronIconClass,
 } from '@/components/tasks/task-row.styles';
+import { TypeGlyph } from '@/components/tasks/type-glyph';
+import { useDueDateEditing } from '@/components/tasks/use-due-date-editing';
 import { useIndentation } from '@/lib/hooks/use-indentation';
 import { useNavigateToTask } from '@/lib/hooks/use-navigate-to-task';
 import type { TaskPriority } from '@/lib/priority';
@@ -62,6 +64,7 @@ export function TriageRow({
 }) {
   const { completeTask, uncompleteTask, updateTask } = useTaskActions();
   const allTasks = useTasks();
+  const { selectDueDate, clearDueDate, setDueTime } = useDueDateEditing(node);
   const navigateToTask = useNavigateToTask();
   const [isExpanded, setIsExpanded] = React.useState(false);
   const [showCascadeModal, setShowCascadeModal] = React.useState(false);
@@ -119,7 +122,7 @@ export function TriageRow({
   return (
     <li className={depth === 0 ? 'rounded-lg border border-border bg-surface' : 'list-none'}>
       <div
-        className="flex items-start gap-2 rounded-lg py-2 pr-3 md:items-center transition-colors duration-100 hover:bg-secondary/30 motion-reduce:transition-none"
+        className="flex items-start gap-2 rounded-lg py-2 pr-3 touch:min-h-11 md:items-center transition-colors duration-100 hover:bg-secondary/30 motion-reduce:transition-none"
         style={{ paddingLeft: rowLeft }}
       >
         {/* Expand/collapse — only for a row that actually has visible subtasks; otherwise an
@@ -140,10 +143,12 @@ export function TriageRow({
             />
           </IconButton>
         ) : (
-          <span className="h-5 w-5 shrink-0" aria-hidden="true" />
+          // Dropped on a phone, where the title wants the width.
+          <span className={cn('h-5 w-5 max-md:hidden', chevronButtonClass)} aria-hidden="true" />
         )}
 
-        {/* Completion checkbox — task-only; a non-task row keeps a spacer so titles stay aligned. */}
+        {/* Completion checkbox — task-only; a non-task row keeps a spacer so titles stay aligned,
+            which touch fills with the row's type glyph (and drops for an unclassified row). */}
         {isTask ? (
           <CheckboxButton
             onClick={handleToggleComplete}
@@ -160,10 +165,21 @@ export function TriageRow({
             )}
           </CheckboxButton>
         ) : (
-          <span className={cn(checkboxSizeClass, 'shrink-0')} aria-hidden="true" />
+          <span
+            className={cn(
+              checkboxSizeClass,
+              'flex shrink-0 items-center justify-center',
+              node.item_type === 'unclassified' && 'max-md:hidden',
+            )}
+          >
+            <TypeGlyph
+              itemType={node.item_type}
+              className="hidden h-4 w-4 text-muted-foreground touch:block"
+            />
+          </span>
         )}
 
-        <div className="flex min-w-0 flex-1 flex-col gap-1 md:flex-row md:items-center md:gap-2">
+        <div className="relative flex min-w-0 flex-1 flex-col gap-1 touch:gap-3 md:flex-row md:items-center md:gap-2">
           <a
             href={href}
             onClick={(event_) => {
@@ -176,6 +192,9 @@ export function TriageRow({
               // Mobile: a 24px line box so the title centres on the 24px checkbox it is top-aligned with.
               'min-w-0 truncate rounded-sm text-sm leading-6 transition-colors duration-100 md:flex-1 md:leading-5',
               'hover:text-accent-teal focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal motion-reduce:transition-none',
+              // Touch: two lines, and the whole content column follows the link.
+              'touch:line-clamp-2 touch:whitespace-normal touch:[overflow-wrap:anywhere]',
+              "touch:after:absolute touch:after:inset-0 touch:after:content-['']",
               isCompleted ? 'text-muted-foreground line-through' : 'text-foreground',
             )}
           >
@@ -183,9 +202,22 @@ export function TriageRow({
           </a>
 
           {hasMeta && (
-            <div className="flex min-w-0 items-center gap-2">
+            // The chips are lifted above the stretched link; the rest of the line follows it.
+            <div className="flex min-w-0 items-center gap-2 touch:[&_button]:relative">
               {isTask && node.due_date && (
-                <DueDateChip dueDate={node.due_date} dueTime={node.due_time} />
+                <DueDateChip
+                  dueDate={node.due_date}
+                  dueTime={node.due_time}
+                  onSelect={(iso) => {
+                    void selectDueDate(iso);
+                  }}
+                  onClear={() => {
+                    void clearDueDate();
+                  }}
+                  onSetTime={(time) => {
+                    void setDueTime(time);
+                  }}
+                />
               )}
 
               {showPriority && (

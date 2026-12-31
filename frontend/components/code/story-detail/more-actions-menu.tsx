@@ -73,7 +73,7 @@ export function MoreActionsMenu({
           variant="outline"
           size="sm"
           aria-label="More story actions"
-          className="w-8 shrink-0 px-0"
+          className="w-8 shrink-0 px-0 touch:w-11"
         >
           <Ellipsis size={14} />
         </Button>

@@ -168,7 +168,7 @@ export function TextareaField({
       maxLength={maxLength}
       placeholder={placeholder}
       className={cn(
-        'w-full resize-none rounded-sm border border-border bg-input px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal',
+        'w-full resize-none rounded-sm border border-border bg-input px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-teal touch:min-h-11',
         autoGrow && 'overflow-hidden',
       )}
     />

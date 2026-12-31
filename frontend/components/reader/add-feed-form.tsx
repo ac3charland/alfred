@@ -54,6 +54,7 @@ export function AddFeedForm() {
           className="flex-1"
           type="url"
           inputMode="url"
+          enterKeyHint="go"
           aria-label="Feed URL"
           aria-invalid={error === undefined ? undefined : true}
           aria-describedby={error === undefined ? undefined : errorId}

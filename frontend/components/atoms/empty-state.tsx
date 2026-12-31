@@ -20,9 +20,9 @@ interface EmptyStateProperties {
 export function EmptyState({ title, description, action }: EmptyStateProperties) {
   return (
     <div className="flex flex-col items-center justify-center py-16 text-center">
-      <p className="font-serif text-2xl text-muted-foreground/50">{title}</p>
+      <p className="font-serif text-2xl text-muted-foreground">{title}</p>
       {description !== undefined && (
-        <p className="mt-2 text-sm text-muted-foreground/40">{description}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{description}</p>
       )}
       {action !== undefined && <div className="mt-4">{action}</div>}
     </div>

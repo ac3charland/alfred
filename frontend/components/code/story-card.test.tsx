@@ -567,3 +567,19 @@ describe('StoryCard', () => {
     });
   });
 });
+
+describe('StoryCard on touch', () => {
+  it('lets the two-line clamp win over `block`', () => {
+    render(<StoryCard projectColor="blue" story={makeStory()} />);
+    expect(screen.getByText('Wire up the webhook')).toHaveClass(
+      'line-clamp-2',
+      'touch:[display:-webkit-box]',
+      'touch:[overflow-wrap:anywhere]',
+    );
+  });
+
+  it('spaces the stacked launch chips further apart', () => {
+    render(<StoryCard projectColor="blue" story={makeStory()} />);
+    expect(screen.getByRole('button', { name: /Refine/ }).parentElement).toHaveClass('touch:gap-2');
+  });
+});

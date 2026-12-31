@@ -242,6 +242,47 @@ describe('PublicationsView', () => {
     ]);
   });
 
+  it('keeps a long sender handle from pushing Add as off a phone', () => {
+    const handle = `${'news'.repeat(30)}@example.com`;
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { candidates: [makeReaderCandidate(handle, { name: 'Long' })] },
+    });
+
+    const button = screen.getByRole('button', { name: 'Add Long as…' });
+    expect(button).toHaveClass('shrink-0');
+    expect(screen.getByText(handle).parentElement).toHaveClass(
+      'min-w-0',
+      '[overflow-wrap:anywhere]',
+    );
+  });
+
+  it('sets the kind descriptions at 12px on touch, in both kind menus', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: {
+        publications: [makeReaderPublicationListItem('Import AI')],
+        candidates: [makeReaderCandidate('store-news@amazon.com')],
+      },
+    });
+    const description = 'Essay or Roundup, chosen for each post';
+
+    await user.click(screen.getByRole('button', { name: /add store-news@amazon\.com as/i }));
+    expect(screen.getByText(description)).toHaveClass('touch:text-xs');
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: /summary type for import ai/i }));
+    expect(screen.getByText(description)).toHaveClass('touch:text-xs');
+  });
+
+  it('labels the phone keyboard’s Enter key for the search and feed fields', () => {
+    renderWithProviders(<PublicationsView now={NOW} />, {
+      readerSettings: { publications: [makeReaderPublicationListItem('Import AI')] },
+    });
+
+    expect(searchBox()).toHaveAttribute('enterkeyhint', 'search');
+    expect(screen.getByRole('textbox', { name: 'Feed URL' })).toHaveAttribute('enterkeyhint', 'go');
+  });
+
   it('shows each card’s kind on its chip, Auto-pick by default', () => {
     renderWithProviders(<PublicationsView now={NOW} />, {
       readerSettings: {

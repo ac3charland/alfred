@@ -11,7 +11,7 @@ interface SkipPanelProperties {
   date: string;
   onCancel: () => void;
   onSkip: (reason: string) => void;
-  /** Thumb-sized: a full-width 44px field and two 44px buttons sharing the width. */
+  /** Thumb-sized: a full-width field and two buttons sharing the width. */
   touch?: boolean;
   /** The habit's name, shown under the title in touch mode — the sheet covers the card. */
   habitName?: string | undefined;
@@ -56,7 +56,9 @@ export function SkipPanel({
       <p className={cn('font-semibold text-foreground', touch ? 'text-base' : 'text-[13px]')}>
         Skip {formatShortDate(date)}?
         {touch && habitName !== undefined && (
-          <span className="block text-[13px] font-normal text-muted-foreground">{habitName}</span>
+          <span className="block text-[13px] font-normal text-muted-foreground [overflow-wrap:anywhere]">
+            {habitName}
+          </span>
         )}
       </p>
       {/* The consequence, in the owner's terms rather than the model's — this is the one place
@@ -75,13 +77,13 @@ export function SkipPanel({
         onKeyDown={(event_) => {
           if (event_.key === 'Enter') commit();
         }}
-        className={touch ? 'h-11 w-full px-3 text-base' : 'px-2 py-1'}
+        className={touch ? 'w-full px-3 text-base' : 'px-2 py-1'}
       />
       <div className={touch ? 'flex gap-2' : 'flex justify-end gap-1.5'}>
         <Button
           variant="outline"
           size="sm"
-          className={touch ? 'h-11 flex-1 text-[15px]' : undefined}
+          className={touch ? 'flex-1 text-[15px]' : undefined}
           onClick={onCancel}
         >
           Cancel
@@ -89,7 +91,7 @@ export function SkipPanel({
         <Button
           variant="accent"
           size="sm"
-          className={touch ? 'h-11 flex-1 text-[15px]' : undefined}
+          className={touch ? 'flex-1 text-[15px]' : undefined}
           disabled={!canSkip}
           onClick={commit}
         >

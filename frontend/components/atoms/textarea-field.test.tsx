@@ -477,3 +477,12 @@ describe('TextareaField actionsTarget', () => {
     });
   });
 });
+
+describe('TextareaField on touch', () => {
+  it('keeps the field and both actions at least 44px tall', () => {
+    setup();
+    expect(screen.getByLabelText('Edit notes')).toHaveClass('touch:min-h-11');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveClass('touch:min-h-11');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('touch:min-h-11');
+  });
+});

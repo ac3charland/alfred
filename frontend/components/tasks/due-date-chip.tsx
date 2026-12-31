@@ -164,7 +164,7 @@ DueTrigger.displayName = 'DueTrigger';
  * larger chip in the detail panel. Same red/amber/blue urgency colouring in both, and — when given
  * `onSelect` + `onClear` — clickable in both, opening the shared {@link DueDatePicker} to pick or
  * clear a date or set a time (auto-save; a day pick closes the popover, a time commit doesn't).
- * Without those handlers it's a display-only pill (the Priority view). A timed chip reads date +
+ * Without those handlers it's a display-only pill. A timed chip reads date +
  * time ("Today 3 PM"). `size` picks the geometry so it stays consistent with its neighbours in
  * each place; the pill geometry itself lives in the shared {@link Badge} / {@link Chip} atoms.
  */
@@ -208,7 +208,7 @@ export function DueDateChip({
     </DueTrigger>
   );
 
-  // Display-only when the caller doesn't wire the auto-save handlers (e.g. the Priority view).
+  // Display-only when the caller doesn't wire the auto-save handlers.
   if (inert || onSelect === undefined || onClear === undefined) return trigger;
 
   return (

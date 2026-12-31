@@ -245,6 +245,8 @@ export function CommandPalette() {
       open={open}
       onOpenChange={setOpen}
       className="max-w-lg gap-0 overflow-hidden p-0"
+      // Edge to edge: a close band would sit on the search field. Tapping outside closes it.
+      touchClose={false}
       // No prose description — the labelled combobox is self-describing; opt out explicitly.
       aria-describedby={undefined}
     >

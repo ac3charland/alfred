@@ -3,8 +3,6 @@
 import { Check } from 'lucide-react';
 import * as React from 'react';
 
-import { CheckboxButton } from '@/components/atoms/checkbox-button';
-import { FieldLabel } from '@/components/atoms/field-label';
 import { cn } from '@/lib/utils';
 
 interface CheckboxFieldProperties {
@@ -20,14 +18,13 @@ interface CheckboxFieldProperties {
 }
 
 /**
- * A labelled checkbox — the `CheckboxButton` box paired with a `FieldLabel` and an optional hint
- * line beneath it, so a boolean setting reads like the form's other fields.
+ * A labelled checkbox — a framed check box paired with its label and an optional hint line
+ * beneath it, so a boolean setting reads like the form's other fields.
  *
- * The box is a `<button role="checkbox">` rather than an `<input type="checkbox">` because it
- * builds on the same `CheckboxButton` primitive the task rows use, keeping one box geometry and
- * focus ring across the app. A `<label htmlFor>` can't name a button (buttons aren't labelable),
- * so the association runs the other way: the label carries the id and the box points at it with
- * `aria-labelledby`, which leaves exactly one accessible name.
+ * The whole row is the `<button role="checkbox">`, so the label and hint toggle it as the box
+ * does: a 16px box alone is no target for a thumb. `aria-labelledby` names it by the label
+ * only, leaving the hint as its description. The text is in spans because a `<label>` may not
+ * sit inside a button.
  */
 export function CheckboxField({
   label,
@@ -38,31 +35,47 @@ export function CheckboxField({
   className,
 }: CheckboxFieldProperties) {
   const labelId = React.useId();
+  const hintId = React.useId();
 
   return (
-    <div className={cn('flex items-start gap-2.5', className)}>
-      <CheckboxButton
-        role="checkbox"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        disabled={disabled}
-        onClick={() => {
-          onCheckedChange(!checked);
-        }}
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-labelledby={labelId}
+      aria-describedby={hint === undefined ? undefined : hintId}
+      disabled={disabled}
+      onClick={() => {
+        onCheckedChange(!checked);
+      }}
+      className={cn(
+        'group flex items-start gap-2.5 text-left focus:outline-none touch:min-h-11',
+        hint === undefined ? 'touch:items-center' : 'touch:py-1.5',
+        disabled && 'cursor-not-allowed',
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
         className={cn(
-          'mt-px h-4 w-4',
+          'mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded border',
+          'group-focus-visible:ring-2 group-focus-visible:ring-accent-teal group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-background',
           checked ? 'border-accent-teal bg-accent-teal' : 'border-border',
-          disabled ? 'cursor-not-allowed opacity-50' : 'hover:border-accent-teal',
+          disabled ? 'opacity-50' : 'group-hover:border-accent-teal',
         )}
       >
         {checked && <Check size={11} className="text-background" strokeWidth={3} />}
-      </CheckboxButton>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <FieldLabel id={labelId} className="normal-case tracking-normal text-foreground">
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span id={labelId} className="text-xs font-semibold text-foreground">
           {label}
-        </FieldLabel>
-        {hint === undefined ? null : <span className="text-xs text-muted-foreground">{hint}</span>}
-      </div>
-    </div>
+        </span>
+        {hint === undefined ? null : (
+          <span id={hintId} className="text-xs text-muted-foreground">
+            {hint}
+          </span>
+        )}
+      </span>
+    </button>
   );
 }

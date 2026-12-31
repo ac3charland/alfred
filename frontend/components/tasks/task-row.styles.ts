@@ -65,6 +65,9 @@ export const notesPreviewClass = 'truncate text-[12.5px] leading-snug text-[#6b7
 export const rowBaseClass = cn(
   'flex items-center gap-x-2 gap-y-1.5 rounded-sm py-2 pr-2',
   'md:items-start md:gap-y-2',
+  // A one-line subtask row is shorter than a thumb, and its controls' hit areas would overlap
+  // the next row's.
+  'touch:min-h-11',
   'transition-colors duration-100 motion-reduce:transition-none',
 );
 
@@ -96,7 +99,7 @@ export const cardChromeClass = cn(
  * `display: contents` dissolves the wrapper, so the badges are direct row children again —
  * today's inline right cluster, in the same DOM (and tab) order.
  */
-export const metaFooterClass = cn('flex flex-wrap items-center gap-2', 'md:contents');
+export const metaFooterClass = cn('flex flex-wrap items-center gap-2 touch:gap-3', 'md:contents');
 
 /**
  * Padding on the inner (fading) layer of a reveal that wraps a compact capture box — the row's
@@ -118,15 +121,6 @@ export const subtreeClass = cn(
   'md:mt-0 md:border-t-0 md:pt-0 md:divide-y-0',
 );
 
-/**
- * Expands a control's touch target to ≥44px on mobile via an invisible overlay that doesn't
- * change layout (the drawn box stays its small visual size); removed at `md`+ where pointer
- * devices don't need it. Applied to the enlarged checkbox and expand chevron, which sit apart
- * enough that their overlays don't collide (unlike the backlog's stacked reorder chevrons, which
- * enlarge their real box instead).
- */
-export const mobileTapClass =
-  "relative after:absolute after:-inset-3 after:content-[''] md:after:hidden";
 /** Valid drop-target highlight (teal wash + ring). */
 export const rowDropTargetClass = 'bg-accent-teal/15 ring-1 ring-accent-teal/50';
 /** Default hover wash when the row is not a drop target. */
@@ -134,46 +128,48 @@ export const rowHoverClass = 'hover:bg-secondary/30';
 
 /**
  * The add-subtask "+" button is desktop-only (ALF-118): on mobile the affordance collapses into
- * the row's ⋯ menu ("Add subtask" item), so the "+" is dropped from layout below `md` and only
- * the dot menu shows there; at `md`+ it reappears inline (`inline-flex`, hover-revealed) beside
- * the menu, exactly as today.
+ * the row's ⋯ menu ("Add subtask" item), so the "+" is dropped from layout on touch and only the
+ * dot menu shows there.
  */
-export const addSubtaskButtonClass = 'hidden md:inline-flex';
+export const addSubtaskButtonClass = 'touch:hidden';
 
-/** Expand/collapse chevron button — keeps it from shrinking in the row flex. */
-export const chevronButtonClass = 'shrink-0';
+/**
+ * Expand/collapse chevron button — keeps it from shrinking in the row flex. On touch the margin
+ * puts its centre 44px from the checkbox's, so their `tap-target` areas meet without overlapping.
+ */
+export const chevronButtonClass = 'shrink-0 touch:mr-3.5';
 /** Chevron icon rotation transition. */
 export const chevronIconClass = 'transition-transform duration-150 motion-reduce:transition-none';
 
 /**
  * Row-actions cluster (Add subtask + More actions). Touch/mobile has no hover, so the actions
- * are ALWAYS visible below `md` (ALF-88) — matching the app's `md`-breakpoint = mobile
- * convention (sidebar `hidden md:flex`, mobile header `md:hidden`). On `md`+ pointer devices
+ * are ALWAYS visible there (ALF-88), a phone turned sideways included. On `md`+ pointer devices
  * they stay hidden until the row is hovered, then fade in. The hide/reveal are gated on
  * `motion-safe`, so a reduced-motion user keeps the actions visible at every width (the fade
  * is also cut via `motion-reduce:transition-none`).
  */
 export const rowActionsClass = cn(
-  'shrink-0 flex items-center gap-1',
+  'shrink-0 flex items-center gap-1 touch:ml-0.5',
   // On mobile the actions ride the head line (order-3, after the title); the badges footer
   // (order-last) wraps below them. At md+ the ordering resets so the badges sit inline before
   // the actions again — today's layout.
   'order-3 md:order-none',
   'opacity-100 md:motion-safe:opacity-0 md:motion-safe:group-hover/row:opacity-100',
+  'touch:opacity-100',
   'transition-opacity duration-100 motion-reduce:transition-none',
 );
 
 /** The "+" shown in place of the checkbox while a task is dropped onto this row (matches the
- * enlarged mobile checkbox box, back to 16px at md+). */
+ * enlarged touch checkbox box). */
 export const dropPlusClass =
-  'flex h-6 w-6 md:h-4 md:w-4 shrink-0 items-center justify-center rounded border border-accent-teal bg-accent-teal text-background';
+  'flex h-4 w-4 touch:h-6 touch:w-6 touch:mr-0.5 shrink-0 items-center justify-center rounded border border-accent-teal bg-accent-teal text-background';
 
 /**
- * Completion checkbox sizing + the incomplete (un-checked) border/hover treatment. Enlarged to a
- * ≥24px visual box on mobile (the ≥44px hit area comes from `mobileTapClass`), back to today's
- * 16px at `md`+.
+ * Completion checkbox sizing + the incomplete (un-checked) border/hover treatment. 16px, enlarged to a
+ * 24px visual box on touch (the 44px hit area is the atom's `tap-target`); the margin keeps that
+ * area off the title.
  */
-export const checkboxSizeClass = 'h-6 w-6 md:h-4 md:w-4';
+export const checkboxSizeClass = 'h-4 w-4 touch:h-6 touch:w-6 touch:mr-0.5';
 // The un-checked border reads at a mid-grey (`muted-foreground/50`) rather than the near-invisible
 // `border` token, so the empty box has enough contrast to be spotted at a glance in every view.
 export const checkboxIncompleteClass =
@@ -181,7 +177,7 @@ export const checkboxIncompleteClass =
 
 /** Inline title-edit input + its confirm checkbox. */
 export const titleInputClass = 'flex-1 min-w-0 py-0.5';
-export const confirmTitleClass = 'h-5 w-5 border-accent-teal bg-accent-teal';
+export const confirmTitleClass = 'h-5 w-5 touch:mr-3 border-accent-teal bg-accent-teal';
 
 /**
  * The title text: a compact 15px with `leading-snug` on mobile so it reads comfortably on a

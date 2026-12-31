@@ -93,7 +93,7 @@ export function PurgePanel() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 touch:gap-3">
         {mode === 'before' && (
           <TextField
             type="date"
@@ -120,6 +120,10 @@ export function PurgePanel() {
           <TextField
             className="w-[22rem] max-w-full"
             aria-label="Message id to purge"
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
             placeholder="Message id"
             value={messageId}
             onChange={(event_) => {

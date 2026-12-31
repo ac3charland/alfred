@@ -86,6 +86,7 @@ export function ReaderInboxCapture({
       <Input
         ref={ref}
         aria-label="New Inbox item"
+        enterKeyHint="send"
         placeholder={placeholder}
         className={captureInputClass}
         value={draft}
