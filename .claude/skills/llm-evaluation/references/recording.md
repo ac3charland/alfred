@@ -37,8 +37,9 @@ Every alfred cloud session writes its own ledger row as it runs. A project hook
 
 The record route adds `launch_lane` to any write carrying a prompt, from the prompt's opening lines
 (`laneOfPrompt` in `frontend/lib/code/launch-lane.ts`; null for a hand-written prompt), and `ref`
-when the hook sent none (`refOfPrompt`). Nothing after the session goes idle is recorded: PR outcomes, title, status and `session_record` still come from
-the [backfill](./backfill.md), whose PR-derived lane replaces the prompt's. Re-running it is safe.
+when the hook sent none (`refOfPrompt`). Nothing after the session goes idle is recorded: PR
+outcomes, title, status and `session_record` still come from the [backfill](./backfill.md), whose
+PR-derived lane replaces the prompt's. Re-running it is safe.
 
 ## Who owns each column
 
