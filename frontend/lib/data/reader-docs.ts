@@ -150,8 +150,9 @@ export async function getReaderDocs(
   const stories = await readDocStories(supabase, itemIds);
   if (stories.error) return stories;
   const refs = stories.data.flatMap((story) => (story.ref === null ? [] : [story.ref]));
+  // A session is only a link on the row, so failing to read them costs the links, not the list.
   const sessions = await readDocSessions(supabase, refs);
-  if (sessions.error) return sessions;
+  if (sessions.error) console.error('reader docs: could not read code_sessions', sessions.error);
 
   const storyById = new Map(stories.data.map((story) => [story.item_id, story]));
   return {
@@ -160,7 +161,7 @@ export async function getReaderDocs(
       if (story === undefined) return { ...doc, story: null, session: null };
       const { ref, title, factory_state, blocked_from } = story;
       const lane = documentLane(doc.kind);
-      const session = sessionsForStory(sessions.data, story).find(
+      const session = sessionsForStory(sessions.data ?? [], story).find(
         (candidate) => candidate.launch_lane === lane,
       );
       return {

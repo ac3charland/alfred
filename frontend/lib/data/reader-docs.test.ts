@@ -30,6 +30,46 @@ describe('getReaderDocsSeed', () => {
 });
 
 describe('getReaderDocs', () => {
+  it('still lists the documents, without session links, when only the sessions read fails', async () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const {
+      story: _story,
+      session: _session,
+      body: _body,
+      ...row
+    } = makeProjectDoc({
+      kind: 'spec',
+      item_id: 'item-old',
+    });
+    const supabase = makeSupabaseDouble({
+      project_docs: { list: { data: [row] } },
+      v_code_stories: {
+        list: {
+          data: [
+            {
+              item_id: 'item-old',
+              ref: 'ALF-7',
+              title: 'Shipped long ago',
+              factory_state: 'done',
+              blocked_from: null,
+              repo_owner: 'ac3charland',
+              repo_name: 'alfred',
+            },
+          ],
+        },
+      },
+      code_sessions: { list: { data: null, error: { message: 'boom' } } },
+    });
+
+    const { data, error } = await getReaderDocs(supabase as never);
+
+    expect(error).toBeNull();
+    expect(data?.[0]?.story?.ref).toBe('ALF-7');
+    expect(data?.[0]?.session).toBeNull();
+    expect(consoleError).toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   const session = {
     session_id: 'cse_1',
     ref: 'ALF-7',
