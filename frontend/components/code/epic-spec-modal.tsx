@@ -27,6 +27,7 @@ function EpicSpecBody({ epic }: { epic: Epic }) {
       <div className="mt-5 flex min-h-0 flex-1 flex-col overflow-y-auto">
         <SpecPane
           load={load}
+          path={epic.spec_path}
           repoUrl={specBlobUrl({
             repoOwner: project?.repo_owner ?? null,
             repoName: project?.repo_name ?? null,

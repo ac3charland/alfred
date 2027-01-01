@@ -62,6 +62,7 @@ export function SpecRow({ story }: { story: CodeStory }) {
     return (
       <SpecPane
         load={load}
+        path={story.spec_path}
         repoUrl={repoUrl}
         heading={heading}
         emptyCopy={emptyCopy}
@@ -98,7 +99,7 @@ export function SpecRow({ story }: { story: CodeStory }) {
           row.current?.focus();
         }}
       >
-        <SpecDocument spec={spec} heading={heading} fill />
+        <SpecDocument spec={spec} path={story.spec_path} heading={heading} fill />
       </FullScreenDialog>
     </div>
   );

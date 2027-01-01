@@ -435,6 +435,16 @@ describe('StoryDetailModal', () => {
       expect(dialog.getByText(/no spec snapshot yet/i)).toBeInTheDocument();
     });
 
+    it('frames an .html spec that opens with no doctype', () => {
+      const html = '<meta charset="utf-8">\n<h1>The plan</h1>';
+      const { dialog } = renderModal(
+        makeStory({ spec_markdown: html, spec_path: 'docs/specs/BMX-14.html', spec_sha: 'abc' }),
+      );
+
+      expect(dialog.getByTestId('spec-html')).toHaveAttribute('srcdoc', html);
+      expect(dialog.queryByTestId('markdown')).not.toBeInTheDocument();
+    });
+
     it('gives the rendered frame an accessible name naming the document', () => {
       const html = '<!doctype html><html><body><h1>The plan</h1></body></html>';
       const { dialog } = renderModal(
@@ -1957,6 +1967,16 @@ describe('StoryDetailModal on a phone', () => {
       expect(frame).toHaveAttribute('sandbox', '');
       expect(frame).toHaveClass('h-full', 'w-full');
       expect(frame).not.toHaveClass('h-[28rem]');
+    });
+
+    it('frames an .html spec that opens with no doctype', async () => {
+      const user = userEvent.setup();
+      const html = '<meta charset="utf-8">\n<title>BMX-14 — colors</title>\n<p>hi</p>';
+      renderModal(makeStory({ spec_markdown: html, spec_path: 'docs/specs/BMX-14.html' }));
+
+      await user.click(region('body').getByRole('button', { name: /BMX-14 — colors/ }));
+
+      expect(await screen.findByTestId('spec-html')).toHaveAttribute('srcdoc', html);
     });
 
     it('says so when there is no snapshot, instead of showing an empty row', () => {

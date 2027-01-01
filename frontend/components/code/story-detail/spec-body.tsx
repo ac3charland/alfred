@@ -37,6 +37,12 @@ export function SpecBody({ story }: { story: CodeStory }) {
   const { heading, emptyCopy } = KIND_DOCUMENT[storyKindOf(story)];
   const load = useStorySpec(story);
   return (
-    <SpecPane load={load} repoUrl={viewInRepoUrl(story)} heading={heading} emptyCopy={emptyCopy} />
+    <SpecPane
+      load={load}
+      path={story.spec_path}
+      repoUrl={viewInRepoUrl(story)}
+      heading={heading}
+      emptyCopy={emptyCopy}
+    />
   );
 }

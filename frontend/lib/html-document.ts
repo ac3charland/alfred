@@ -3,11 +3,21 @@
  * or markdown)? Sniffs the head for a doctype or an opening `<html>`, tolerating leading
  * whitespace and any casing.
  *
- * Shared by the two places a stored document arrives from outside the app: the code module's
- * spec snapshot (which may be legacy markdown instead, and picks its renderer from this) and
- * the weekly-plan upload endpoint (which rejects a body that isn't a document).
+ * For text that arrives with no file name, such as the weekly-plan upload endpoint's body (which
+ * it rejects unless it is a document). A file out of a repo has a name: use {@link isHtmlDocument}.
  */
 export function looksLikeHtmlDocument(candidate: string): boolean {
   const head = candidate.trimStart().slice(0, 200).toLowerCase();
   return head.startsWith('<!doctype html') || head.startsWith('<html');
+}
+
+/**
+ * Whether a document read out of a repo is HTML rather than markdown. `<!doctype>` and `<html>`
+ * are both optional, so an `.html` name is enough for text that opens on any markup, `<meta>`
+ * included. It is not enough for other text: a snapshot can be older than the path beside it, left
+ * from when the document was markdown.
+ */
+export function isHtmlDocument(content: string, path: string | null): boolean {
+  if (looksLikeHtmlDocument(content)) return true;
+  return path !== null && /\.html?$/i.test(path) && content.trimStart().startsWith('<');
 }
