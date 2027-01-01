@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-398 — Load only the Code data on screen</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+.plate:has([value=load]:checked) [data-opt]:not([data-opt~=load]),
+.plate:has([value=done]:checked) [data-opt]:not([data-opt~=done]),
+.plate:has([value=fail]:checked) [data-opt]:not([data-opt~=fail]){display:none}
+
+/* Tokens from frontend/app/globals.css. Treatments from swimlane(.styles), story-card, backlog-row, badge,
+   button, dialog, spec-view, spec-row, search-results-list and loc-velocity's loading block. */
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;
+  src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+@font-face{font-family:"Geist Mono";font-weight:100 900;font-display:swap;
+  src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-mono.woff2) format("woff2")}
+.app{--bg:#0a0e17;--fg:#e8edf5;--surface:#0f1626;--line:#1e2a3f;--mfg:#8a96a8;
+  --teal-a:#4fd1e0;--blue:#60a5fa;--green:#34d399;--amber:#f0b429;
+  background:var(--bg);color:var(--fg);overflow:hidden;padding:14px;
+  font:400 .875rem/1.43 Geist,system-ui,sans-serif}
+.app *{letter-spacing:normal}
+.app .x-mono{font-family:"Geist Mono",ui-monospace,monospace}
+.app .x-ref{font:500 .75rem "Geist Mono",ui-monospace,monospace;color:var(--green)}
+.app .x-sk{display:block;height:.75rem;border-radius:.375rem;background:var(--line);animation:x-pulse 2s cubic-bezier(.4,0,.6,1) infinite}
+@keyframes x-pulse{50%{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.app .x-sk,.app .x-spin{animation:none}}
+.app .x-spin{width:12px;height:12px;flex:none;animation:x-turn 1s linear infinite}
+@keyframes x-turn{to{transform:rotate(360deg)}}
+.app svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app .x-i{width:13px;height:13px}
+.app .x-note{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;border:1px dashed var(--line);border-radius:.375rem;padding:.5rem .75rem;color:var(--mfg)}
+.app .x-btn{display:inline-flex;align-items:center;height:2rem;padding:0 .75rem;border:1px solid var(--line);border-radius:.25rem;color:var(--fg);font-size:.75rem;font-weight:500;white-space:nowrap}
+.app .x-h{font-size:.75rem;font-weight:600;letter-spacing:.025em;text-transform:uppercase;color:var(--mfg)}
+.app .x-hs{font-weight:600}
+.app .x-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.app .x-a{display:inline-flex;align-items:center;gap:.375rem;color:var(--blue)}
+.app .x-a small{font-size:.75rem;color:var(--mfg)}
+.app .x-chip{display:inline-block;border-radius:999px;padding:.125rem .5rem;font-size:.75rem;white-space:nowrap}
+.app .x-state{background:rgb(79 209 224/.15);color:var(--teal-a);font-weight:600;letter-spacing:.025em;text-transform:uppercase}
+.app .x-proj{background:rgb(52 211 153/.15);color:var(--green)}
+.app .x-sec{background:var(--line);color:var(--mfg)}
+/* modal */
+.app .x-card{background:var(--surface);border:1px solid var(--line);border-radius:1rem;padding:1.5rem;box-shadow:0 0 40px 0 rgb(79 209 224/.08)}
+.app .x-title{margin:.375rem 0 .25rem;font-size:1.125rem;font-weight:600;line-height:1.55}
+.app .x-crumb{font-size:.75rem;color:var(--mfg)}
+.app .x-gap{margin-top:1.25rem}.app .x-gs{margin-top:.5rem}
+.app .x-frame{height:13rem;border:1px solid rgb(30 42 63/.6);border-radius:.375rem;padding:1rem;overflow:hidden}
+.app .x-frame .x-sk{margin-bottom:.75rem}
+.app .x-doc{background:#fff;color:#1f2937;font:400 .8125rem/1.5 Georgia,serif}
+.app .x-doc b{display:block;font-size:1.125rem;margin-bottom:.5rem}
+/* phone */
+.app.x-phone{max-width:22rem;margin:0 auto}
+.app .x-tile{display:flex;align-items:center;gap:.75rem;border:1px solid var(--line);border-radius:.5rem;padding:.75rem}
+.app .x-tile div{flex:1;min-width:0}
+.app .x-tile small{display:block;font-size:.75rem;color:var(--mfg)}
+/* board */
+.app .x-epic{border:1px solid var(--line);border-radius:.75rem;background:rgb(15 22 38/.5)}
+.app .x-ehead{display:flex;align-items:baseline;gap:.5rem;padding:.75rem 1rem;font-weight:500}
+.app .x-ehead .x-mono{font-size:.75rem;font-weight:400;color:var(--mfg)}
+.app .x-lanes{display:flex;gap:.5rem;padding:0 .5rem .75rem;overflow-x:auto}
+.app .x-lane{width:15rem;flex:none;border-radius:.5rem;background:rgb(10 14 23/.4);padding:0 .5rem .5rem}
+.app .x-lane .x-row{padding:.5rem .25rem}
+.app .x-count{background:var(--line);color:var(--mfg);border-radius:999px;padding:.125rem .375rem;font-size:.75rem;font-weight:500}
+.app .x-story{border:1px solid var(--line);border-radius:.5rem;background:var(--surface);padding:.5rem .75rem;margin-bottom:.5rem}
+.app .x-story p{margin-top:.25rem}
+.app .x-more{text-align:center;padding:.375rem;font-size:.75rem;font-weight:500;color:var(--mfg)}
+.app .x-none{padding:.5rem .25rem;font-size:.75rem;color:rgb(138 150 168/.5)}
+/* backlog + search */
+.app .x-bar{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:.75rem}
+.app .x-serif{font:400 1.5rem/1.3 Georgia,"Times New Roman",serif}
+.app .x-filter{border-color:rgb(79 209 224/.6);background:rgb(79 209 224/.1);color:var(--teal-a)}
+.app .x-li{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);padding:.6rem .75rem;margin-bottom:.5rem}
+.app .x-li .x-t{flex:1;min-width:8rem}
+.app .x-pop{max-width:26rem;border:1px solid var(--line);border-radius:.375rem;background:var(--surface);padding:.25rem}
+.app .x-check{display:flex;justify-content:flex-end;align-items:center;gap:.625rem;padding:.25rem .5rem .375rem;border-bottom:1px solid var(--line);font-size:.75rem;font-weight:600}
+.app .x-box{display:inline-grid;place-items:center;width:1rem;height:1rem;border-radius:.25rem;background:var(--teal-a);color:var(--bg)}
+.app .x-box svg{width:11px;height:11px;stroke-width:3}
+.app .x-g{padding:.5rem .5rem .25rem;font-size:.625rem;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:rgb(138 150 168/.7)}
+.app .x-opt{display:flex;align-items:center;gap:.5rem;padding:.375rem .5rem;border-radius:.375rem}
+.app .x-opt div{flex:1;min-width:0}.app .x-opt small{display:block;font-size:.75rem;color:var(--mfg)}
+.app .x-opt .x-ref{color:var(--amber);margin-right:.375rem}
+.app .x-dim{opacity:.6}
+.app .x-code{background:rgb(245 158 11/.15);color:#fbbf24;font-weight:500}
+.app .x-line{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.5rem;font-size:.75rem;color:var(--mfg)}
+
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>398</span><span class="sep"> — </span><span class="ttl">Load only the Code data on screen</span></h1>
+  <p class="change" id="change">For alfred’s own project, the up-front Code load drops from 6.8 MB to about 70 KB. Specs and finished stories load when shown, behind placeholders.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="proposed"><h3><a class="tag" href="#d1">D1</a>How much history does a board fetch?</h3>
+      <p class="pick">All of that project’s finished stories, once per page load</p>
+      <p class="why">Counts and “Show more” stay instant; about 55 KB compressed for alfred.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d2">D2</a>When do session links load?</h3>
+      <p class="pick">With the ticket you open, not up front</p>
+      <p class="why">They grow with every launch. I couldn’t measure their size.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>An open story this tab doesn’t have?</h3>
+      <p class="pick">It appears on your next move within Code, without a reload</p>
+      <p class="why">Otherwise a finished story reopened elsewhere would stay missing.</p></li>
+    <li data-state="settled"><h3><a class="tag" href="#d4">D4</a>What still loads up front?</h3>
+      <p class="pick">Every open story; specs and finished stories wait until shown</p></li>
+  </ol>
+  <p class="legend"><span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p1" value="load" checked>Loading</label>
+      <label><input type="radio" name="p1" value="done">Loaded</label>
+      <label><input type="radio" name="p1" value="fail">Failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The ticket detail on a desktop. Its notes show at once; the spec pane is a pulsing placeholder, then the spec, or a line offering Try again.">
+        <div class="x-card">
+          <div><span class="x-ref">ALF-101</span> <span class="x-chip x-state">Ready for Dev</span></div>
+          <div class="x-title">Example ticket with a spec</div>
+          <div class="x-crumb">alfred › Example epic</div>
+          <div class="x-gap"><div class="x-h">Notes</div><div class="x-gs">Notes arrive with the story, so they show at once.</div></div>
+          <div class="x-gap" data-opt="done"><div class="x-h">Sessions</div><div class="x-gs x-a"><svg class="x-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>Refinement session <small>Dec 30, 5:01 PM</small></div></div>
+          <div class="x-gap x-row"><span class="x-h">Spec</span><span class="x-a"><svg class="x-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>View in repo</span></div>
+          <div class="x-gs x-frame" data-opt="load"><span class="x-sk" style="width:55%;height:1.25rem"></span><span class="x-sk" style="width:95%"></span><span class="x-sk" style="width:88%"></span><span class="x-sk" style="width:92%"></span><span class="x-sk" style="width:60%"></span></div>
+          <div class="x-gs x-frame x-doc" data-opt="done"><b>ALF-101 — Example spec</b>The rendered spec, in the same frame as today.</div>
+          <div class="x-gs x-note" data-opt="fail"><span>Couldn’t load the spec.</span><span class="x-btn">Try again</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>A ticket’s detail. Sessions, when there are any, arrive with the spec (D2). The epic’s “View spec” window uses the same pane.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p2" value="load" checked>Loading</label>
+      <label><input type="radio" name="p2" value="done">Loaded</label>
+      <label><input type="radio" name="p2" value="fail">Failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app x-phone" role="img" aria-label="The ticket sheet on a phone. The spec row is a placeholder, then the spec's title, or a line offering Try again.">
+        <div class="x-row"><span class="x-hs">Spec</span><span class="x-a"><svg class="x-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>View in repo</span></div>
+        <div class="x-gs x-tile" data-opt="load"><svg width="18" height="18" viewBox="0 0 24 24" color="#8a96a8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8"/></svg><div><span class="x-sk" style="width:75%;margin:.25rem 0 .5rem"></span><span class="x-sk" style="width:45%"></span></div></div>
+        <div class="x-gs x-tile" data-opt="done"><svg width="18" height="18" viewBox="0 0 24 24" color="#8a96a8" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8"/></svg><div>ALF-101 — Example spec<small>Tap to read full-screen</small></div><svg width="14" height="14" viewBox="0 0 24 24" color="#8a96a8" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
+        <div class="x-gs x-note" data-opt="fail"><span>Couldn’t load the spec.</span><span class="x-btn">Try again</span></div>
+      </div>
+    </div>
+    <figcaption><b>Plate II.</b>The same section on a phone.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p3">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p3" value="load" checked>Loading</label>
+      <label><input type="radio" name="p3" value="done">Loaded</label>
+      <label><input type="radio" name="p3" value="fail">Failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="A project board. Open lanes show at once; the Done lane shows placeholder cards, then its stories and count. On failure a line above the epics offers Try again.">
+        <div class="x-note" data-opt="fail" style="margin-bottom:.75rem"><span>Couldn’t load finished stories.</span><span class="x-btn">Try again</span></div>
+        <div class="x-epic">
+          <div class="x-ehead"><span>Example epic</span><span class="x-mono">ALF-90</span></div>
+          <div class="x-lanes">
+            <div class="x-lane"><div class="x-row"><span class="x-h">Ready for Review</span><span class="x-count">1</span></div>
+              <div class="x-story"><span class="x-ref">ALF-104</span><p>An open story</p></div></div>
+            <div class="x-lane"><div class="x-row"><span class="x-h">Done</span><span data-opt="load" class="x-sk" style="width:1.5rem;height:1.1rem;border-radius:999px"></span><span data-opt="done" class="x-count">24</span></div>
+              <div data-opt="load"><div class="x-story"><span class="x-sk" style="width:35%"></span><span class="x-sk" style="width:85%;margin-top:.5rem"></span></div><div class="x-story"><span class="x-sk" style="width:35%"></span><span class="x-sk" style="width:65%;margin-top:.5rem"></span></div></div>
+              <div data-opt="done"><div class="x-story"><span class="x-ref">ALF-99</span><p>The latest finished story</p></div><div class="x-story"><span class="x-ref">ALF-97</span><p>The one before it</p></div><div class="x-story"><span class="x-ref">ALF-95</span><p>And the one before that</p></div><div class="x-more">Show 5 more</div></div>
+              <div data-opt="fail" class="x-none">Not loaded</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate III.</b>A board on its first visit, trimmed to two lanes. Later visits open in the loaded state.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p4">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p4" value="load" checked>Loading</label>
+      <label><input type="radio" name="p4" value="done">Loaded</label>
+      <label><input type="radio" name="p4" value="fail">Failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="The Backlog with Done ticked in its status filter. Open stories stay listed; placeholder rows follow them until the finished stories land in rank order.">
+        <div class="x-bar"><span class="x-serif">Backlog</span><span class="x-btn x-filter">Filter by status</span></div>
+        <div class="x-li"><span class="x-ref">ALF-104</span><span class="x-t">An open story</span><span class="x-chip x-proj">alfred</span><span class="x-chip x-state">Ready for Review</span></div>
+        <div class="x-li" data-opt="done"><span class="x-ref">ALF-99</span><span class="x-t">A finished story, in its rank</span><span class="x-chip x-proj">alfred</span><span class="x-chip x-state">Done</span></div>
+        <div class="x-li"><span class="x-ref">ALF-101</span><span class="x-t">Another open story</span><span class="x-chip x-proj">alfred</span><span class="x-chip x-state">Ready for Dev</span></div>
+        <div data-opt="load"><div class="x-li"><span class="x-sk" style="width:3.5rem"></span><span class="x-sk" style="width:50%"></span></div><div class="x-li"><span class="x-sk" style="width:3.5rem"></span><span class="x-sk" style="width:38%"></span></div><div class="x-li"><span class="x-sk" style="width:3.5rem"></span><span class="x-sk" style="width:45%"></span></div></div>
+        <div class="x-note" data-opt="fail"><span>Couldn’t load finished stories.</span><span class="x-btn">Try again</span></div>
+      </div>
+    </div>
+    <figcaption><b>Plate IV.</b>The Backlog once you tick Done or Abandoned. At its defaults it is unchanged and never loads.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p5">
+    <fieldset class="switch"><legend>States</legend>
+      <label><input type="radio" name="p5" value="load" checked>Loading</label>
+      <label><input type="radio" name="p5" value="done">Loaded</label>
+      <label><input type="radio" name="p5" value="fail">Failed</label>
+    </fieldset>
+    <div class="mount">
+      <div class="app" role="img" aria-label="Global search with Show completed ticked. A spinner line follows the results until finished stories join them.">
+        <div class="x-pop">
+          <div class="x-check"><span class="x-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>Show completed</div>
+          <div class="x-g">Stories</div>
+          <div class="x-opt"><div><span class="x-ref">ALF-104</span>An open story<small>Example epic · Ready for Review</small></div><span class="x-chip x-code">Code</span></div>
+          <div class="x-opt x-dim" data-opt="done"><div><span class="x-ref">ALF-99</span>A finished story<small>Example epic · Done</small></div><span class="x-chip x-code">Code</span></div>
+          <div class="x-line" data-opt="load"><svg class="x-spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>Loading finished stories…</div>
+          <div class="x-line" data-opt="fail"><span>Couldn’t load finished stories.</span><span class="x-btn">Try again</span></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><b>Plate V.</b>Search with “Show completed” ticked. The phone’s search sheet shows the same line.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>Trimming other modules’ page-load data. A “moved” toast when another device reopens a finished story this tab hasn’t loaded.</p>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>The ticket: “Make code module fetches more efficient to limit things to just what is displayed on any given screen, minimize over-fetching as much as possible. Add loading spinners/placeholders where appropriate”.</p>
+  <p><strong>Today.</strong> The shell layout (<code>app/(shell)/layout.tsx</code>) seeds <code>CodeProvider</code> on every page load of every module with <code>select('*')</code> over <code>projects</code>, <code>epics</code> and <code>v_code_stories</code>, plus every session link. <code>CodeView</code> then calls <code>refreshStatuses</code> on each navigation inside Code, which fetches every story again (<code>GET /api/code</code>) and keeps ten columns of it.</p>
+  <p><strong>Measured</strong> on alfred’s own project, as uncompressed JSON. Rows come from production’s <code>/api/code/ledger-inputs</code>, which already leaves specs out. Spec text was added from the git blob each row’s <code>spec_sha</code> names, so it is close to, not read from, the stored snapshot. Other projects come on top.</p>
+  <div class="scroll"><table>
+    <tr><th>Part</th><th>Rows</th><th>Size</th><th>Gzipped</th><th>After this</th></tr>
+    <tr><td>Story specs</td><td>115</td><td>5,878 KB</td><td rowspan="2">1,921 KB</td><td>on opening a ticket</td></tr>
+    <tr><td>Epic specs</td><td>5</td><td>464 KB</td><td>on “View spec”</td></tr>
+    <tr><td>Finished stories (done, abandoned)</td><td>319</td><td>347 KB</td><td>55 KB</td><td>on a board, filter or search</td></tr>
+    <tr><td>Open stories, notes included</td><td>63</td><td>64 KB</td><td>11 KB</td><td>up front</td></tr>
+    <tr><td>Epics without specs</td><td>16</td><td>6 KB</td><td>2 KB</td><td>up front</td></tr>
+  </table></div>
+  <p><strong>Size is not the only cost.</strong></p>
+  <ul>
+    <li>At about 6.3 MB, <code>GET /api/code</code> may exceed Vercel’s documented 4.5 MB function response limit. If it does, the navigation reconcile (ALF-69) is already failing in production, unseen, because <code>refreshStatuses</code> swallows errors. Unverified: the route needs the owner’s session.</li>
+    <li>PostgREST cuts a response off at the project’s <em>Max rows</em> (1000 by default) with no error (see the supabase skill). None of these reads pages.</li>
+    <li>Every write reply carries the row’s spec, which the client discards. A jump that respaces (migration 0045) answers with <em>every</em> story’s row, specs included.</li>
+  </ul>
+  <p><strong>What needs finished stories</strong> (everything else reads open ones only): the board’s Done lanes, Abandoned buckets and <code>?story=</code> deep links; the Backlog with Done or Abandoned ticked; search with “Show completed”; and the Reader’s Specs &amp; spikes list, which joins each document to its story’s state (<a href="#d9">D9</a>).</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>How much history does a board fetch? · proposed</h3>
+    <p>The Done lane draws three cards and a count per epic, so whole-project history is more than one screen strictly shows. It is one small request per project per page load; the count, “Show more”, Show abandoned, Show archived and deep links then need no further request, and the existing selectors work unchanged. Considered: the latest three per epic plus counts, with “Show more” fetching the next five (least data, but needs a new SQL function, a paging state per lane, and a separate read for deep links). If one project’s history ever becomes slow, that is the next step.</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>When do session links load? · proposed</h3>
+    <p>The ticket detail and the Reader’s document rows are the only readers. The detail request returns them with the spec, so the window settles once, not twice. Realtime still pushes new ones into the store, so a session recorded while the detail is open appears as it does today. Considered: leaving them seeded (simplest; grows without bound, and likely becomes the largest part of the load once specs go); a <code>Sessions</code> placeholder (rejected: most tickets may have none, so it would promise a section that never comes).</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>An open story this tab doesn’t have? · proposed</h3>
+    <p>Today the store holds every story, so a finished one reopened elsewhere is patched in place, and one created elsewhere stays invisible until a reload. Once finished stories aren’t held, the first case would regress. Inserting any open story the refresh returns fixes it, and the second case comes with it. A Realtime UPDATE for an unheld open story fetches and inserts it sooner (<a href="#behavior">Behaviour</a>). Considered: inserting only stories known to be reopened (the payload has no prior state to tell them apart).</p>
+  </section>
+  <section class="rec" id="d4">
+    <h3><span class="tag">D4</span>What still loads up front? · settled</h3>
+    <p>The owner chose this in the refinement session. Open stories drive the sidebar’s order and dimming, the Dashboard, Needs human action, the default Backlog and search, so those screens stay instant. Considered: specs on demand only (about 94% of the saving, but the load still grows with each finished ticket); every screen fetching its own rows (a loading state on every first visit, and new reads for the sidebar, search and the Reader).</p>
+  </section>
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d5">
+    <h4>D5 · Spec text never enters the story or epic rows</h4>
+    <p><code>CodeStory</code> and the store’s <code>Epic</code> lose <code>spec_markdown</code> at the type level, so a future over-fetch fails to compile. Text lives in a read-through cache in <code>CodeProvider</code>, like <code>WeeklyPlanProvider</code>’s, keyed by story or epic id and <code>spec_sha</code>. The Realtime handlers drop <code>spec_markdown</code> from their patches; the new <code>spec_sha</code> is what makes an open pane refetch.</p>
+  </section>
+  <section class="rec" id="d6">
+    <h4>D6 · Notes stay on the rows</h4>
+    <p>Search matches them, and every launch prompt is built from them straight off a card. They total 35 KB across all 382 stories. Loading them lazily would also let the notes editor open on, and save over, text that hadn’t arrived.</p>
+  </section>
+  <section class="rec" id="d7">
+    <h4>D7 · A finished read only inserts; only the navigation refresh patches</h4>
+    <p>Rows the store already holds are at least as fresh as a history read and may have a write in flight, so <code>landMissing</code> skips them. The refresh keeps <code>codeStoryStatusPatch</code> for held rows.</p>
+  </section>
+  <section class="rec" id="d8">
+    <h4>D8 · Explicit column lists, including on write replies</h4>
+    <p>One list for stories and one for epics replace <code>select('*')</code>, pinned by a test against a fixture’s keys, as <code>READER_DOC_LIST_COLUMNS</code> is. Share <code>LEDGER_STORY_COLUMNS</code> and <code>LEDGER_EPIC_COLUMNS</code> rather than adding near-copies, but the story list must gain <code>created_by_agent</code> and <code>source_session_id</code> (the Claude badge and “Filed by” link), and the ledger contract test must still pass. Write routes name the sidecar’s columns less the spec, RPC routes by chaining <code>.select()</code>.</p>
+  </section>
+  <section class="rec" id="d9">
+    <h4>D9 · Reader documents carry what they need of their own story</h4>
+    <p><code>standing()</code> treats a missing story as open, so without this every built spec would return to Unread and the nav count would jump. The documents read gains a small <code>story</code> and the recorded <code>session</code>. <code>joinDocs</code> prefers the store’s live story and falls back to the document’s. Considered: seeding finished stories that have a document (over a third of the history, back on every page load).</p>
+  </section>
+  <section class="rec" id="d10">
+    <h4>D10 · The optimistic rank maths is unchanged</h4>
+    <p><code>topOfProjectPriority</code>, <code>projectMovePriority</code> and <code>moveStory</code> range over “all” stories to mirror the SQL. With finished ones absent the interim number can differ from the server’s, but never its order among the loaded rows: an unheld rank can only sit in the same gap, or beyond the same extreme. The reply then lands the true rank. Correct their “mirrors exactly” comments.</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <h3>Finished stories</h3>
+  <ul>
+    <li><strong>Finished</strong> means <code>done</code> or <code>abandoned</code>: the complement of <code>isBacklogOutstanding</code>. Put the one definition in a pure <code>lib/code/finished.ts</code> that both the server readers and the store import. Blocked stories are open.</li>
+    <li><strong>What triggers a load:</strong> a board, its project; the Backlog with a finished status ticked, each project picked in its filter, else all; search with “Show completed” ticked and a query typed, all. The Dashboard, Needs human action and the default Backlog trigger none.</li>
+    <li><strong>Once per scope.</strong> A loaded “all” satisfies every project. A scope already loading is joined, not repeated. Nothing refetches a loaded scope: stories that finish later were held while open.</li>
+    <li><strong>Not yet requested renders as loading</strong>, so the server-rendered board shows placeholders, never “No stories” or a false zero.</li>
+    <li><strong>Board while loading:</strong> Done cards the tab already holds (one just dragged there, say) show above two placeholder cards; the count is a placeholder; “Show more” is absent. The lane still accepts drops. Abandoned buckets show only what has landed.</li>
+    <li><strong>Board failure:</strong> one line above the epics, not one per epic. A Done lane holding cards shows them with no count; an empty one says “Not loaded”.</li>
+    <li><strong>Backlog while loading:</strong> three placeholder rows after the list, and the empty message is withheld. Landed rows take their ranked place.</li>
+    <li><strong>Search while loading:</strong> the line replaces “No matches”, or follows the results. It sits outside the listbox, so the arrow keys skip it.</li>
+    <li><strong>Retry:</strong> “Try again” shows the loading state and refetches. A failed scope is also retried the next time a screen needs it.</li>
+    <li><strong>Deep links:</strong> <code>?story=</code> resolves against held stories at once. If there is no match, it stays pending until the project’s finished load settles, then opens or is ignored as today. Navigating away or to another ref drops the pending one.</li>
+  </ul>
+  <h3>Specs and sessions</h3>
+  <ul>
+    <li>Opening a ticket makes one detail request. A row with no <code>spec_path</code> shows today’s “No spec yet” copy at once, and the request is then only for sessions. A recorded path with no stored text keeps today’s “No spec snapshot yet” copy.</li>
+    <li>Reopening a ticket whose <code>spec_sha</code> is unchanged shows the cached text with no placeholder and no request.</li>
+    <li>If the row’s <code>spec_sha</code> changes while the pane is open, the old text stays until the new text arrives; if that request fails, the old text stays. A response for a ticket no longer shown is cached, never rendered.</li>
+    <li>“View in repo” works in every state. A sessions failure has no message of its own on a ticket with no spec: the section is absent, as it is when there are none.</li>
+    <li>The spec placeholder reserves the rendered frame’s 28rem, so nothing below it jumps.</li>
+  </ul>
+  <h3>Staying current</h3>
+  <ul>
+    <li><strong>Navigation refresh</strong> reads open stories only. Held rows are patched, missing ones inserted (D3). A held open story absent from the reply has finished elsewhere, so those ids are fetched and patched; rows with a temporary id are skipped. Failures stay silent.</li>
+    <li><strong>Realtime UPDATE for an unheld row:</strong> ignored when its state is finished (a respace touches every row); otherwise fetched by id and inserted, silently, through <code>deploymentGate.land</code> like its neighbours.</li>
+    <li><strong>No duplicates.</strong> If a story created in this tab is inserted by a refresh before its own reply lands, <code>replaceStory</code> drops the other row holding the saved id, the rule <code>keyedReducer</code> already applies.</li>
+    <li>Each landing is one dispatch for the batch, not one per row.</li>
+  </ul>
+  <h3>Placeholders</h3>
+  <p>A new <code>Skeleton</code> atom takes over the <code>animate-pulse bg-border motion-reduce:animate-none</code> block that <code>loc-velocity</code> and <code>pr-ratio</code> each spell out. Skeletons are <code>aria-hidden</code>; each surface has a single <code>role="status"</code> (“Loading finished stories” or “Loading spec”), however many lanes are waiting.</p>
+</section>
+
+<section id="contracts" data-kind="story">
+  <h2>Contracts</h2>
+  <pre>// All withSession, as today. No migration.
+GET /api/code                              → open stories, no spec
+GET /api/code?scope=finished[&amp;project=id]  → finished stories, no spec
+GET /api/code?ids=uuid,uuid                → those stories in any state (max 100; the client chunks)
+GET /api/code/[ref]/detail → { spec_sha, spec_markdown: string | null, sessions: CodeSessionLink[] }
+GET /api/epics/[id]/spec   → { spec_sha, spec_markdown: string | null }
+// 400 for a bad query, 404 for an unknown ref or id.
+// Every list read pages with .range() under a total order (ref_number, item_id).
+
+// lib/types.ts
+type CodeStory = Omit&lt;ViewRow, 'spec_markdown'&gt;
+type Epic      = Omit&lt;EpicRow, 'spec_markdown'&gt;
+type ProjectDocListItem += {
+  story: Pick&lt;CodeStory, 'ref' | 'title' | 'factory_state' | 'blocked_from'&gt; | null
+  session: CodeSessionLink | null    // newest in the document's own lane
+}
+
+// CodeProvider
+type LoadState = 'loading' | 'loaded' | 'failed'
+loadFinished(scope: 'all' | ProjectId): Promise&lt;void&gt;
+loadStoryDetail(ref: string): Promise&lt;void&gt;
+loadEpicSpec(id: string): Promise&lt;void&gt;
+useFinishedStories(scopes): { status: LoadState; retry: () =&gt; void }   // triggers the load
+useStorySpec(story) / useEpicSpec(epic): { status: LoadState; text: string | null; retry }</pre>
+  <p>Detail is keyed by <code>ref</code> in the URL because its sibling <code>PATCH /api/code/[ref]</code> is. Load states get their own context, so a landing spec doesn’t re-render the board.</p>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <p>Red first at each step. Steps 1–3 remove most of the bytes and stand alone.</p>
+  <ol>
+    <li><strong>Reads.</strong> <code>lib/code/finished.ts</code>; column lists, open, finished and by-id readers, detail and epic-spec readers in <code>lib/data/code.ts</code>; query schema; the three GET routes; <code>api-client</code> wrappers.</li>
+    <li><strong>Write replies.</strong> <code>PATCH /api/code/[ref]</code>, <code>PATCH /api/epics/[id]</code> and the <code>move</code>, <code>move-project</code> and <code>reorder</code> routes name their columns.</li>
+    <li><strong>Spec panes.</strong> The type change, the cache and hooks, then <code>SpecBody</code>, <code>SpecRow</code> and <code>EpicSpecModal</code>. <code>Skeleton</code> atom.</li>
+    <li><strong>Store.</strong> <code>landMissing</code>, <code>loadFinished</code>, the new refresh, the unheld-row Realtime path, the <code>replaceStory</code> dedupe.</li>
+    <li><strong>Reader documents</strong> (D9): <code>lib/data/reader-docs.ts</code>, <code>joinDocs</code>, <code>docSession</code>. The write replies and list re-read must not blank <code>story</code> or <code>session</code>. Ship with or before step 6.</li>
+    <li><strong>Seed.</strong> The layout seeds open stories and no sessions; then the board, Backlog and search states.</li>
+    <li><strong>Docs.</strong> Update the <code>data-flow</code> skill (the Code store is no longer fetch-all; the refresh now inserts; session links aren’t seeded) and the header comments in <code>lib/data/code.ts</code>, <code>status.ts</code> and <code>code-view.tsx</code>.</li>
+  </ol>
+  <p><code>scripts/mock-supabase.mjs</code> projects plain column lists but embeds only <code>comm_handles</code>, so extend it if D9’s story is read as an embed, and check its RPC path honours <code>select</code>.</p>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D4"><span class="tag">AC1</span>No page load, navigation refresh or write reply contains spec text. It appears only in the response to opening a ticket, an epic’s spec or a Reader document.</li>
+    <li data-trace="D4"><span class="tag">AC2</span>A page load of any module carries no finished story row beyond the Reader documents’ own <code>story</code>.</li>
+    <li data-trace="D4"><span class="tag">AC3</span>Dashboard, Needs human action and the default Backlog show their full contents with no placeholder and no finished-stories request, and the sidebar’s order and dimming are unchanged.</li>
+    <li data-trace="P1"><span class="tag">AC4</span>Opening a ticket shows its notes at once and the spec placeholder until the spec lands; “View spec” on an epic does the same.</li>
+    <li data-trace="P2"><span class="tag">AC5</span>On a phone the spec row is a placeholder, then the document’s title, and opens the reader.</li>
+    <li data-trace="P1"><span class="tag">AC6</span>Reopening the same ticket shows its spec with no placeholder and no request.</li>
+    <li data-trace="D2 P1"><span class="tag">AC7</span>A ticket’s recorded sessions appear with its spec, and one recorded while it is open still appears live.</li>
+    <li data-trace="D1 P3"><span class="tag">AC8</span>A first visit to a board shows open lanes at once and a placeholder Done lane, then its count and latest three. “Show more”, Show abandoned, Show archived and a second visit make no request.</li>
+    <li data-trace="P4"><span class="tag">AC9</span>Ticking Done on the Backlog keeps open rows in place, shows placeholder rows, then lists finished stories in rank order. With a project picked, only that project is requested.</li>
+    <li data-trace="P5"><span class="tag">AC10</span>“Show completed” finds a finished story by ref or title, and never says “No matches” while loading.</li>
+    <li data-trace="P1 P2 P3 P4 P5"><span class="tag">AC11</span>Each failed load shows its plate’s message, and “Try again” recovers it.</li>
+    <li data-trace="D3"><span class="tag">AC12</span>A finished story reopened elsewhere, and an open one created elsewhere, both appear on the next move within Code.</li>
+    <li data-trace="D4"><span class="tag">AC13</span>Specs &amp; spikes lists, its unread count, badges, GitHub links and session links match today’s with no finished story held.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D1 P3"><span class="tag">AC14</span>A hard load of <code>?story=</code> for a finished story → its detail opens once the history lands; an unknown ref is ignored.</li>
+    <li data-trace="D3"><span class="tag">AC15</span>A story finishes elsewhere while this tab’s Realtime is down → the next navigation moves it to Done rather than leaving it in its old lane.</li>
+    <li data-trace="D3"><span class="tag">AC16</span>A refresh returns a story whose create is still in flight here → one card, not two.</li>
+    <li data-trace="P1"><span class="tag">AC17</span>A new spec version lands while its pane is open → the old text stays until the new replaces it, with no placeholder.</li>
+    <li data-trace="impl"><span class="tag">AC18</span>More finished stories than one page of rows → all of them load, none repeated.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <div class="scroll"><table>
+    <tr><th>Tier</th><th>Pins</th></tr>
+    <tr><td>Reader and route unit: columns against a fixture’s keys, scope filters, paging past a full page, 400 and 404, write replies</td><td>AC1, AC18</td></tr>
+    <tr><td><code>code-store</code> unit: scopes join and don’t repeat, insert-only landing, refresh stragglers, unheld Realtime rows, dedupe, spec cache by sha</td><td>AC6, AC7, AC12, AC15–AC17</td></tr>
+    <tr><td>Component: spec pane, spec row, epic modal, board, Backlog, search, each loading, loaded and failed</td><td>AC3–AC5, AC8–AC11, AC14</td></tr>
+    <tr><td><code>lib/reader/docs</code> and docs store: a built spec whose story isn’t held</td><td>AC13</td></tr>
+    <tr><td>Storybook snapshots: one story per drawn state, plus <code>Skeleton</code></td><td>AC4, AC5, AC8–AC11</td></tr>
+    <tr><td>E2E: seed a spec holding a marker string and a finished story; search the page HTML and every response for them, before and after opening each. Delay the history response for the placeholder and the deep link.</td><td>AC1, AC2, AC8, AC14</td></tr>
+  </table></div>
+  <p>Many existing Code specs seed finished stories and expect them at first paint. They should pass through auto-waiting; where one asserts a count, wait for the lane to load rather than loosening it.</p>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Seed a realistic weight, a few hundred finished stories with 50 KB specs, so the before and after transfer sizes mean something. Hold the detail and history responses back to capture the loading states, and fail them to capture AC11. Follow the <code>create-demo</code> skill.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li>Other modules: the same layout seeds Tasks, Comms, Reader, habits and the wiki on every load. The ticket names Code only.</li>
+    <li>The toast: a Realtime payload for an unheld story has no earlier state to compare, so a reopening can’t be told from any other write. Held stories still toast.</li>
+    <li>Realtime still pushes a changed spec’s text over the socket when it changes. Avoiding that needs a publication column list, which is a migration; it is rare enough to leave.</li>
+    <li>A story created elsewhere under an epic also created elsewhere lists in the Backlog but not on its board until a reload. Epics aren’t refreshed today either.</li>
+    <li>Confirm while building: whether <code>GET /api/code</code> really fails on production today, in the browser’s network panel. Either way this fixes it.</li>
+    <li>Confirm while building: how many <code>code_sessions</code> rows production holds. D9’s server-side session lookup must page if they near 1000.</li>
+  </ul>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
