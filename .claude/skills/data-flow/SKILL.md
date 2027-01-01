@@ -67,6 +67,18 @@ the nextjs skill, "Client-side view switching." **Revisit** (scoped/paginated se
 or a normalized cache) only when the dataset grows large enough that filtering everything in
 memory hurts.
 
+**Code loads open stories up front; finished ones and spec text wait for a screen.** The shell
+layout seeds every open story (`factory_state` not done or abandoned — `isFinished`,
+`lib/code/finished.ts`). Finished stories are read per scope (one project, or all) by
+`useFinishedStories(scopes)`, once per page load; a scope not yet asked for reads as *loading*, so
+render placeholders rather than an empty state or a zero. That read only **adds** rows
+(`landMissing`), since a held row is at least as fresh. A ticket's spec arrives with its sessions
+(`useStorySpec`), an epic's through `useEpicSpec`, cached by `spec_sha`
+(`lib/stores/use-code-loads.ts`). So no story or epic row carries `spec_markdown`: the types omit
+it, every list and write reply names its columns (`lib/data/code-columns.ts`), and list reads page
+past PostgREST's 1000-row cap (`readAllPages`). A Reader document carries its own story fields and
+session, so judging it needs no finished story in the store.
+
 **Comms pages its archive.** Its store holds everything above FYI in full but the 60-day shelf a
 page at a time, with the shelf's size as a server count — so the re-read above stays ~100 KB, not
 megabytes. "Show more" is that same read asked for more rows.
@@ -107,7 +119,8 @@ Realtime subscription exactly when that stops being true. Three do:
 
 - **`code_items`** — the webhook Worker writes a story's `factory_state` when a PR transitions.
   `CodeProvider` applies each UPDATE through `codeItemToStoryPatch` → the reducer's `patchStory`,
-  moving the card to its new lane with no reload. **Subscribe to the base table, not the
+  moving the card to its new lane with no reload; an open story the tab doesn't hold is read by id
+  and inserted. **Subscribe to the base table, not the
   `v_code_stories` view** — you can't subscribe to a view.
 - **`epics`** — the same Worker snapshots a merged epic-refinement spec onto the row. Silent: only
   the Worker-written spec columns are patched, so a local rename in flight is never clobbered.
@@ -120,7 +133,7 @@ Realtime subscription exactly when that stops being true. Three do:
   the tab that made it already applied it optimistically.
 
 `patchStory` / the `patch` reducer are keyed by id and a no-op when absent, so a change for an
-unknown/removed row is ignored; and an echo of the user's own optimistic write re-applies
+unknown/removed row is ignored (Code's unheld open story aside, above); and an echo of the user's own optimistic write re-applies
 identical values, so it's **idempotent** — no self-write filtering. The exception is a write
 *relative* to server state, whose echo can trail a later click: `priority` (see Priority below). Folders have a single browser
 writer and stay pure seed-once.
@@ -190,9 +203,9 @@ a provider mounted at the shell would otherwise see.
 
 The reconcile itself stays as narrow as the store's own invariants demand. Code (`refreshStatuses`)
 holds heavy optimistic state, so it PATCHES only a small, deliberately-chosen field set (factory
-status fields) onto rows already held — never a full replace, and never an insert (a story created
-elsewhere is out of scope for this reconcile; a race-rule no-op for any id not already in the
-store, same as a dropped realtime UPDATE). Comms and Reader already reconcile by full snapshot
+status fields) onto rows already held, never a full replace, and inserts any open story the tab
+lacks. The reply holds open stories only, so a held open one it leaves out has finished elsewhere
+and is asked for by id. Comms and Reader already reconcile by full snapshot
 replace for their other triggers (poll; tab return), so their pathname effect just calls that same
 `reconcile`/`refresh` action again — one more trigger source into machinery already built to
 coalesce concurrent calls, not new reconciliation logic.
