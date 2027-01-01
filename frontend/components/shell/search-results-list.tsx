@@ -200,13 +200,14 @@ export function SearchStatusRow({
   showCompleted,
   onShowCompletedChange,
 }: {
-  count: number;
+  /** Undefined while nothing matches yet and finished stories are still to be searched. */
+  count: number | undefined;
   showCompleted: boolean;
   onShowCompletedChange: (next: boolean) => void;
 }) {
   return (
     <div data-testid="search-status-row" className={touchStatusRowClass}>
-      <span>{resultCountLabel(count)}</span>
+      <span>{count !== undefined && resultCountLabel(count)}</span>
       <CheckboxField
         label="Show completed"
         checked={showCompleted}

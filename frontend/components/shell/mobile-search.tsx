@@ -89,7 +89,9 @@ export function MobileSearch() {
           </div>
           {combobox.query.trim() !== '' && (
             <SearchStatusRow
-              count={flat.length}
+              count={
+                flat.length === 0 && combobox.history.status !== 'loaded' ? undefined : flat.length
+              }
               showCompleted={combobox.showCompleted}
               onShowCompletedChange={combobox.setShowCompleted}
             />
