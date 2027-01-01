@@ -15,16 +15,16 @@ import { expect, test } from './support/fixtures';
 
 // A project with one active epic, one archived epic, and an abandoned story — enough for all
 // three folded filters to have something to reveal.
-const PROJECT = makeProject('Alfred', { id: 'p1', key: 'ALF' });
+const PROJECT = makeProject('Alfred', { id: '11111111-1111-4111-8111-111111111111', key: 'ALF' });
 const ACTIVE_EPIC = makeEpic('Communication Firewall', {
   id: 'e1',
-  project_id: 'p1',
+  project_id: '11111111-1111-4111-8111-111111111111',
   ref_number: 1,
   ref: 'ALF-1',
 });
 const ARCHIVED_EPIC = makeEpic('Retired Plumbing', {
   id: 'e2',
-  project_id: 'p1',
+  project_id: '11111111-1111-4111-8111-111111111111',
   ref_number: 2,
   ref: 'ALF-2',
   archived_at: '2026-01-15T00:00:00Z',
@@ -32,7 +32,7 @@ const ARCHIVED_EPIC = makeEpic('Retired Plumbing', {
 const ABANDONED_ITEM = makeItem('Dropped in favour of the vendor', { id: 'i1', item_type: 'code' });
 const ABANDONED_STORY = makeCodeStory({
   item_id: 'i1',
-  project_id: 'p1',
+  project_id: '11111111-1111-4111-8111-111111111111',
   epic_id: 'e1',
   ref_number: 3,
   ref: 'ALF-3',
@@ -54,7 +54,7 @@ test.describe('at a phone width', () => {
     seed,
   }) => {
     await seed(SEED);
-    await page.goto('/code/p1');
+    await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
     // The header keeps only the primary action, the condensed collapse-all, and the ⋯.
     await expect(page.getByRole('button', { name: /create epic/i })).toBeVisible();
@@ -89,7 +89,7 @@ test.describe('at a phone width', () => {
     seed,
   }) => {
     await seed(SEED);
-    await page.goto('/code/p1');
+    await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
     // Named for a screen reader, but the label itself takes no visible space — the chevron
     // glyph does the work at this width.
@@ -120,7 +120,7 @@ test.describe('the project colour button at a phone width', () => {
     seed,
   }) => {
     await seed(SEED);
-    await page.goto('/code/p1');
+    await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
     const palette = page.getByRole('button', { name: 'Project color: Blue (automatic)' });
     await expect(palette).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('at a desktop width', () => {
 
   test('keeps every control inline and shows no ⋯ menu', async ({ page, seed }) => {
     await seed(SEED);
-    await page.goto('/code/p1');
+    await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
     await expect(page.getByRole('button', { name: /create epic/i })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Collapse all' })).toBeVisible();

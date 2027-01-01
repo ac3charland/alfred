@@ -110,7 +110,7 @@ export interface SeedState {
   folders?: Folder[];
   items?: Item[];
   projects?: Project[];
-  epics?: Epic[];
+  epics?: SeededEpic[];
   codeItems?: CodeItem[];
   weeklyPlans?: WeeklyPlan[];
   habits?: Habit[];
@@ -275,8 +275,11 @@ export function makeProject(name: string, overrides: Partial<Project> = {}): Pro
   };
 }
 
+/** An `epics` row as the mock stores it, spec text included. */
+export type SeededEpic = Epic & { spec_markdown: string | null };
+
 /** An epic = an organizing bucket; its `ref` is drawn from the project counter. */
-export function makeEpic(name: string, overrides: Partial<Epic> = {}): Epic {
+export function makeEpic(name: string, overrides: Partial<SeededEpic> = {}): SeededEpic {
   const refNumber = overrides.ref_number ?? 1;
   return {
     id: overrides.id ?? crypto.randomUUID(),
