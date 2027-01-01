@@ -65,7 +65,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -96,7 +95,6 @@ function makeStory(itemId: string, overrides: Partial<CodeStory> = {}): CodeStor
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -168,11 +166,15 @@ async function toggleProject(user: ReturnType<typeof userEvent.setup>, nth: numb
   await user.keyboard('[Escape]');
 }
 
-function renderBacklog(stories: CodeStory[], seed: { projects?: Project[]; epics?: Epic[] } = {}) {
+function renderBacklog(
+  stories: CodeStory[],
+  seed: { projects?: Project[]; epics?: Epic[]; finished?: string[] } = {},
+) {
   return renderWithProviders(<Backlog />, {
     projects: seed.projects ?? [PROJECT],
     epics: seed.epics ?? [EPIC],
     stories,
+    finished: seed.finished ?? ['all'],
   });
 }
 
@@ -1064,5 +1066,69 @@ describe('Backlog', () => {
     expect(link).toHaveAttribute('href', '/code/p1?story=ALF-a');
     // Sanity: the chevrons are siblings of the link, not nested inside it (no nested interactive).
     expect(within(link).queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+const tickDone = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByRole('button', { name: /status/i }));
+  await user.click(screen.getByRole('menuitemcheckbox', { name: 'Done' }));
+  await user.keyboard('{Escape}');
+};
+
+describe('Backlog while finished stories are read on demand', () => {
+  const mockListFinishedCode = jest.mocked(api.listFinishedCode);
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('asks for nothing by default', () => {
+    renderBacklog([makeStory('a')], { finished: [] });
+
+    expect(mockListFinishedCode).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+  });
+
+  it('adds placeholder rows under the open ones until the ticked status lands', async () => {
+    const user = userEvent.setup();
+    let land: ((stories: CodeStory[]) => void) | undefined;
+    mockListFinishedCode.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    renderBacklog([makeStory('a', { title: 'Still open' })], { finished: [] });
+
+    await tickDone(user);
+
+    expect(screen.getByText('Still open')).toBeInTheDocument();
+    expect(screen.getAllByTestId('skeleton')).toHaveLength(3);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading finished stories');
+
+    await act(async () => {
+      land?.([
+        makeStory('old', { title: 'Shipped long ago', factory_state: 'done', priority: 99 }),
+      ]);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Shipped long ago')).toBeInTheDocument();
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+    expect(mockListFinishedCode.mock.calls).toEqual([[undefined]]);
+  });
+
+  it('says the read failed below the list, and reads again on "Try again"', async () => {
+    const user = userEvent.setup();
+    mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+    mockListFinishedCode.mockResolvedValueOnce([]);
+    renderBacklog([], { finished: [] });
+
+    await tickDone(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load finished stories.');
+    expect(screen.queryByText(/no stories yet/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText(/no stories yet/i)).toBeInTheDocument();
   });
 });

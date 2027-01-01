@@ -2966,7 +2966,6 @@ describe('TaskRow — classification & type-gating', () => {
       archived_at: null,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       created_at: '2025-01-01T00:00:00Z',
     };
@@ -2990,7 +2989,6 @@ describe('TaskRow — classification & type-gating', () => {
       lane: 'human' as const,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       implementation_pr_url: null,
       blocked_reason: null,
@@ -3878,7 +3876,6 @@ describe('TaskRow — epic construction (ALF-129)', () => {
     lane: 'human' as const,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -3902,7 +3899,6 @@ describe('TaskRow — epic construction (ALF-129)', () => {
       archived_at: null,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       created_at: '2025-01-02T00:00:00Z',
     },
@@ -4989,7 +4985,6 @@ describe('TaskRow — the ⋯ menu label group (ALF-191)', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -5515,7 +5510,6 @@ describe('TaskRow — label chips & per-type detail fields (ALF-170)', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -5931,7 +5925,6 @@ describe('dispatch-ready pip', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };

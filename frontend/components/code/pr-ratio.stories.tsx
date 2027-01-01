@@ -103,7 +103,12 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <div data-testid="pr-ratio-frame" className="w-[760px] bg-background p-4">
           <Story />
         </div>
@@ -186,7 +191,12 @@ export const Failed: Story = {
 /** Seeds the card's store with `projects` in place of the meta's. */
 function withProjects(projects: Project[]) {
   return (Story: React.ComponentType) => (
-    <CodeProvider initialProjects={projects} initialEpics={[]} initialStories={[]}>
+    <CodeProvider
+      initialProjects={projects}
+      initialEpics={[]}
+      initialStories={[]}
+      initialFinished={['all']}
+    >
       <Story />
     </CodeProvider>
   );

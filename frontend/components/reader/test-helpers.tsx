@@ -97,6 +97,7 @@ export function renderReader(
                         initialProjects={projects}
                         initialEpics={[]}
                         initialStories={stories}
+                        initialFinished={['all']}
                         initialSessions={sessions}
                       >
                         <ReaderDocsProvider initialDocs={docs}>{children}</ReaderDocsProvider>

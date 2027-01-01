@@ -48,7 +48,12 @@ const meta = {
   // The gate reads the project list from the code store; seed it like the shell layout does.
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <Story />
       </CodeProvider>
     ),

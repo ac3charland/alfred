@@ -49,7 +49,6 @@ function epic(id: string, projectId: string, name: string, ref: string): Epic {
     created_at: '2025-01-01T10:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
   };
 }

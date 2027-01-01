@@ -1,4 +1,5 @@
 import { storyBoardHref } from '@/lib/code/board-links';
+import { isFinished } from '@/lib/code/finished';
 import { FACTORY_STATE_LABELS } from '@/lib/stores/code-store';
 import { residentFolderId } from '@/lib/tasks/residency';
 import { resolveRoot, taskDestination } from '@/lib/tasks/task-location';
@@ -113,11 +114,6 @@ function storySubtitle(story: CodeStory): string {
   return parts.join(' · ');
 }
 
-/** A story counts as terminal (de-emphasized) once it's done or abandoned. */
-function isStoryTerminal(story: CodeStory): boolean {
-  return story.factory_state === 'done' || story.factory_state === 'abandoned';
-}
-
 /**
  * Filter, rank, and cap the seeded stores against `query`. Pure: store snapshots in → ranked,
  * capped results out. An empty (or whitespace-only) query yields nothing.
@@ -169,7 +165,7 @@ export function buildResults(
 
   const scoredStories: { result: SearchResult; rank: number; createdAt: string }[] = [];
   for (const story of stories) {
-    const completed = isStoryTerminal(story);
+    const completed = isFinished(story.factory_state);
     if (completed && !includeCompleted) continue;
     const ref = (story.ref ?? '').toLowerCase();
     const titleNotesRank = rankTitleNotes(

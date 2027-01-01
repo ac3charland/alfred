@@ -34,7 +34,8 @@ const NEEDS_HUMAN_ACTION_SEGMENT = 'needs-human-action';
  * The seed-once store means statuses can drift after a long-lived session (a realtime UPDATE
  * dropped by a stale connection, a move that landed while the tab was backgrounded). So on every
  * navigation within the module — keyed on `pathname`, which also covers entry to it, and so the
- * Dashboard's digest panes too — refetch and reconcile the ticket statuses (ALF-69). `refreshStatuses` is stable and
+ * Dashboard's digest panes too — re-read the open tickets and reconcile (ALF-69): statuses are patched,
+ * and a ticket created or reopened elsewhere is added. `refreshStatuses` is stable and
  * swallows its own errors, so this is a fire-and-forget reconcile that never blocks the view.
  */
 export function CodeView() {

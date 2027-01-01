@@ -40,7 +40,7 @@ export function SpecVerb({
       </Button>
     );
   }
-  if (entry.story === undefined || !implementable(entry)) return null;
+  if (!implementable(entry)) return null;
   return (
     <LaunchButton
       story={entry.story}

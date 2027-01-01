@@ -69,6 +69,7 @@ function renderNav(
         initialProjects={projects}
         initialEpics={properties.epics ?? []}
         initialStories={properties.stories ?? []}
+        initialFinished={['all']}
       >
         <ProjectNav {...onCloseProperty} />
       </CodeProvider>
@@ -88,7 +89,6 @@ function makeEpic(id: string, projectId: string): Epic {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -111,7 +111,6 @@ function makeStory(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -424,6 +423,7 @@ describe('ProjectNav', () => {
             initialProjects={PROJECTS}
             initialEpics={epics}
             initialStories={[makeStory('i1', 'e1', 'p1', { ref: 'ALF-9' })]}
+            initialFinished={['all']}
           >
             <ProjectNav />
             <StoreDriver />

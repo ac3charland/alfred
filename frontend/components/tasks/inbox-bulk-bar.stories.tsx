@@ -77,7 +77,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -85,7 +84,12 @@ const EPICS: Epic[] = [
 
 /** Dispatch routes code items through the code store's gate action, so the bar needs it seeded. */
 const withCodeProvider: Decorator = (Story) => (
-  <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={[]}>
+  <CodeProvider
+    initialProjects={PROJECTS}
+    initialEpics={EPICS}
+    initialStories={[]}
+    initialFinished={['all']}
+  >
     <Story />
   </CodeProvider>
 );

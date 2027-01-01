@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 
+import { type WithSpec, specSeeds } from '@/lib/code/spec-fixtures';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import type { Epic, Project } from '@/lib/types';
 
@@ -63,7 +65,7 @@ Durable context for the epic.
 1. Where do Siri captures sit relative to the allow-list?
 `;
 
-const EPIC: Epic = {
+const EPIC: WithSpec<Epic> = {
   id: 'e1',
   project_id: 'p1',
   name: 'Communication Firewall',
@@ -78,6 +80,19 @@ const EPIC: Epic = {
   refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
 };
 
+const MARKDOWN_EPIC: WithSpec<Epic> = {
+  ...EPIC,
+  spec_path: 'docs/specs/epics/ALF-12.md',
+  spec_markdown: MARKDOWN_SPEC,
+};
+
+const UNREFINED_EPIC: WithSpec<Epic> = {
+  ...EPIC,
+  spec_path: null,
+  spec_sha: null,
+  spec_markdown: null,
+};
+
 const meta = {
   title: 'Code/EpicSpecModal',
   component: EpicSpecModal,
@@ -90,8 +105,14 @@ const meta = {
     // `epic-spec-modal.test.tsx` and exercised in a real browser by `e2e/code-links.spec.ts`.
   },
   decorators: [
-    (Story) => (
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={[EPIC]} initialStories={[]}>
+    (Story, context) => (
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={[EPIC]}
+        initialStories={[]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([context.args.epic ?? EPIC])}
+      >
         <Story />
       </CodeProvider>
     ),
@@ -113,9 +134,7 @@ export const HtmlSpec: Story = {
 
 /** A legacy markdown epic spec, rendered as prose rather than in a frame. */
 export const MarkdownSpec: Story = {
-  args: {
-    epic: { ...EPIC, spec_path: 'docs/specs/epics/ALF-12.md', spec_markdown: MARKDOWN_SPEC },
-  },
+  args: { epic: MARKDOWN_EPIC },
 };
 
 /**
@@ -123,7 +142,22 @@ export const MarkdownSpec: Story = {
  * empty state pointing at the menu's refine action, and there is no repo link.
  */
 export const NoSpecYet: Story = {
-  args: {
-    epic: { ...EPIC, spec_path: null, spec_sha: null, spec_markdown: null },
-  },
+  args: { epic: UNREFINED_EPIC },
 };
+
+function unreadSpec(outcome: 'pending' | 'failed') {
+  return function UnreadSpec(Story: React.ComponentType) {
+    stubFetch(outcome);
+    return (
+      <CodeProvider initialProjects={[PROJECT]} initialEpics={[EPIC]} initialStories={[]}>
+        <Story />
+      </CodeProvider>
+    );
+  };
+}
+
+/** The epic's spec while it is read. */
+export const SpecLoading: Story = { args: { epic: EPIC }, decorators: [unreadSpec('pending')] };
+
+/** The read failed, with "Try again". */
+export const SpecFailed: Story = { args: { epic: EPIC }, decorators: [unreadSpec('failed')] };

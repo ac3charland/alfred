@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { isFinished } from '@/lib/code/finished';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import type { CodeStory, Epic, Project } from '@/lib/types';
 
@@ -49,7 +51,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -63,7 +64,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-02T00:00:00Z',
   },
@@ -89,7 +89,6 @@ function story(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -161,7 +160,6 @@ const PALETTE = PALETTE_SEED.map(([name, key, repo, factoryState, title], index)
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: createdAt,
   };
@@ -175,7 +173,6 @@ const PALETTE = PALETTE_SEED.map(([name, key, repo, factoryState, title], index)
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -233,7 +230,12 @@ const meta = {
   decorators: [
     stubPrRatioUnconfigured,
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={STORIES}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={EPICS}
+        initialStories={STORIES}
+        initialFinished={['all']}
+      >
         <div data-testid="backlog-frame" className="w-[900px] bg-background">
           <Story />
         </div>
@@ -289,6 +291,7 @@ export const AllProjectColours: Story = {
         initialProjects={PALETTE_PROJECTS}
         initialEpics={PALETTE_EPICS}
         initialStories={PALETTE_STORIES}
+        initialFinished={['all']}
       >
         <Story />
       </CodeProvider>
@@ -317,3 +320,34 @@ export const MobileRows: Story = {
     },
   },
 };
+
+/** The Done status ticked before any finished story has been read. */
+function unreadHistory(outcome: 'pending' | 'failed') {
+  return function UnreadBacklog(Story: React.ComponentType) {
+    stubFetch(outcome);
+    return (
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={EPICS}
+        initialStories={STORIES.filter((story) => !isFinished(story.factory_state))}
+      >
+        <div data-testid="backlog-frame" className="w-[900px] bg-background">
+          <Story />
+        </div>
+      </CodeProvider>
+    );
+  };
+}
+
+async function tickDone({ canvasElement }: { canvasElement: HTMLElement }) {
+  const page = within(canvasElement.ownerDocument.body);
+  await userEvent.click(page.getByRole('button', { name: /status/i }));
+  await userEvent.click(await page.findByRole('menuitemcheckbox', { name: 'Done' }));
+  await userEvent.keyboard('{Escape}');
+}
+
+/** Placeholder rows stand under the open ones while the finished stories are read. */
+export const HistoryLoading: Story = { decorators: [unreadHistory('pending')], play: tickDone };
+
+/** The read failed: the open rows stay, with the error and "Try again" below them. */
+export const HistoryFailed: Story = { decorators: [unreadHistory('failed')], play: tickDone };

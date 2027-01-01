@@ -3,18 +3,22 @@
 import { GitBranch } from 'lucide-react';
 import * as React from 'react';
 
+import { LoadError } from '@/components/atoms/load-error';
 import { ViewHeading } from '@/components/atoms/view-heading';
 import { BacklogList } from '@/components/code/backlog/backlog-list';
 import { ProjectFilterMenu } from '@/components/code/project-filter-menu';
 import { StatusFilterMenu } from '@/components/code/status-filter-menu';
+import { isFinished } from '@/lib/code/finished';
 import { useProjectFilter } from '@/lib/hooks/use-project-filter';
 import { useStatusFilter } from '@/lib/hooks/use-status-filter';
 import {
   ALL_FACTORY_STATES,
   DEFAULT_BACKLOG_STATUSES,
   useBacklog,
+  useFinishedStories,
   useProjects,
 } from '@/lib/stores/code-store';
+import { ALL_PROJECTS } from '@/lib/stores/use-code-loads';
 
 /**
  * The Backlog (`/code/backlog`). A single global, priority-ordered list of every OUTSTANDING
@@ -56,6 +60,9 @@ export function Backlog() {
     statuses,
     ...(projectIds.length > 0 ? { projectIds } : {}),
   });
+  // Finished stories are read only once a finished status is ticked: the picked projects', else all.
+  const pickedScopes = projectIds.length > 0 ? projectIds : [ALL_PROJECTS];
+  const history = useFinishedStories(statuses.some((s) => isFinished(s)) ? pickedScopes : []);
 
   return (
     <div className="flex flex-1 flex-col gap-4 p-4 md:p-6">
@@ -84,10 +91,19 @@ export function Backlog() {
         </div>
       </div>
 
+      {history.status === 'loading' ? (
+        <span role="status" className="sr-only">
+          Loading finished stories
+        </span>
+      ) : null}
       <BacklogList
         stories={stories}
+        history={history.status}
         emptyMessage="No stories yet. Send a story to the Code module from your inbox to start ranking your backlog."
       />
+      {history.status === 'failed' ? (
+        <LoadError message="Couldn’t load finished stories." onRetry={history.retry} />
+      ) : null}
     </div>
   );
 }

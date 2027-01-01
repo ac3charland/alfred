@@ -12,7 +12,12 @@ import { FolderView } from './folder-view';
  * the code store (task rows and the capture box read it) and each folder's sort choice.
  */
 const withViewStores: Decorator = (Story) => (
-  <CodeProvider initialProjects={[]} initialEpics={[]} initialStories={[]}>
+  <CodeProvider
+    initialProjects={[]}
+    initialEpics={[]}
+    initialStories={[]}
+    initialFinished={['all']}
+  >
     <FolderSortProvider>
       <Story />
     </FolderSortProvider>

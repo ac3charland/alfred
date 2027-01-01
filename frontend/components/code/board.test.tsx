@@ -120,7 +120,6 @@ function makeEpic(id: string, overrides: Partial<Epic> = {}): Epic {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
     ...overrides,
@@ -138,7 +137,6 @@ function makeStory(itemId: string, epicId: string, overrides: Partial<CodeStory>
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -195,6 +193,7 @@ function renderBoard(seed: {
   epics?: Epic[];
   stories?: CodeStory[];
   projectId?: string;
+  finished?: string[];
 }) {
   return render(
     <ToastProvider>
@@ -202,6 +201,7 @@ function renderBoard(seed: {
         initialProjects={seed.projects ?? [PROJECT]}
         initialEpics={seed.epics ?? []}
         initialStories={seed.stories ?? []}
+        initialFinished={seed.finished ?? ['all']}
       >
         <CodeFilterProvider>
           <Board projectId={seed.projectId ?? 'p1'} />
@@ -1347,5 +1347,89 @@ describe('Board', () => {
         within(screen.getByRole('region', { name: 'In Refinement' })).queryByText('ALF-7'),
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+const doneLane = () => within(screen.getByRole('region', { name: 'Done' }));
+
+function renderUnread(stories: CodeStory[] = []) {
+  return renderBoard({ epics: [makeEpic('e1')], stories, finished: [] });
+}
+
+describe('Board while the finished stories are read on demand', () => {
+  const mockListFinishedCode = jest.mocked(api.listFinishedCode);
+  const held = makeStory('i-held', 'e1', { ref: 'ALF-3', factory_state: 'done' });
+  const landed = makeStory('i-old', 'e1', {
+    ref: 'ALF-2',
+    title: 'Shipped long ago',
+    factory_state: 'done',
+  });
+  beforeEach(() => {
+    mockStoryParam = null;
+  });
+
+  it('holds a place in the Done lane, with no count or false "No stories", then fills it', async () => {
+    let land: ((stories: CodeStory[]) => void) | undefined;
+    mockListFinishedCode.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    renderUnread();
+
+    expect(screen.getByText('Loading finished stories')).toHaveAttribute('role', 'status');
+    expect(doneLane().queryByText('No stories')).not.toBeInTheDocument();
+    expect(doneLane().getAllByTestId('skeleton')).toHaveLength(3);
+
+    await act(async () => {
+      land?.([landed]);
+      await Promise.resolve();
+    });
+
+    expect(doneLane().getByText('Shipped long ago')).toBeInTheDocument();
+    expect(doneLane().queryByTestId('skeleton')).not.toBeInTheDocument();
+    expect(mockListFinishedCode.mock.calls).toEqual([['p1']]);
+  });
+
+  it('keeps a held Done card up while the rest loads, with no "Show more"', () => {
+    mockListFinishedCode.mockReturnValue(new Promise(() => {}));
+    renderUnread([held]);
+
+    expect(doneLane().getByText('ALF-3')).toBeInTheDocument();
+    expect(doneLane().queryByRole('button', { name: /show .*more/i })).not.toBeInTheDocument();
+  });
+
+  it('says once that the read failed, and reads again on "Try again"', async () => {
+    const user = userEvent.setup();
+    mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+    mockListFinishedCode.mockResolvedValueOnce([landed]);
+    renderUnread();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load finished stories.');
+    expect(doneLane().getByText('Not loaded')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await doneLane().findByText('Shipped long ago')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens a finished story’s deep link once the history lands', async () => {
+    mockStoryParam = 'ALF-2';
+    mockListFinishedCode.mockResolvedValue([landed]);
+    renderUnread();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Shipped long ago');
+  });
+
+  it('ignores an unknown ref once the history has landed', async () => {
+    mockStoryParam = 'ALF-999';
+    mockListFinishedCode.mockResolvedValue([landed]);
+    renderUnread();
+
+    expect(await doneLane().findByText('Shipped long ago')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

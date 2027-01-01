@@ -110,6 +110,7 @@ export function MobileSearch() {
               onHover={combobox.setActiveIndex}
               showCompleted={combobox.showCompleted}
               onShowCompletedChange={combobox.setShowCompleted}
+              history={combobox.history}
             />
           </div>
         </div>

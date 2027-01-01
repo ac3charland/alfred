@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 
 import * as api from '@/lib/api-client';
 import type { ProjectColor } from '@/lib/code/project-color';
+import { type WithSpec, specSeeds } from '@/lib/code/spec-fixtures';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
 import type { CodeStory, Epic, Project } from '@/lib/types';
@@ -45,7 +46,7 @@ const PROJECT: Project = {
   created_at: '2025-01-01T00:00:00Z',
 };
 
-function makeEpic(overrides: Partial<Epic> = {}): Epic {
+function makeEpic(overrides: Partial<WithSpec<Epic>> = {}): WithSpec<Epic> {
   return {
     id: 'e1',
     project_id: 'p1',
@@ -57,7 +58,6 @@ function makeEpic(overrides: Partial<Epic> = {}): Epic {
     created_at: '2025-01-01T00:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     ...overrides,
   };
@@ -74,7 +74,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -103,7 +102,7 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
 
 /** Render one epic block with an empty (but well-formed) board for that epic. */
 function renderEpicBlock(
-  epic: Epic,
+  epic: WithSpec<Epic>,
   boardOverrides: { abandonedStories?: CodeStory[]; blockedCount?: number } = {},
   properties: { showAbandoned?: boolean; projectColor?: ProjectColor } = {},
 ) {
@@ -115,7 +114,13 @@ function renderEpicBlock(
   };
   return render(
     <ToastProvider>
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={[epic]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={[epic]}
+        initialStories={[]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([epic])}
+      >
         <EpicBlock
           board={board}
           projectColor={properties.projectColor ?? 'blue'}
@@ -164,7 +169,12 @@ describe('EpicBlock — the blocked badge (ALF-136)', () => {
     // survive collapse — that is the case where the lanes themselves are hidden.
     render(
       <ToastProvider>
-        <CodeProvider initialProjects={[PROJECT]} initialEpics={[]} initialStories={[]}>
+        <CodeProvider
+          initialProjects={[PROJECT]}
+          initialEpics={[]}
+          initialStories={[]}
+          initialFinished={['all']}
+        >
           <EpicBlock
             board={{ epic: makeEpic(), lanes: [], abandonedStories: [], blockedCount: 2 }}
             projectColor="blue"
@@ -367,6 +377,7 @@ describe('EpicBlock header on touch', () => {
           initialProjects={[PROJECT]}
           initialEpics={[makeEpic()]}
           initialStories={stories}
+          initialFinished={['all']}
         >
           <EpicBlock
             board={{
