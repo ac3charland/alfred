@@ -349,7 +349,6 @@ export function makeOptimisticEpic(projectId: string, name: string): Epic {
     // The epic-spec columns are Worker-written only; a brand-new epic has none.
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
   };
 }
@@ -375,7 +374,6 @@ export function makeOptimisticStory(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,

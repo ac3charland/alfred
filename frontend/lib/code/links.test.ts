@@ -46,7 +46,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -86,7 +85,6 @@ function makeEpic(overrides: Partial<Epic> = {}): Epic {
     created_at: '2025-01-01T00:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     ...overrides,
   };
@@ -373,16 +371,6 @@ describe('buildImplementationUrl', () => {
       parse(buildImplementationUrl(makeProject(), makeStory({ spec_path: 'docs/specs/RLP-7.md' })))
         .prompt ?? '';
     expect(prompt).toContain('docs/specs/archive/RLP-7.md');
-  });
-
-  it('does NOT inline the spec markdown body (references the committed file)', () => {
-    const longSpec = 'Y'.repeat(20_000);
-    const url = buildImplementationUrl(
-      makeProject(),
-      makeStory({ spec_markdown: longSpec, spec_path: 'docs/specs/ALF-42.html' }),
-    );
-    expect(url.length).toBeLessThan(14_000);
-    expect(parse(url).prompt ?? '').not.toContain(longSpec);
   });
 
   it('tells Claude to open a PR carrying the block', () => {

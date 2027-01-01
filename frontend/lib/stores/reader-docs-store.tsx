@@ -11,7 +11,7 @@ import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { type SimpleAction, capturedFields, simpleReducer } from '@/lib/stores/reducer-actions';
 import { useToastActions } from '@/lib/stores/toast-store';
 import { useWriteGuard } from '@/lib/stores/use-write-guard';
-import type { DocActionItemsResult, ProjectDocListItem } from '@/lib/types';
+import type { DocActionItemsResult, ProjectDocListItem, ProjectDocRow } from '@/lib/types';
 
 /**
  * Specs & spikes store — the optimistic client cache of `project_docs`.
@@ -33,14 +33,14 @@ export interface ReaderDocsState {
 
 export interface ReaderDocsActions {
   /** Mark a document read or unread: optimistic, rolled back and toasted on failure. */
-  setRead: (id: string, read: boolean) => Promise<ProjectDocListItem>;
+  setRead: (id: string, read: boolean) => Promise<ProjectDocRow>;
   /**
    * Note that a document was opened, which clears its Updated badge and marks nothing read.
    * Fire-and-forget: a failed stamp costs a badge that comes back, so it says nothing.
    */
   markSeen: (id: string) => void;
   /** Queue a failed or refused summary again; the route's own sentence is toasted on a refusal. */
-  resummarize: (id: string) => Promise<ProjectDocListItem>;
+  resummarize: (id: string) => Promise<ProjectDocRow>;
   /**
    * Turn ticked action items into Inbox items. Not optimistic: the row reads unsent until the
    * server confirms, then takes its answer whole. A failure is toasted and rethrown, so the caller
@@ -158,10 +158,10 @@ export function ReaderDocsProvider({
   const write = React.useCallback(
     async (
       id: string,
-      patch: Partial<ProjectDocListItem>,
-      apiCall: () => Promise<ProjectDocListItem>,
+      patch: Partial<ProjectDocRow>,
+      apiCall: () => Promise<ProjectDocRow>,
       failure: (error: unknown) => string,
-    ): Promise<ProjectDocListItem> => {
+    ): Promise<ProjectDocRow> => {
       const current = stateRef.current.docs.find((doc) => doc.id === id);
       const captured = current === undefined ? {} : capturedFields(current, patch);
       beginWrite(id);
@@ -173,7 +173,7 @@ export function ReaderDocsProvider({
           apiCall,
           reconcile: (saved) => {
             // Only the fields this write owns: another write to the row may have answered first.
-            const settled = capturedFields(saved, patch);
+            const settled = capturedFields<ProjectDocRow>(saved, patch);
             dispatch({ type: 'docs', action: { type: 'patch', ids: [id], patch: settled } });
           },
           rollback: () => {

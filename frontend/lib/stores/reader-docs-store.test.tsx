@@ -48,7 +48,12 @@ function useStore() {
 function setup(docs: ProjectDocListItem[], stories: CodeStory[] = []) {
   return renderHook(useStore, {
     wrapper: ({ children }: { children: React.ReactNode }) => (
-      <CodeProvider initialProjects={[makeDocProject()]} initialEpics={[]} initialStories={stories}>
+      <CodeProvider
+        initialProjects={[makeDocProject()]}
+        initialEpics={[]}
+        initialStories={stories}
+        initialFinished={['all']}
+      >
         <ReaderDocsProvider initialDocs={docs}>{children}</ReaderDocsProvider>
       </CodeProvider>
     ),

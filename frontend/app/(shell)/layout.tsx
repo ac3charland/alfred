@@ -3,7 +3,7 @@ import * as React from 'react';
 import { AppShell } from '@/components/shell/app-shell';
 import { TaskDndProvider } from '@/components/tasks/task-dnd-provider';
 import { requireUser } from '@/lib/auth/require-user';
-import { getCodeSessionLinks, getCodeStories, getEpics, getProjects } from '@/lib/data/code';
+import { getEpics, getOpenStories, getProjects } from '@/lib/data/code';
 import { getCommsSeed, getCommsSettingsSeed } from '@/lib/data/comms';
 import { getDigestPause } from '@/lib/data/digest-pause';
 import { getFolders } from '@/lib/data/folders';
@@ -69,7 +69,6 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     projects,
     epics,
     stories,
-    sessions,
     weeklyPlanIndex,
     latestWeeklyPlan,
     habitSeed,
@@ -86,9 +85,9 @@ export default async function ShellLayout({ children }: { children: React.ReactN
     getAllItems(),
     getProjects(),
     getEpics(),
-    getCodeStories(),
-    // The story detail's session links: slim columns only, never a prompt or a session record.
-    getCodeSessionLinks(),
+    // Open stories only, without spec text: finished ones, specs and session links are read when a
+    // screen shows them (see the code store).
+    getOpenStories(),
     getWeeklyPlanIndex(),
     getLatestWeeklyPlan(),
     // One read backs the habit definitions, the windowed entries and the all-history stats the
@@ -149,7 +148,6 @@ export default async function ShellLayout({ children }: { children: React.ReactN
                             initialProjects={projects}
                             initialEpics={epics}
                             initialStories={stories}
-                            initialSessions={sessions}
                           >
                             <CodeFilterProvider>
                               <FolderSortProvider>
