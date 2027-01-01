@@ -1,4 +1,5 @@
 /** @jest-environment @stryker-mutator/jest-runner/jest-env/node */
+import { EPIC_COLUMNS } from '@/lib/data/code-columns';
 import { createClient } from '@/lib/supabase/server';
 
 import { GET, POST } from './route';
@@ -29,7 +30,6 @@ const TEST_EPIC = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -40,14 +40,16 @@ interface MockResult {
 }
 
 /**
- * A chainable Supabase mock covering both a table query (`from().select().eq().order()`)
- * and an RPC (`rpc().single()`). `order` and `single` resolve with `result`.
+ * A chainable Supabase mock covering both a table query (`from().select().eq().order().range()`)
+ * and an RPC (`rpc().single()`). `overrideTypes` and `single` resolve with `result`.
  */
 function makeChain(result: MockResult) {
   const chain = {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
-    order: jest.fn().mockResolvedValue(result),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
+    overrideTypes: jest.fn().mockResolvedValue(result),
     single: jest.fn().mockResolvedValue(result),
   };
   return chain;
@@ -172,6 +174,7 @@ describe('POST /api/epics', () => {
     const response = await POST(postRequest(VALID_BODY), STUB_CONTEXT);
 
     expect(response.status).toBe(201);
+    expect(mockSupabase._chain.select).toHaveBeenCalledWith(EPIC_COLUMNS);
     expect(mockSupabase.rpc).toHaveBeenCalledWith('create_epic', {
       p_project: PROJECT_ID,
       p_name: 'New epic',

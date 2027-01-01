@@ -100,6 +100,18 @@ describe('POST /api/code/epic (the epic conversion)', () => {
     expect(body).toStrictEqual(TEST_RESULT);
   });
 
+  it('drops any spec text the function’s JSON carries', async () => {
+    const mockSupabase = makeMockSupabase(TEST_USER, {
+      data: { epic: { id: 'e1', spec_markdown: '# E' }, stories: [{ spec_markdown: '# S' }] },
+      error: undefined,
+    });
+    mockCreateClient.mockResolvedValue(mockSupabase as never);
+
+    const response = await POST(postRequest(VALID_BODY), STUB_CONTEXT);
+
+    await expect(response.json()).resolves.toEqual({ epic: { id: 'e1' }, stories: [{}] });
+  });
+
   it('returns 500 when the RPC errors', async () => {
     const mockSupabase = makeMockSupabase(TEST_USER, {
       data: undefined,

@@ -302,3 +302,55 @@ describe('links and notes', () => {
     );
   });
 });
+
+const built = () =>
+  makeProjectDoc({
+    id: 'doc-built',
+    kind: 'spec',
+    state: 'merged',
+    item_id: 'item-old',
+    session_id: null,
+  });
+
+const listed = {
+  ...built(),
+  story: {
+    ref: 'ALF-7',
+    title: 'Shipped long ago',
+    factory_state: 'done' as const,
+    blocked_from: null,
+  },
+  session: {
+    session_id: 'cse_1',
+    ref: 'ALF-7',
+    repo: 'ac3charland/alfred',
+    launch_lane: 'refinement' as const,
+    session_created_at: null,
+  },
+};
+
+describe('a document whose story the tab doesn’t hold', () => {
+  // A finished story is not loaded up front, so the document carries what judging it needs.
+  it('stays read, titled and linked to its session', () => {
+    const [entry] = joinDocs([listed], [], [makeDocProject()]);
+    if (entry === undefined) throw new Error('no entry');
+
+    expect(isUnread(entry)).toBe(false);
+    expect(docTitle(entry)).toBe('Shipped long ago');
+    expect(docSession(entry, [])?.id).toBe('cse_1');
+    expect(implementable(entry)).toBe(false);
+    expect(docGithubUrl(entry)).toContain('/docs/specs/archive/');
+  });
+
+  it('prefers the live story once the store holds it', () => {
+    const live = makeDocStory({
+      item_id: 'item-old',
+      ref: 'ALF-7',
+      factory_state: 'ready_for_dev',
+    });
+
+    const [entry] = joinDocs([listed], [live], []);
+
+    expect(entry?.story).toBe(live);
+  });
+});

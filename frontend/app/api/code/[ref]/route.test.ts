@@ -1,4 +1,5 @@
 /** @jest-environment @stryker-mutator/jest-runner/jest-env/node */
+import { CODE_ITEM_COLUMNS } from '@/lib/data/code-columns';
 import { createClient } from '@/lib/supabase/server';
 
 import { PATCH } from './route';
@@ -165,6 +166,8 @@ describe('PATCH /api/code/[ref]', () => {
 
     const response = await PATCH(patchRequest({ factory_state: 'in_refinement' }), routeContext);
     expect(response.status).toBe(200);
+    // The reply names its columns, so it never carries the spec's text.
+    expect(mockSupabase._chain.select).toHaveBeenLastCalledWith(CODE_ITEM_COLUMNS);
     const body: unknown = await response.json();
     expect(body).toStrictEqual(TEST_STORY);
   });

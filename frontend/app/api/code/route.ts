@@ -1,16 +1,22 @@
 import { withSession } from '@/lib/api/auth';
-import { parseRequestBody } from '@/lib/api/parsing';
+import { parseQueryParams, parseRequestBody } from '@/lib/api/parsing';
 import { jsonError, jsonOk } from '@/lib/api/responses';
-import { createCodeSchema } from '@/lib/api/schemas';
+import { createCodeSchema, listCodeQuerySchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { getCodeStoryList } from '@/lib/data/code';
+import { CODE_ITEM_COLUMNS } from '@/lib/data/code-columns';
 
 // ---------------------------------------------------------------------------
-// GET /api/code — list every code story (the flattened v_code_stories view)
+// GET /api/code — code stories (the flattened v_code_stories view), never with spec text:
+// the open ones; `?scope=finished[&project=id]` the done and abandoned ones;
+// `?ids=a,b` those stories in any state.
 // ---------------------------------------------------------------------------
 
-export const GET = withSession(async () => {
-  const { data, error } = await getCodeStoryList();
+export const GET = withSession(async (_session, request) => {
+  const query = parseQueryParams(request, listCodeQuerySchema);
+  if (query instanceof Response) return query;
+
+  const { data, error } = await getCodeStoryList(query);
   if (error) {
     const { status, message } = mapSupabaseError(error);
     return jsonError(status, message);
@@ -68,7 +74,8 @@ export const POST = withSession(async (session, request) => {
             : { p_requires_refinement: input.requires_refinement }),
         });
 
-  const { data, error } = await rpc.single();
+  // Name the columns, so the reply never carries the spec's text.
+  const { data, error } = await rpc.select(CODE_ITEM_COLUMNS).single();
 
   if (error) {
     const { status, message } = mapSupabaseError(error);

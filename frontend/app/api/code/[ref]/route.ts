@@ -5,6 +5,7 @@ import { updateCodeSchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { toUpdatePayload } from '@/lib/api/updates';
 import { nextBlockedFrom } from '@/lib/code/blocked';
+import { CODE_ITEM_COLUMNS } from '@/lib/data/code-columns';
 import type { CodeItemUpdate } from '@/lib/types';
 
 // ---------------------------------------------------------------------------
@@ -78,7 +79,7 @@ export const PATCH = withSession(
       .from('code_items')
       .update(updates)
       .eq('ref', ref)
-      .select()
+      .select(CODE_ITEM_COLUMNS)
       .single();
 
     if (error) {
