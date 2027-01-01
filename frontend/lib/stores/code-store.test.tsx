@@ -4885,6 +4885,32 @@ describe('reads made when a screen first needs them', () => {
       expect(mockFetchStoryDetail.mock.calls).toEqual([['ALF-42']]);
     });
 
+    it('adds a session that starts while the ticket is open, without reading again', async () => {
+      mockFetchStoryDetail.mockResolvedValue({
+        spec_sha: 'v1',
+        spec_markdown: '# One',
+        sessions: [session],
+      });
+      const { result } = renderSpec();
+      await waitFor(() => {
+        expect(result.current.sessions).toEqual([session]);
+      });
+
+      act(() => {
+        mockSessionRealtimeHandler?.({
+          eventType: 'INSERT',
+          new: { ...session, session_id: 'cse_2' },
+          old: {},
+        });
+      });
+
+      expect(result.current.sessions.map((s) => s.session_id).toSorted()).toEqual([
+        'cse_1',
+        'cse_2',
+      ]);
+      expect(mockFetchStoryDetail).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps the old text up while a new version loads, then shows it', async () => {
       mockFetchStoryDetail.mockResolvedValueOnce({
         spec_sha: 'v1',
@@ -5014,6 +5040,29 @@ describe('reads made when a screen first needs them', () => {
         expect(ids(result.current.board)).toEqual(['i1', 'old']);
       });
       expect(mockListCodeByIds.mock.calls).toEqual([[['old']]]);
+    });
+
+    it('keeps the newest status when two Realtime UPDATEs name a story the tab lacks', async () => {
+      const replies: ((stories: CodeStory[]) => void)[] = [];
+      mockListCodeByIds.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            replies.push(resolve);
+          }),
+      );
+      const { result } = renderBoard();
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'ready_for_dev' }));
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'in_development' }));
+
+      await act(async () => {
+        replies[0]?.([{ ...FINISHED_STORY, factory_state: 'ready_for_dev' }]);
+        replies[1]?.([{ ...FINISHED_STORY, factory_state: 'in_development' }]);
+        await Promise.resolve();
+      });
+
+      const lanes = result.current.board.activeEpics.flatMap((b) => b.lanes);
+      const landed = lanes.flatMap((l) => l.stories).filter((s) => s.item_id === 'old');
+      expect(landed.map((s) => s.factory_state)).toEqual(['in_development']);
     });
 
     it('ignores a Realtime UPDATE for an unheld finished story', () => {

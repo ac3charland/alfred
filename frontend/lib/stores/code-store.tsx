@@ -809,12 +809,15 @@ export function CodeProvider({
       if (!document.hidden) restoreTitle();
     };
 
-    /** An open story this tab lacks (one reopened, or created elsewhere): read it and add it. */
+    /**
+     * An open story this tab lacks (one reopened, or created elsewhere): read it and add it. A
+     * second UPDATE can arrive mid-read, so a reply for a row now held still brings its status.
+     */
     const landUnheld = async (itemId: string) => {
       try {
         const stories = await api.listCodeByIds([itemId]);
         deploymentGate.land(() => {
-          dispatch({ type: 'landMissing', stories });
+          dispatch({ type: 'reconcileStories', stories, insertMissing: true });
         });
       } catch {
         // Silent: the next navigation's refresh picks it up.
