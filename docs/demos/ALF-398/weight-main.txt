@@ -1,0 +1,3 @@
+320 invented tickets (20 open), 50 KB of spec each; hard load of /code/backlog
+HTML, JSON and server-component bodies: 15.5 MB
+spec text in them: yes
