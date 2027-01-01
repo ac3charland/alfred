@@ -1117,6 +1117,32 @@ describe('Backlog while finished stories are read on demand', () => {
     expect(mockListFinishedCode.mock.calls).toEqual([[undefined]]);
   });
 
+  it('reads only the picked project’s history, and lists it in rank order', async () => {
+    const user = userEvent.setup();
+    mockListFinishedCode.mockReset();
+    mockListFinishedCode.mockResolvedValue([
+      makeStory('later', { title: 'Shipped later', factory_state: 'done', priority: 30 }),
+      makeStory('sooner', { title: 'Shipped sooner', factory_state: 'done', priority: 5 }),
+    ]);
+    renderBacklog([makeStory('a', { title: 'Still open', priority: 10 })], {
+      projects: [PROJECT, PROJECT_2],
+      epics: [EPIC, EPIC_2],
+      finished: [],
+    });
+
+    await toggleProject(user, 1);
+    await tickDone(user);
+
+    await screen.findByText('Shipped sooner');
+    expect(mockListFinishedCode.mock.calls).toEqual([[PROJECT.id]]);
+    const titles = screen.getAllByText(/^(Shipped sooner|Still open|Shipped later)$/);
+    expect(titles.map((title) => title.textContent)).toEqual([
+      'Shipped sooner',
+      'Still open',
+      'Shipped later',
+    ]);
+  });
+
   it('says the read failed below the list, and reads again on "Try again"', async () => {
     const user = userEvent.setup();
     mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
