@@ -1392,6 +1392,23 @@ describe('Board while the finished stories are read on demand', () => {
     expect(mockListFinishedCode.mock.calls).toEqual([['p1']]);
   });
 
+  it('shows the rest of Done and the abandoned stories from that one read', async () => {
+    const user = userEvent.setup();
+    const done = ['d1', 'd2', 'd3', 'd4'].map((id) =>
+      makeStory(id, 'e1', { ref: `ALF-${id}`, factory_state: 'done' }),
+    );
+    const abandoned = makeStory('gone', 'e1', { ref: 'ALF-gone', factory_state: 'abandoned' });
+    mockListFinishedCode.mockResolvedValue([...done, abandoned]);
+    renderUnread();
+
+    await user.click(await doneLane().findByRole('button', { name: /show 1 more/i }));
+    await user.click(screen.getByRole('button', { name: /show abandoned/i }));
+
+    expect(doneLane().getAllByRole('button', { name: /^open /i })).toHaveLength(4);
+    expect(screen.getByText('ALF-gone')).toBeInTheDocument();
+    expect(mockListFinishedCode).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a held Done card up while the rest loads, with no "Show more"', () => {
     mockListFinishedCode.mockReturnValue(new Promise(() => {}));
     renderUnread([held]);
@@ -1422,6 +1439,58 @@ describe('Board while the finished stories are read on demand', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Shipped long ago');
+  });
+
+  it('opens the linked story after "Try again" when the history first failed', async () => {
+    const user = userEvent.setup();
+    mockStoryParam = 'ALF-2';
+    mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+    mockListFinishedCode.mockResolvedValueOnce([landed]);
+    renderUnread();
+
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Shipped long ago');
+  });
+
+  it('opens the linked story when the board is revisited after its history failed', async () => {
+    mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+    mockListFinishedCode.mockResolvedValueOnce([landed]);
+    const tree = (shown: boolean) => (
+      <ToastProvider>
+        <CodeProvider
+          initialProjects={[PROJECT]}
+          initialEpics={[makeEpic('e1')]}
+          initialStories={[]}
+        >
+          <CodeFilterProvider>{shown && <Board projectId="p1" />}</CodeFilterProvider>
+        </CodeProvider>
+      </ToastProvider>
+    );
+    const { rerender } = render(tree(true));
+    await screen.findByRole('alert');
+    rerender(tree(false));
+
+    mockStoryParam = 'ALF-2';
+    rerender(tree(true));
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Shipped long ago');
+  });
+
+  it('lets a story the owner opens replace a link still waiting on the history', async () => {
+    const user = userEvent.setup();
+    mockStoryParam = 'ALF-2';
+    mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+    mockListFinishedCode.mockResolvedValueOnce([landed]);
+    renderUnread([held]);
+    await screen.findByRole('alert');
+
+    await user.click(doneLane().getByRole('button', { name: /^open /i }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /close/i }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await doneLane().findByText('Shipped long ago')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('ignores an unknown ref once the history has landed', async () => {

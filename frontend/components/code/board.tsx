@@ -124,6 +124,8 @@ export function Board({ projectId }: BoardProperties) {
   // the modal reflects live store updates rather than a stale snapshot.
   const handleOpenStory = React.useCallback((story: CodeStory) => {
     setOpenStoryId(story.item_id);
+    // A link still waiting on the history mustn't open over what the owner chose since.
+    setPendingStory(null);
   }, []);
 
   // The human launch: await the state write then open the prefilled tab (the store
@@ -148,7 +150,7 @@ export function Board({ projectId }: BoardProperties) {
 
   // Deep-link seam (ALF-35): a `?story=<ref>` opens that story's modal. Resolve the ref against
   // this board and open it. A ref the board doesn't hold may be a finished story, so it waits for
-  // that read to settle before it is ignored. Adjusting state DURING render (keyed on the param)
+  // that read to land before it is ignored. Adjusting state DURING render (keyed on the param)
   // fires this once per param change, not every render.
   const matchRef = (ref: string) => allStories.find((s) => s.ref === ref)?.item_id ?? null;
   if (storyParam !== seenStoryParam) {
@@ -159,8 +161,9 @@ export function Board({ projectId }: BoardProperties) {
   } else if (pendingStory !== null) {
     const match = pendingStory.projectId === projectId ? matchRef(pendingStory.ref) : null;
     if (match !== null) setOpenStoryId(match);
-    // Dropped once it opens, once the read settles, or on leaving for another board.
-    if (match !== null || history.status !== 'loading' || pendingStory.projectId !== projectId) {
+    // Dropped once it opens, once the history is in, or on leaving for another board. A failed
+    // read keeps it: the retry may still bring the story.
+    if (match !== null || history.status === 'loaded' || pendingStory.projectId !== projectId) {
       setPendingStory(null);
     }
   }
