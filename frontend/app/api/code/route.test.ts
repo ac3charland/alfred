@@ -1,4 +1,5 @@
 /** @jest-environment @stryker-mutator/jest-runner/jest-env/node */
+import { CODE_ITEM_COLUMNS } from '@/lib/data/code-columns';
 import { createClient } from '@/lib/supabase/server';
 
 import { GET, POST } from './route';
@@ -45,7 +46,11 @@ interface MockResult {
 function makeChain(result: MockResult) {
   const chain = {
     select: jest.fn().mockReturnThis(),
+    not: jest.fn().mockReturnThis(),
+    in: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(),
     order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
     overrideTypes: jest.fn().mockResolvedValue(result),
     single: jest.fn().mockResolvedValue(result),
   };
@@ -109,6 +114,24 @@ describe('GET /api/code', () => {
   });
 });
 
+describe('GET /api/code query', () => {
+  it.each([
+    'scope=everything',
+    'project=22222222-2222-4222-8222-222222222222',
+    'ids=not-a-uuid',
+    'ids=11111111-1111-4111-8111-111111111111&scope=finished',
+    `ids=${Array.from({ length: 101 }, () => '11111111-1111-4111-8111-111111111111').join(',')}`,
+  ])('returns 400 for %s', async (query) => {
+    const mockSupabase = makeMockSupabase(TEST_USER, { data: [], error: undefined });
+    mockCreateClient.mockResolvedValue(mockSupabase as never);
+
+    const response = await GET(makeRequest(`http://localhost/api/code?${query}`), STUB_CONTEXT);
+
+    expect(response.status).toBe(400);
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/code (the gate)', () => {
   const VALID_BODY = { item_id: ITEM_ID, project_id: PROJECT_ID, epic_id: EPIC_ID };
 
@@ -154,6 +177,8 @@ describe('POST /api/code (the gate)', () => {
     const response = await POST(postRequest(VALID_BODY), STUB_CONTEXT);
 
     expect(response.status).toBe(201);
+    // The reply names its columns, so the new row comes back without the spec's text.
+    expect(mockSupabase._chain.select).toHaveBeenCalledWith(CODE_ITEM_COLUMNS);
     expect(mockSupabase.rpc).toHaveBeenCalledWith('enter_code_module', {
       p_item: ITEM_ID,
       p_project: PROJECT_ID,

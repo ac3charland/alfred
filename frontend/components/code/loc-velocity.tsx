@@ -3,6 +3,7 @@
 import * as React from 'react';
 
 import { BarLineChart, type BarLinePoint } from '@/components/atoms/bar-line-chart';
+import { Skeleton } from '@/components/atoms/skeleton';
 import { SurfaceCard } from '@/components/atoms/surface-card';
 import { useLocVelocity } from '@/lib/hooks/use-loc-velocity';
 import type { LocVelocityResponse, LocWeek } from '@/lib/types';
@@ -98,7 +99,7 @@ export function LocVelocity() {
     return (
       <SurfaceCard title={TITLE}>
         {/* Reserves the plot's height so the cards below don't jump when the series lands. */}
-        <div className="h-32 w-full animate-pulse rounded-md bg-border motion-reduce:animate-none" />
+        <Skeleton className="h-32 w-full" />
       </SurfaceCard>
     );
   }

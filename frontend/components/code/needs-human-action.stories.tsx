@@ -48,7 +48,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -62,7 +61,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-02T00:00:00Z',
   },
@@ -88,7 +86,6 @@ function story(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -136,7 +133,12 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={STORIES}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={EPICS}
+        initialStories={STORIES}
+        initialFinished={['all']}
+      >
         <div data-testid="needs-human-action-frame" className="w-[900px] bg-background">
           <Story />
         </div>

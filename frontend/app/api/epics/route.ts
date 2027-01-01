@@ -4,6 +4,7 @@ import { jsonError, jsonOk } from '@/lib/api/responses';
 import { createEpicSchema, listEpicsQuerySchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { getEpicList } from '@/lib/data/code';
+import { EPIC_COLUMNS } from '@/lib/data/code-columns';
 
 // ---------------------------------------------------------------------------
 // GET /api/epics — list epics, optionally filtered to one project (?project=)
@@ -37,6 +38,7 @@ export const POST = withSession(async (session, request) => {
 
   const { data, error } = await supabase
     .rpc('create_epic', { p_project: input.project_id, p_name: input.name })
+    .select(EPIC_COLUMNS)
     .single();
 
   if (error) {

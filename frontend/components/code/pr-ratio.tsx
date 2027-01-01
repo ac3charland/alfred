@@ -12,6 +12,7 @@ import {
 } from '@/components/atoms/dropdown-menu';
 import { IconButton } from '@/components/atoms/icon-button';
 import { RatioBar, type RatioSegment } from '@/components/atoms/ratio-bar';
+import { Skeleton } from '@/components/atoms/skeleton';
 import { SurfaceCard } from '@/components/atoms/surface-card';
 import { ViewLink } from '@/components/tasks/view-link';
 import { projectBoardHref } from '@/lib/code/board-links';
@@ -219,7 +220,7 @@ export function PrRatio() {
     return (
       <SurfaceCard title={TITLE} action={menu}>
         {/* Reserves the bar's height so the cards below don't jump when the counts land. */}
-        <div className="h-2.5 w-full animate-pulse rounded-full bg-border motion-reduce:animate-none" />
+        <Skeleton className="h-2.5 w-full rounded-full" />
       </SurfaceCard>
     );
   }

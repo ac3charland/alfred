@@ -10,6 +10,7 @@ import * as api from '@/lib/api-client';
 import { copyToClipboard } from '@/lib/clipboard';
 import { nextBlockedFrom } from '@/lib/code/blocked';
 import { storyBoardHref } from '@/lib/code/board-links';
+import { isFinished } from '@/lib/code/finished';
 import { type EpicLaunchPhase, LAUNCH_TARGET_STATE, type LaunchPhase } from '@/lib/code/launch';
 import {
   buildBugUrl,
@@ -36,12 +37,27 @@ import { assertNever } from '@/lib/stores/assert-never';
 import { createContextPair } from '@/lib/stores/create-context-pair';
 import { runOptimisticMutation } from '@/lib/stores/optimistic-mutation';
 import { useToastActions } from '@/lib/stores/toast-store';
+import {
+  ALL_PROJECTS,
+  type FinishedScope,
+  type LoadState,
+  type SeededSpecs,
+  type SpecEntry,
+  useCodeLoads,
+} from '@/lib/stores/use-code-loads';
 import { createClient } from '@/lib/supabase/client';
 import { deliveredColumns, joinWhenAuthenticated } from '@/lib/supabase/realtime';
-import { makeOptimisticEpic, makeOptimisticProject, makeOptimisticStory, tempId } from '@/lib/tree';
+import {
+  isTempId,
+  makeOptimisticEpic,
+  makeOptimisticProject,
+  makeOptimisticStory,
+  tempId,
+} from '@/lib/tree';
 import type {
   CodeFactoryState,
   CodeItem,
+  CodeItemReply,
   CodeSessionLink,
   CodeStory,
   Epic,
@@ -51,9 +67,10 @@ import type {
 
 /**
  * Code store — the source of truth for the Software Factory module (projects, epics,
- * code stories). Mirrors `folders-store` / `tasks-store`: mounted once at the (code)
- * layout and seeded from server reads (`lib/data/code.ts`); the board reads via hooks and
- * never fetches (see the data-flow skill). Mutations edit the seeded slices instantly and
+ * code stories). Mirrors `folders-store` / `tasks-store`: mounted once at the shell
+ * layout and seeded from server reads (`lib/data/code.ts`) with every OPEN story; components
+ * read via hooks (see the data-flow skill). Finished stories, and the text of a ticket's or
+ * epic's spec, are read when a screen first shows them (`use-code-loads.ts`). Mutations edit the seeded slices instantly and
  * reconcile with the server row(s), rolling back on error.
  *
  * Cross-module note (the gate): since ALF-27 the CodeProvider is seeded once at the shared
@@ -456,14 +473,24 @@ export interface CodeActions {
    */
   moveStoryInProject: (ref: string, toTop: boolean) => void;
   /**
-   * Refetch every code story from the server and reconcile the STATUS fields (`factory_state`
+   * Read one scope's finished stories (a project id, or `'all'`) and add the ones the store lacks.
+   * Once per scope: a loaded or loading scope is not asked again, and a failed one is.
+   */
+  loadFinished: (scope: FinishedScope) => Promise<void>;
+  /** Read a ticket's spec snapshot and recorded sessions, unless that spec version is cached. */
+  loadStoryDetail: (ref: string) => Promise<void>;
+  /** Read an epic's spec snapshot, unless that version is cached. */
+  loadEpicSpec: (id: string) => Promise<void>;
+  /**
+   * Refetch the open code stories from the server and reconcile the STATUS fields (`factory_state`
    * plus the companions that move with it, the Worker-written spec and PR columns included — see
    * `codeStoryStatusPatch`) onto the stories already held, keyed by `item_id`. Fired on navigation
    * to a project board or the Backlog (ALF-69) so a status that drifted while this tab sat idle —
    * a realtime UPDATE dropped by a stale connection, or a move that landed while backgrounded —
    * reconciles the moment the user lands on a code view. Patches only statuses (not
-   * title/priority/notes) and only rows present in the store (the race rule), mirroring the
-   * realtime UPDATE path; a failed fetch is swallowed, leaving the current data as-is.
+   * title/priority/notes) on held rows and inserts any open story the tab lacks; a held open
+   * story the reply leaves out has finished elsewhere, so it is asked for by id. A failed fetch
+   * is swallowed, leaving the current data as-is.
    */
   refreshStatuses: () => Promise<void>;
 }
@@ -489,8 +516,25 @@ type CodeAction =
   | { type: 'replaceStory'; itemId: string; story: CodeStory }
   | { type: 'patchStory'; itemId: string; patch: Partial<CodeStory> }
   | { type: 'removeStory'; itemId: string }
+  | { type: 'landMissing'; stories: CodeStory[] }
+  | { type: 'reconcileStories'; stories: CodeStory[]; insertMissing: boolean }
+  | { type: 'landSessions'; sessions: CodeSessionLink[] }
   | { type: 'landSession'; change: CodeSessionChange }
   | { type: 'dropSession'; sessionId: string | undefined };
+
+/**
+ * The read rows a tab lacks. A create still unanswered here is held under a temporary id, so the
+ * saved row it made is matched by epic and title and left for the reply to bring in.
+ */
+function unheld(held: CodeStory[], read: CodeStory[]): CodeStory[] {
+  const ids = new Set(held.map((s) => s.item_id));
+  const creating = held.filter((s) => s.item_id !== null && isTempId(s.item_id));
+  return read.filter(
+    (story) =>
+      !ids.has(story.item_id) &&
+      !creating.some((s) => s.epic_id === story.epic_id && s.title === story.title),
+  );
+}
 
 /**
  * Pure reducer over the code slices. Each `replace`/`patch`/`remove` is keyed by id
@@ -536,9 +580,17 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
       return { ...state, stories: [...state.stories, action.story] };
     }
     case 'replaceStory': {
+      // A refresh may have inserted the saved row before its create's own reply landed: drop that
+      // copy, so the reply leaves one card.
+      const held = state.stories.some((s) => s.item_id === action.itemId);
+      const stories = held
+        ? state.stories.filter(
+            (s) => s.item_id === action.itemId || s.item_id !== action.story.item_id,
+          )
+        : state.stories;
       return {
         ...state,
-        stories: state.stories.map((s) => (s.item_id === action.itemId ? action.story : s)),
+        stories: stories.map((s) => (s.item_id === action.itemId ? action.story : s)),
       };
     }
     case 'patchStory': {
@@ -551,6 +603,25 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
     }
     case 'removeStory': {
       return { ...state, stories: state.stories.filter((s) => s.item_id !== action.itemId) };
+    }
+    case 'landMissing': {
+      // A read only adds: a held row is at least as fresh, and may have a write in flight.
+      const missing = unheld(state.stories, action.stories);
+      return missing.length === 0 ? state : { ...state, stories: [...state.stories, ...missing] };
+    }
+    case 'reconcileStories': {
+      const fresh = new Map(action.stories.map((s) => [s.item_id, s]));
+      const stories = state.stories.map((s) => {
+        const next = fresh.get(s.item_id);
+        return next === undefined ? s : { ...s, ...codeStoryStatusPatch(next) };
+      });
+      if (!action.insertMissing) return { ...state, stories };
+      return { ...state, stories: [...stories, ...unheld(state.stories, action.stories)] };
+    }
+    case 'landSessions': {
+      let sessions = state.sessions;
+      for (const session of action.sessions) sessions = landSessionChange(sessions, session);
+      return { ...state, sessions };
     }
     case 'landSession': {
       return { ...state, sessions: landSessionChange(state.sessions, action.change) };
@@ -570,7 +641,7 @@ export function codeReducer(state: CodeState, action: CodeAction): CodeState {
  * write path) and the realtime subscription (out-of-band Worker writes) patch a story through
  * this one mapping. Pure and exported so it's unit-testable on its own.
  */
-export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
+export function codeItemToStoryPatch(row: CodeItemReply): Partial<CodeStory> {
   return {
     ref: row.ref,
     ref_number: row.ref_number,
@@ -578,7 +649,6 @@ export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
     lane: row.lane,
     spec_path: row.spec_path,
     spec_sha: row.spec_sha,
-    spec_markdown: row.spec_markdown,
     refinement_pr_url: row.refinement_pr_url,
     implementation_pr_url: row.implementation_pr_url,
     blocked_reason: row.blocked_reason,
@@ -591,7 +661,7 @@ export function codeItemToStoryPatch(row: CodeItem): Partial<CodeStory> {
 }
 
 /** Reconcile the optimistic story with the server sidecar (real ref/ref_number/state). */
-function reconcileStory(optimistic: CodeStory, saved: CodeItem): CodeStory {
+function reconcileStory(optimistic: CodeStory, saved: CodeItemReply): CodeStory {
   return { ...optimistic, ...codeItemToStoryPatch(saved) };
 }
 
@@ -619,21 +689,35 @@ const { StateContext: CodeSessionsContext, useStateValue: useSessionsValue } = c
   never
 >('a CodeProvider');
 
-/** The provider's default for a mount that seeds no sessions (stable, so it never re-seeds). */
+// Load states have contexts of their own, so a spec landing doesn't re-render the board.
+const CodeFinishedContext = React.createContext<ReadonlyMap<FinishedScope, LoadState> | undefined>(
+  undefined,
+);
+const CodeSpecsContext = React.createContext<ReadonlyMap<string, SpecEntry> | undefined>(undefined);
+
+/** The provider's defaults for a mount that seeds none (stable, so nothing re-seeds). */
 const NO_SESSIONS: CodeSessionLink[] = [];
+const NO_SCOPES: readonly FinishedScope[] = [];
+const NO_SPECS: SeededSpecs = {};
 
 export function CodeProvider({
   initialProjects,
   initialEpics,
   initialStories,
   initialSessions = NO_SESSIONS,
+  initialFinished = NO_SCOPES,
+  initialSpecs = NO_SPECS,
   children,
 }: {
   initialProjects: Project[];
   initialEpics: Epic[];
   initialStories: CodeStory[];
-  /** The recorded sessions the story detail links (the shell layout seeds them). */
+  /** Recorded sessions already in hand; otherwise they arrive with each ticket's detail. */
   initialSessions?: CodeSessionLink[] | undefined;
+  /** The scopes whose finished stories `initialStories` already holds. */
+  initialFinished?: readonly FinishedScope[] | undefined;
+  /** Spec snapshots already in hand. */
+  initialSpecs?: SeededSpecs | undefined;
   children: React.ReactNode;
 }) {
   const [state, dispatch] = React.useReducer(codeReducer, {
@@ -646,10 +730,25 @@ export function CodeProvider({
   // Latest state, readable inside the stable action closures so they can capture
   // pre-mutation rows for rollback without going stale (synced via an effect, not a
   // render-body write — actions fire from user events after commit, so it's current).
+  // A layout effect, so it is current before any child's effect asks an action for a row that
+  // landed in the same commit.
   const stateRef = React.useRef(state);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  const landFinished = React.useCallback((stories: CodeStory[]) => {
+    dispatch({ type: 'landMissing', stories });
+  }, []);
+  const landDetailSessions = React.useCallback((sessions: CodeSessionLink[]) => {
+    dispatch({ type: 'landSessions', sessions });
+  }, []);
+  const { finished, specs, loadFinished, loadSpec, loadDetail } = useCodeLoads({
+    initialFinished,
+    initialSpecs,
+    onStories: landFinished,
+    onSessions: landDetailSessions,
+  });
 
   const { showToast } = useToastActions();
   // The stable (`[]`) action closures surface a failed write as a toast (ALF-33). They can't
@@ -687,9 +786,9 @@ export function CodeProvider({
   // `code_items` table (you can't subscribe to the `v_code_stories` view the board reads)
   // and feed each UPDATE through the SAME sidecar→story projection the reconcile uses, less any
   // column the payload left out (an unchanged TOASTed spec arrives absent — `deliveredColumns`).
-  // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule), so a change
-  // for a story this tab doesn't hold — or one already removed — is harmlessly ignored, and
-  // an echo of the user's own optimistic write re-applies identical values (idempotent) — except
+  // `patchStory` is keyed by `item_id` and a no-op when absent (the race rule). An open story
+  // this tab doesn't hold is read by id and inserted; a finished one is ignored (a respace
+  // touches every row). An echo of the user's own optimistic write re-applies identical values (idempotent) — except
   // a `priority` echo, which can trail a later click and so waits out the pending priority
   // writes (`landServerPatch`, ALF-250).
   React.useEffect(() => {
@@ -710,6 +809,21 @@ export function CodeProvider({
       if (!document.hidden) restoreTitle();
     };
 
+    /**
+     * An open story this tab lacks (one reopened, or created elsewhere): read it and add it. A
+     * second UPDATE can arrive mid-read, so a reply for a row now held still brings its status.
+     */
+    const landUnheld = async (itemId: string) => {
+      try {
+        const stories = await api.listCodeByIds([itemId]);
+        deploymentGate.land(() => {
+          dispatch({ type: 'reconcileStories', stories, insertMissing: true });
+        });
+      } catch {
+        // Silent: the next navigation's refresh picks it up.
+      }
+    };
+
     const handleUpdate = (payload: RealtimePostgresUpdatePayload<CodeItem>) => {
       const row = payload.new;
       // Compute the prior state BEFORE dispatching: a real external move is one whose stored
@@ -718,6 +832,7 @@ export function CodeProvider({
       // reasoning that keeps the board stable (no flicker, no double notification).
       const previous = stateRef.current.stories.find((story) => story.item_id === row.item_id);
       const changedState = previous !== undefined && previous.factory_state !== row.factory_state;
+      if (previous === undefined && !isFinished(row.factory_state)) void landUnheld(row.item_id);
       landServerPatch(
         dispatch,
         priorityBookRef.current,
@@ -761,7 +876,6 @@ export function CodeProvider({
         patch: deliveredColumns({
           spec_path: row.spec_path,
           spec_sha: row.spec_sha,
-          spec_markdown: row.spec_markdown,
           refinement_pr_url: row.refinement_pr_url,
         }),
       });
@@ -908,7 +1022,7 @@ export function CodeProvider({
       }, PRIORITY_SYNC_DEBOUNCE_MS);
     }
 
-    function sendPriorityWrite(write: PriorityWrite): Promise<CodeItem[]> {
+    function sendPriorityWrite(write: PriorityWrite): Promise<CodeItemReply[]> {
       switch (write.kind) {
         case 'reorder': {
           return api.reorderCode(write.ref, write.neighbourRef);
@@ -932,7 +1046,7 @@ export function CodeProvider({
       book.draining = true;
       try {
         for (let write = book.queue.shift(); write !== undefined; write = book.queue.shift()) {
-          let rows: CodeItem[];
+          let rows: CodeItemReply[];
           try {
             rows = await sendPriorityWrite(write);
           } catch {
@@ -1110,6 +1224,25 @@ export function CodeProvider({
     }
 
     return {
+      loadFinished,
+      loadStoryDetail(ref) {
+        const story = stateRef.current.stories.find((s) => s.ref === ref);
+        // A card still being created has no saved row to ask about.
+        if (story?.item_id == null || isTempId(story.item_id)) return Promise.resolve();
+        return loadDetail(story.item_id, ref, story.spec_sha);
+      },
+      loadEpicSpec(id) {
+        const epic = stateRef.current.epics.find((e) => e.id === id);
+        if (epic === undefined || isTempId(id)) return Promise.resolve();
+        return loadSpec({
+          id,
+          sha: epic.spec_sha,
+          fetch: async () => {
+            const spec = await api.fetchEpicSpec(id);
+            return { sha: spec.spec_sha, text: spec.spec_markdown };
+          },
+        });
+      },
       async createProject(input) {
         const optimistic = makeOptimisticProject(input);
         dispatch({ type: 'insertProject', project: optimistic });
@@ -1573,8 +1706,9 @@ export function CodeProvider({
         const target = stories.find((s) => s.ref === ref);
         const itemId = target?.item_id ?? null;
         if (target === undefined || itemId === null) return;
-        // Compute the optimistic extreme over the OTHER stories — exactly what the RPC does
-        // (min-1 to jump to the top, max+1 to the bottom) — so the row re-sorts immediately.
+        // Compute the optimistic extreme over the OTHER held stories, as the RPC does over all of
+        // them (min-1 to the top, max+1 to the bottom), so the row re-sorts immediately. Unloaded
+        // finished ranks can move the number, never the order among loaded rows.
         const priorities = stories.filter((s) => s.item_id !== itemId).map((s) => s.priority ?? 0);
         // Mirror the RPC's `coalesce(min/max(priority), 0) ± 1` (0 when this is the only story).
         const extreme =
@@ -1597,28 +1731,29 @@ export function CodeProvider({
         queueJump('moveInProject', ref, toTop, { itemId, before: target.priority });
       },
       async refreshStatuses() {
-        let stories: CodeStory[];
         try {
-          stories = await api.listCode();
+          const open = await api.listCode();
+          const openIds = new Set(open.map((story) => story.item_id));
+          // A held open story the reply leaves out has finished elsewhere.
+          const left = stateRef.current.stories.flatMap((story) =>
+            story.item_id === null ||
+            isTempId(story.item_id) ||
+            isFinished(story.factory_state) ||
+            openIds.has(story.item_id)
+              ? []
+              : [story.item_id],
+          );
+          dispatch({ type: 'reconcileStories', stories: open, insertMissing: true });
+          if (left.length === 0) return;
+          const stragglers = await api.listCodeByIds(left);
+          dispatch({ type: 'reconcileStories', stories: stragglers, insertMissing: false });
         } catch {
           // A background reconcile fired by navigation — on failure keep the seeded/realtime
           // data as-is and stay silent (no rollback, no toast); the next navigation retries.
-          return;
-        }
-        for (const story of stories) {
-          // The view row is all-nullable; skip any without an `item_id` (the patch key). A row
-          // absent from this tab's store is a no-op patch (the race rule), so a story created on
-          // another device is ignored here — this reconciles STATUSES of stories already held.
-          if (story.item_id === null) continue;
-          dispatch({
-            type: 'patchStory',
-            itemId: story.item_id,
-            patch: codeStoryStatusPatch(story),
-          });
         }
       },
     };
-  }, []);
+  }, [loadFinished, loadSpec, loadDetail]);
 
   return (
     <CodeActionsContext.Provider value={actions}>
@@ -1626,7 +1761,9 @@ export function CodeProvider({
         <CodeEpicsContext.Provider value={state.epics}>
           <CodeStoriesContext.Provider value={state.stories}>
             <CodeSessionsContext.Provider value={state.sessions}>
-              {children}
+              <CodeFinishedContext.Provider value={finished}>
+                <CodeSpecsContext.Provider value={specs}>{children}</CodeSpecsContext.Provider>
+              </CodeFinishedContext.Provider>
             </CodeSessionsContext.Provider>
           </CodeStoriesContext.Provider>
         </CodeEpicsContext.Provider>
@@ -1764,8 +1901,10 @@ function byRecentlyUpdatedDesc(a: CodeStory, b: CodeStory): number {
  * The priority that lands a story at the top of `projectId` (ALF-110) WITHOUT displacing any
  * other project's stories that already rank better: the midpoint between the project's current
  * best OUTSTANDING priority and whichever OTHER story sits just above it. Mirrors
- * `top_of_project_priority`'s SQL exactly, so the optimistic card sorts to the same slot the
- * server reconciles to. Only outstanding stories count toward the project's top (ALF-120) — a
+ * `top_of_project_priority`'s SQL over the stories this tab holds: with finished ones not loaded
+ * the interim number can differ from the server's, but never its order among the loaded rows (an
+ * unheld rank can only sit in the same gap, or beyond the same extreme), and the reply then lands
+ * the true rank. Only outstanding stories count toward the project's top (ALF-120) — a
  * done/abandoned story keeps its priority but is hidden from the Backlog, so counting it would
  * drag a new story past other projects' visible work up to the global top (the ALF-120 bug). The
  * midpoint anchor still ranges over ALL stories so the inserted priority never collides with a
@@ -1787,8 +1926,9 @@ function topOfProjectPriority(stories: CodeStory[], projectId: string): number {
 
 /**
  * The priority that jumps `itemId` to the top (`toTop`) or bottom of ITS OWN PROJECT (ALF-110),
- * mirroring `move_code_priority_in_project`'s midpoint math exactly, over every OTHER story
- * (excluding the moved one, like the RPC's `ref <> p_ref`). The project extreme is taken over
+ * mirroring `move_code_priority_in_project`'s midpoint math over every OTHER story this tab holds
+ * (excluding the moved one, like the RPC's `ref <> p_ref`). Unloaded finished stories can make the
+ * interim number differ from the server's, never the order among loaded rows. The project extreme is taken over
  * OUTSTANDING stories only (ALF-120) — a hidden done/abandoned story must not define the top/
  * bottom of the project — while the midpoint anchor still ranges over all other stories.
  */
@@ -1820,7 +1960,7 @@ function projectMovePriority(
 
 /** The outstanding factory states the Backlog shows by default — everything but done/abandoned. */
 function isBacklogOutstanding(state: CodeFactoryState | null): boolean {
-  return state !== 'done' && state !== 'abandoned';
+  return !isFinished(state);
 }
 
 /** Every story under an epic, across all lanes and the abandoned bucket (for the epic-rank key). */
@@ -1996,6 +2136,86 @@ export function useStoryRankFlags(story: CodeStory | null): StoryRankFlags {
       isBacklogBottom: own >= Math.max(...all),
     };
   }, [stories, story]);
+}
+
+/**
+ * Load the finished stories of `scopes` (project ids, or `'all'`) and say where that stands.
+ * Naming none asks for nothing and reads as loaded. A scope not yet asked for reads as loading,
+ * so a server-rendered screen shows placeholders rather than a false zero.
+ */
+export function useFinishedStories(scopes: readonly FinishedScope[]): {
+  status: LoadState;
+  retry: () => void;
+} {
+  const finished = React.useContext(CodeFinishedContext);
+  if (finished === undefined) {
+    throw new Error('useFinishedStories must be used within a CodeProvider');
+  }
+  const { loadFinished } = useCodeActions();
+  const key = scopes.join(',');
+  const retry = React.useCallback(() => {
+    for (const scope of key === '' ? [] : key.split(',')) void loadFinished(scope);
+  }, [key, loadFinished]);
+  React.useEffect(retry, [retry]);
+
+  const everything = finished.get(ALL_PROJECTS);
+  const states = new Set(
+    scopes.map((scope) =>
+      everything === 'loaded' ? 'loaded' : (finished.get(scope) ?? everything ?? 'loading'),
+    ),
+  );
+  let status: LoadState = 'loaded';
+  if (states.has('loading')) status = 'loading';
+  else if (states.has('failed')) status = 'failed';
+  return { status, retry };
+}
+
+export interface SpecLoad {
+  status: LoadState;
+  /** The snapshot, or null when there is none to show. */
+  text: string | null;
+  retry: () => void;
+}
+
+/** Where a row's spec stands: an older text stays up while (or if) its newer version loads. */
+function useSpecEntry(
+  id: string | null,
+  sha: string | null,
+  specPath: string | null,
+  retry: () => void,
+): SpecLoad {
+  const specs = React.useContext(CodeSpecsContext);
+  if (specs === undefined) throw new Error('A spec hook must be used within a CodeProvider');
+  // No recorded spec: there is no text to wait for, whatever the request (for sessions) does.
+  if (specPath === null) return { status: 'loaded', text: null, retry };
+  const entry = id === null ? undefined : specs.get(id);
+  const data = entry?.data;
+  if (data !== undefined && (data.text !== null || data.shas.includes(sha))) {
+    return { status: 'loaded', text: data.text, retry };
+  }
+  return { status: entry?.status ?? 'loading', text: null, retry };
+}
+
+/** A ticket's spec, loading it (with its sessions) when the ticket is shown or its spec changes. */
+export function useStorySpec(story: CodeStory): SpecLoad {
+  const { loadStoryDetail } = useCodeActions();
+  const { ref, spec_sha: sha } = story;
+  const load = React.useCallback(() => {
+    if (ref !== null && ref !== '') void loadStoryDetail(ref);
+  }, [ref, loadStoryDetail]);
+  React.useEffect(load, [load, sha]);
+  return useSpecEntry(story.item_id, sha, story.spec_path, load);
+}
+
+/** An epic's spec, loading it when shown or changed. */
+export function useEpicSpec(epic: Epic): SpecLoad {
+  const { loadEpicSpec } = useCodeActions();
+  const { id, spec_sha: sha } = epic;
+  const load = React.useCallback(() => {
+    void loadEpicSpec(id);
+  }, [id, loadEpicSpec]);
+  React.useEffect(load, [load, sha]);
+  return useSpecEntry(id, sha, epic.spec_path, load);
 }
 
 /** Read the code mutation actions (the gate / ProjectNav `+`). Throws outside a CodeProvider. */

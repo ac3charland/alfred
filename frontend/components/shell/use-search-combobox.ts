@@ -10,10 +10,11 @@ import {
   optionDomId,
 } from '@/components/shell/search-results';
 import { useNavigateToTask } from '@/lib/hooks/use-navigate-to-task';
-import { useCodeStories } from '@/lib/stores/code-store';
+import { useCodeStories, useFinishedStories } from '@/lib/stores/code-store';
 import { useFolders } from '@/lib/stores/folders-store';
 import { useSearch, useSearchActions } from '@/lib/stores/search-store';
 import { useTasks } from '@/lib/stores/tasks-store';
+import { ALL_PROJECTS, type LoadState } from '@/lib/stores/use-code-loads';
 import { useWikiPages } from '@/lib/stores/wiki-store';
 
 /**
@@ -36,6 +37,8 @@ export interface SearchCombobox {
   setActiveIndex: (index: number) => void;
   setQuery: (query: string) => void;
   setShowCompleted: (showCompleted: boolean) => void;
+  /** Where the finished stories "Show completed" searches stand; `loaded` when not asked for. */
+  history: { status: LoadState; retry: () => void };
   select: (result: SearchResult) => void;
   handleKeyDown: (event_: React.KeyboardEvent<HTMLInputElement>) => void;
 }
@@ -62,6 +65,8 @@ export function useSearchCombobox({
   const pages = useWikiPages();
   const navigateToTask = useNavigateToTask();
   const [activeIndex, setActiveIndex] = React.useState(0);
+  // Searching completed work needs every project's finished stories, once there is something typed.
+  const history = useFinishedStories(showCompleted && query.trim() !== '' ? [ALL_PROJECTS] : []);
 
   const results = React.useMemo(
     () => buildResults(query, tasks, stories, folders, showCompleted, pages),
@@ -136,6 +141,7 @@ export function useSearchCombobox({
     setActiveIndex,
     setQuery,
     setShowCompleted,
+    history,
     select,
     handleKeyDown,
   };

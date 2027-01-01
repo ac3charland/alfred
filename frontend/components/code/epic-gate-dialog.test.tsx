@@ -68,7 +68,6 @@ const CONVERTED: api.ConvertedEpic = {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-02T00:00:00Z',
   },
@@ -80,7 +79,12 @@ function renderEpicGate(overrides: Partial<React.ComponentProps<typeof EpicGateD
   const onOpenChange = overrides.onOpenChange ?? jest.fn();
   render(
     <ToastProvider>
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <EpicGateDialog
           open
           onOpenChange={onOpenChange}

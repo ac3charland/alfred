@@ -204,6 +204,7 @@ const withProviders: Decorator = (Story, { parameters }) => {
         initialProjects={PROJECTS}
         initialEpics={[]}
         initialStories={seeded.map(({ story }) => story)}
+        initialFinished={['all']}
       >
         <ReaderDocsProvider initialDocs={seeded.map(({ doc }) => doc)}>
           <div

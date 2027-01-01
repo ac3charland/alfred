@@ -5,6 +5,7 @@ import { jsonError, jsonOk } from '@/lib/api/responses';
 import { updateEpicSchema } from '@/lib/api/schemas';
 import { mapSupabaseError } from '@/lib/api/supabase-errors';
 import { toUpdatePayload } from '@/lib/api/updates';
+import { EPIC_COLUMNS } from '@/lib/data/code-columns';
 import type { EpicUpdate } from '@/lib/types';
 
 // ---------------------------------------------------------------------------
@@ -33,7 +34,7 @@ export const PATCH = withSession(
       .from('epics')
       .update(updates)
       .eq('id', id)
-      .select()
+      .select(EPIC_COLUMNS)
       .single();
 
     if (error) {

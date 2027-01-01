@@ -71,7 +71,6 @@ const ALFRED_EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -88,7 +87,6 @@ function makeStory(ref: string, projectId: string, priority: number): CodeStory 
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,

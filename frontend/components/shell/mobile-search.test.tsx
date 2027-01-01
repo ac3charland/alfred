@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import { MobileSearch } from '@/components/shell/mobile-search';
 import { ALFRED_FOCUS_ITEM_EVENT } from '@/components/tasks/alfred-link';
+import * as api from '@/lib/api-client';
 import { SearchProvider } from '@/lib/stores/search-store';
 import { renderWithProviders } from '@/lib/test-utils';
 import type { CodeStory, Item, WikiPageIndexRow } from '@/lib/types';
@@ -60,7 +61,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -321,6 +321,25 @@ describe('MobileSearch on a narrow viewport', () => {
     expect(screen.getByRole('dialog', { name: 'Search' })).toBeInTheDocument();
     expect(input).toHaveValue('firewall');
     expect(within(dialog).getByRole('option', { name: /Firewall triage UI/ })).toBeInTheDocument();
+  });
+
+  it('claims no count while finished stories are still to be searched', async () => {
+    jest.spyOn(api, 'listFinishedCode').mockReturnValue(new Promise(() => {}));
+    const user = userEvent.setup();
+    renderWithProviders(
+      <SearchProvider>
+        <MobileSearch />
+      </SearchProvider>,
+      { finished: [] },
+    );
+    const dialog = await openSheet(user);
+    await user.keyboard('history');
+    expect(within(dialog).getByText('0 results')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Show completed' }));
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Loading finished stories…');
+    expect(within(dialog).queryByText('0 results')).not.toBeInTheDocument();
   });
 
   it('opens the sheet on Ctrl/⌘P, claiming the key from the browser', async () => {

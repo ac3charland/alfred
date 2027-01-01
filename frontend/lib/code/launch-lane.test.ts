@@ -43,7 +43,6 @@ const STORY: CodeStory = {
   lane: 'human',
   spec_path: 'docs/specs/ALF-42.html',
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   implementation_pr_url: null,
   blocked_reason: null,
@@ -79,7 +78,6 @@ const EPIC: Epic = {
   created_at: '2025-01-01T00:00:00Z',
   spec_path: 'docs/specs/epics/ALF-12.html',
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
 };
 

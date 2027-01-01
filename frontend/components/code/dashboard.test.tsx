@@ -51,7 +51,6 @@ function makeStory(index: number, state: CodeFactoryState, priority: number): Co
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -155,5 +154,19 @@ describe('Dashboard', () => {
 
     expect(screen.queryByText('Lines changed per week')).not.toBeInTheDocument();
     expect(screen.queryByText('PRs merged in the last 7 days')).not.toBeInTheDocument();
+  });
+});
+
+describe('Dashboard and the finished stories', () => {
+  it('needs none of them, so it asks for none and holds no place', async () => {
+    mockGetPrRatio.mockResolvedValue(undefined);
+    mockGetLocVelocity.mockResolvedValue({ status: 'unconfigured' });
+
+    renderWithProviders(<Dashboard />, { projects: [PROJECT], stories: [], finished: [] });
+    await waitFor(() => {
+      expect(mockGetLocVelocity).toHaveBeenCalled();
+    });
+
+    expect(jest.mocked(api.listFinishedCode)).not.toHaveBeenCalled();
   });
 });

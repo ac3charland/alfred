@@ -68,7 +68,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -108,6 +107,7 @@ function renderGate(
         initialProjects={seed.projects ?? [PROJECT]}
         initialEpics={seed.epics ?? [EPIC]}
         initialStories={[]}
+        initialFinished={['all']}
       >
         <GateDialog
           open

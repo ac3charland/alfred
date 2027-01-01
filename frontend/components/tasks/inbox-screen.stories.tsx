@@ -35,7 +35,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -46,7 +45,12 @@ const EPICS: Epic[] = [
  * code store, so it needs the project + epic lists.
  */
 const withCodeProvider: Decorator = (Story) => (
-  <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={[]}>
+  <CodeProvider
+    initialProjects={PROJECTS}
+    initialEpics={EPICS}
+    initialStories={[]}
+    initialFinished={['all']}
+  >
     <Story />
   </CodeProvider>
 );

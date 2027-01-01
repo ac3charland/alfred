@@ -40,10 +40,11 @@ import type {
   UpdateReaderPublicationInput,
   UpsertHabitEntryInput,
 } from '@/lib/api/schemas';
+import { CODE_IDS_MAX } from '@/lib/api/schemas';
 import { deploymentGate } from '@/lib/deployment';
 import type {
   CodeFactoryState,
-  CodeItem,
+  CodeItemReply,
   CodeStory,
   CommCorrection,
   CommHandle,
@@ -54,6 +55,7 @@ import type {
   DigestPause,
   DocActionItemsResult,
   Epic,
+  EpicSpecText,
   Folder,
   FurtherReadingSendResult,
   Habit,
@@ -64,11 +66,13 @@ import type {
   Project,
   ProjectDocBody,
   ProjectDocListItem,
+  ProjectDocRow,
   ReaderCandidate,
   ReaderHealthSnapshot,
   ReaderPostListItem,
   ReaderPublication,
   ReaderPublicationListItem,
+  StoryDetail,
   WeeklyPlan,
   WikiIngestPull,
   WikiPageBody,
@@ -366,8 +370,41 @@ export function updateEpic(id: string, input: UpdateEpicInput): Promise<Epic> {
   });
 }
 
+/** The open stories, without spec text. */
 export function listCode(): Promise<CodeStory[]> {
   return apiRequest<CodeStory[]>('/api/code');
+}
+
+/** The done and abandoned stories, of one project when named. */
+export function listFinishedCode(projectId?: string): Promise<CodeStory[]> {
+  const project = projectId === undefined ? '' : `&project=${encodeURIComponent(projectId)}`;
+  return apiRequest<CodeStory[]>(`/api/code?scope=finished${project}`);
+}
+
+/** The named stories in whatever state they are, asked for a route's limit at a time. */
+export async function listCodeByIds(ids: readonly string[]): Promise<CodeStory[]> {
+  const chunks: string[][] = [];
+  for (let start = 0; start < ids.length; start += CODE_IDS_MAX) {
+    chunks.push(ids.slice(start, start + CODE_IDS_MAX));
+  }
+  const rows = await Promise.all(
+    chunks.map((chunk) =>
+      apiRequest<CodeStory[]>(
+        `/api/code?ids=${chunk.map((id) => encodeURIComponent(id)).join(',')}`,
+      ),
+    ),
+  );
+  return rows.flat();
+}
+
+/** One ticket's spec snapshot and recorded sessions. */
+export function fetchStoryDetail(ref: string): Promise<StoryDetail> {
+  return apiRequest<StoryDetail>(`/api/code/${encodeURIComponent(ref)}/detail`);
+}
+
+/** One epic's spec snapshot. */
+export function fetchEpicSpec(id: string): Promise<EpicSpecText> {
+  return apiRequest<EpicSpecText>(`/api/epics/${encodeURIComponent(id)}/spec`);
 }
 
 /**
@@ -383,8 +420,8 @@ export function enterCodeModule(
   projectId: string,
   epicId: string,
   requiresRefinement: boolean,
-): Promise<CodeItem> {
-  return apiRequest<CodeItem>('/api/code', {
+): Promise<CodeItemReply> {
+  return apiRequest<CodeItemReply>('/api/code', {
     method: 'POST',
     body: JSON.stringify({
       item_id: itemId,
@@ -411,8 +448,8 @@ export function createCodeStory(
   title: string,
   notes: string | null,
   requiresRefinement: boolean,
-): Promise<CodeItem> {
-  return apiRequest<CodeItem>('/api/code', {
+): Promise<CodeItemReply> {
+  return apiRequest<CodeItemReply>('/api/code', {
     method: 'POST',
     body: JSON.stringify({
       title,
@@ -427,7 +464,7 @@ export function createCodeStory(
 /** The result of an epic conversion: the created epic plus its story sidecars in display order. */
 export interface ConvertedEpic {
   epic: Epic;
-  stories: CodeItem[];
+  stories: CodeItemReply[];
 }
 
 /**
@@ -461,7 +498,7 @@ export function updateCodeState(
   ref: string,
   factoryState: CodeFactoryState,
   extra: UpdateCodeStateExtra = {},
-): Promise<CodeItem> {
+): Promise<CodeItemReply> {
   const body: {
     factory_state: CodeFactoryState;
     blocked_reason?: string | null;
@@ -471,7 +508,7 @@ export function updateCodeState(
   };
   if (extra.blocked_reason !== undefined) body.blocked_reason = extra.blocked_reason;
   if (extra.requires_refinement !== undefined) body.requires_refinement = extra.requires_refinement;
-  return apiRequest<CodeItem>(`/api/code/${encodeURIComponent(ref)}`, {
+  return apiRequest<CodeItemReply>(`/api/code/${encodeURIComponent(ref)}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   });
@@ -482,8 +519,8 @@ export function updateCodeState(
  * `epic_id` by ref and returns the updated `code_items` row. A named, intent-revealing
  * helper (like `moveToInbox`) rather than overloading `updateCodeState`.
  */
-export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItem> {
-  return apiRequest<CodeItem>(`/api/code/${encodeURIComponent(ref)}`, {
+export function moveCodeEpic(ref: string, epicId: string): Promise<CodeItemReply> {
+  return apiRequest<CodeItemReply>(`/api/code/${encodeURIComponent(ref)}`, {
     method: 'PATCH',
     body: JSON.stringify({ epic_id: epicId }),
   });
@@ -501,8 +538,8 @@ const PRIORITY_WRITE_TIMEOUT_MS = 15_000;
  * `unique(priority)` index never sees a transient duplicate — and returns the two updated
  * `code_items` rows, which the store reconciles via `codeItemToStoryPatch`.
  */
-export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
-  const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/reorder', {
+export async function reorderCode(a: string, b: string): Promise<CodeItemReply[]> {
+  const { rows } = await apiRequest<{ rows: CodeItemReply[] }>('/api/code/reorder', {
     method: 'POST',
     signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
     body: JSON.stringify({ a, b }),
@@ -516,8 +553,8 @@ export async function reorderCode(a: string, b: string): Promise<CodeItem[]> {
  * RPC behind `/api/code/move` — a single-row UPDATE to just beyond the current extreme — and
  * returns the updated `code_items` row, which the store reconciles via `codeItemToStoryPatch`.
  */
-export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]> {
-  const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move', {
+export async function moveCode(ref: string, toTop: boolean): Promise<CodeItemReply[]> {
+  const { rows } = await apiRequest<{ rows: CodeItemReply[] }>('/api/code/move', {
     method: 'POST',
     signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
     body: JSON.stringify({ ref, to_top: toTop }),
@@ -532,8 +569,8 @@ export async function moveCode(ref: string, toTop: boolean): Promise<CodeItem[]>
  * `/api/code/move-project` and returns the updated `code_items` row, reconciled the same way as
  * `moveCode`.
  */
-export async function moveCodeInProject(ref: string, toTop: boolean): Promise<CodeItem[]> {
-  const { rows } = await apiRequest<{ rows: CodeItem[] }>('/api/code/move-project', {
+export async function moveCodeInProject(ref: string, toTop: boolean): Promise<CodeItemReply[]> {
+  const { rows } = await apiRequest<{ rows: CodeItemReply[] }>('/api/code/move-project', {
     method: 'POST',
     signal: AbortSignal.timeout(PRIORITY_WRITE_TIMEOUT_MS),
     body: JSON.stringify({ ref, to_top: toTop }),
@@ -933,8 +970,8 @@ export function fetchReaderDocBody(id: string): Promise<ProjectDocBody> {
 }
 
 /** Mark a document read or unread, note that it was opened, or queue its summary again. */
-export function patchReaderDoc(id: string, body: PatchReaderDocInput): Promise<ProjectDocListItem> {
-  return apiRequest<ProjectDocListItem>(`/api/reader/docs/${id}`, {
+export function patchReaderDoc(id: string, body: PatchReaderDocInput): Promise<ProjectDocRow> {
+  return apiRequest<ProjectDocRow>(`/api/reader/docs/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(body),
   });

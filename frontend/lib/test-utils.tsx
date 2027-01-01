@@ -65,6 +65,8 @@ interface ProviderRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   projects?: Project[];
   epics?: Epic[];
   stories?: CodeStory[];
+  /** The finished-story scopes `stories` already holds; by default, all of them. */
+  finished?: readonly string[];
   /** The weekly plan archive: the picker index plus the latest plan's document. */
   weeklyPlans?: { index: WeeklyPlanSummary[]; latest: WeeklyPlan | undefined };
   /**
@@ -139,6 +141,7 @@ export function renderWithProviders(
     projects = [],
     epics = [],
     stories = [],
+    finished = ['all'],
     weeklyPlans = { index: [], latest: undefined },
     habits = { habits: [], entries: [], today: '2026-07-28' },
     comms = {},
@@ -177,6 +180,7 @@ export function renderWithProviders(
                             initialProjects={projects}
                             initialEpics={epics}
                             initialStories={stories}
+                            initialFinished={finished}
                           >
                             <CodeFilterProvider>
                               <FolderSortProvider>

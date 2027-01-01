@@ -1,4 +1,5 @@
 /** @jest-environment @stryker-mutator/jest-runner/jest-env/node */
+import { EPIC_COLUMNS } from '@/lib/data/code-columns';
 import { createClient } from '@/lib/supabase/server';
 
 import { PATCH } from './route';
@@ -124,6 +125,7 @@ describe('PATCH /api/epics/[id]', () => {
     const response = await PATCH(patchRequest({ name: 'New Epic Name' }), CONTEXT);
 
     expect(response.status).toBe(200);
+    expect(mockSupabase._chain.select).toHaveBeenCalledWith(EPIC_COLUMNS);
     expect(mockSupabase._chain.update).toHaveBeenCalledWith({ name: 'New Epic Name' });
     const body: unknown = await response.json();
     expect(body).toMatchObject({ name: 'New Epic Name' });

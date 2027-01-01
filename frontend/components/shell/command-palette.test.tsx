@@ -41,7 +41,12 @@ function renderPalette(seed: { folders?: Folder[]; projects?: Project[] } = {}) 
   return render(
     <ToastProvider>
       <FoldersProvider initialFolders={seed.folders ?? []}>
-        <CodeProvider initialProjects={seed.projects ?? []} initialEpics={[]} initialStories={[]}>
+        <CodeProvider
+          initialProjects={seed.projects ?? []}
+          initialEpics={[]}
+          initialStories={[]}
+          initialFinished={['all']}
+        >
           <CommandPalette />
         </CodeProvider>
       </FoldersProvider>

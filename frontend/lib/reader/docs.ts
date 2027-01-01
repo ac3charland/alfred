@@ -7,6 +7,7 @@ import type {
   CodeFactoryState,
   CodeSessionLink,
   CodeStory,
+  DocStory,
   Project,
   ProjectDocListItem,
 } from '@/lib/types';
@@ -24,12 +25,20 @@ import type {
 /** A document with the story and project it belongs to. */
 export interface DocEntry {
   doc: ProjectDocListItem;
-  /** Undefined for a document from before tickets, and for a story this tab hasn't loaded. */
-  story: CodeStory | undefined;
+  /**
+   * The store's live story when it holds it, else the copy the document was read with.
+   * Undefined for a document from before tickets, and for one read with no story.
+   */
+  story: CodeStory | DocStory | undefined;
   project: Project | undefined;
 }
 
 export type DocTab = 'unread' | 'read';
+
+/** Whether this is the store's own row, which alone carries what a launch is built from. */
+function isHeldStory(story: CodeStory | DocStory): story is CodeStory {
+  return 'item_id' in story;
+}
 
 /** Join each document to its story and project. */
 export function joinDocs(
@@ -41,7 +50,8 @@ export function joinDocs(
   const projectById = new Map(projects.map((project) => [project.id, project]));
   return docs.map((doc) => ({
     doc,
-    story: doc.item_id === null ? undefined : storyById.get(doc.item_id),
+    story:
+      (doc.item_id === null ? undefined : storyById.get(doc.item_id)) ?? doc.story ?? undefined,
     project: projectById.get(doc.project_id),
   }));
 }
@@ -172,11 +182,13 @@ export function storyBadge({ doc, story }: DocEntry): CodeFactoryState | undefin
 }
 
 /** Whether the row offers the board's own implementation launch. Never on a spec in review. */
-export function implementable({ doc, story }: DocEntry): boolean {
+export function implementable(entry: DocEntry): entry is DocEntry & { story: CodeStory } {
+  const { doc, story } = entry;
   return (
     doc.kind === 'spec' &&
     doc.state === 'merged' &&
     story !== undefined &&
+    isHeldStory(story) &&
     launchPhasesFor(story).includes('implementation')
   );
 }
@@ -207,6 +219,11 @@ export function actionItemsOf(doc: ProjectDocListItem): DocActionItem[] {
 
 const LANE: Readonly<Record<string, LaunchLane>> = { spec: 'refinement', spike: 'spike' };
 
+/** The session lane that writes a document of this kind. */
+export function documentLane(kind: string): LaunchLane | undefined {
+  return LANE[kind];
+}
+
 /**
  * The Claude Code session that wrote the document: the newest one recorded for its story in the
  * matching lane, else the one its PR's description named. Named by the lane either way.
@@ -215,12 +232,15 @@ export function docSession(
   { doc, story }: DocEntry,
   sessions: readonly CodeSessionLink[],
 ): { id: string; label: string } | undefined {
-  const lane = LANE[doc.kind];
+  const lane = documentLane(doc.kind);
   if (lane === undefined) return undefined;
+  // The store holds only the sessions it has been told of since the page loaded, so the one the
+  // document was read with stands beside them.
+  const known = doc.session === null ? sessions : [...sessions, doc.session];
   const recorded =
-    story === undefined
-      ? undefined
-      : sessionsForStory(sessions, story).find((session) => session.launch_lane === lane);
+    story !== undefined && isHeldStory(story)
+      ? sessionsForStory(known, story).find((session) => session.launch_lane === lane)
+      : (doc.session ?? undefined);
   const id = recorded?.session_id ?? doc.session_id;
   return id === null ? undefined : { id, label: sessionLabel(lane) };
 }

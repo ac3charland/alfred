@@ -2,12 +2,21 @@ import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import 'server-only';
 
 import type { PatchReaderDocInput } from '@/lib/api/reader-schemas';
+import { toLaunchLane } from '@/lib/code/launch-lane';
+import { sessionsForStory } from '@/lib/code/session-links';
+import { SESSION_LINK_COLUMNS } from '@/lib/data/code-columns';
+import { type ListResult, readAllPages } from '@/lib/data/read-all-pages';
 import type { Database } from '@/lib/database.types';
+import { documentLane } from '@/lib/reader/docs';
 import { createClient } from '@/lib/supabase/server';
 import type {
+  CodeSessionLink,
+  CodeStory,
   DocActionItemsResult,
+  DocStory,
   ProjectDocBody,
   ProjectDocListItem,
+  ProjectDocRow,
   ProjectDocUpdate,
 } from '@/lib/types';
 
@@ -49,14 +58,120 @@ export const READER_DOC_LIST_COLUMNS = [
   'updated_since_seen',
 ].join(',');
 
-/** Every document. Unordered: the view sorts what it lists, by a date a refetch can change. */
+/** The most ids one `.in()` filter carries, so the request's URL stays a sane length. */
+const FILTER_CHUNK = 100;
+
+function chunked(values: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let start = 0; start < values.length; start += FILTER_CHUNK) {
+    chunks.push(values.slice(start, start + FILTER_CHUNK));
+  }
+  return chunks;
+}
+
+/** A listed document's story, with what places its sessions. */
+type StoryOfDoc = DocStory & Pick<CodeStory, 'item_id' | 'repo_owner' | 'repo_name'>;
+
+/** One paged read per chunk of ids, joined. */
+async function readByChunks<Row>(
+  values: readonly string[],
+  read: (chunk: string[]) => Promise<ListResult<Row>>,
+): Promise<ListResult<Row>> {
+  const results = await Promise.all(chunked(values).map((chunk) => read(chunk)));
+  const rows: Row[] = [];
+  for (const result of results) {
+    if (result.error) return result;
+    rows.push(...result.data);
+  }
+  return { data: rows, error: null };
+}
+
+function readDocStories(
+  supabase: SupabaseClient<Database>,
+  itemIds: readonly string[],
+): Promise<ListResult<StoryOfDoc>> {
+  return readByChunks<StoryOfDoc>(itemIds, (chunk) =>
+    readAllPages<StoryOfDoc>((from, to) =>
+      supabase
+        .from('v_code_stories')
+        .select('item_id,ref,title,factory_state,blocked_from,repo_owner,repo_name')
+        .in('item_id', chunk)
+        .order('item_id', { ascending: true })
+        .range(from, to)
+        .overrideTypes<StoryOfDoc[], { merge: false }>(),
+    ),
+  );
+}
+
+async function readDocSessions(
+  supabase: SupabaseClient<Database>,
+  refs: readonly string[],
+): Promise<ListResult<CodeSessionLink>> {
+  const result = await readByChunks<CodeSessionLink>(refs, (chunk) =>
+    readAllPages<CodeSessionLink>((from, to) =>
+      supabase
+        .from('code_sessions')
+        .select(SESSION_LINK_COLUMNS)
+        .in('ref', chunk)
+        .order('session_id', { ascending: true })
+        .range(from, to)
+        .overrideTypes<CodeSessionLink[], { merge: false }>(),
+    ),
+  );
+  if (result.error) return result;
+  return {
+    data: result.data.map((row) => ({ ...row, launch_lane: toLaunchLane(row.launch_lane) })),
+    error: null,
+  };
+}
+
+/**
+ * Every document, each with what it needs of its own story: the ref, title and state its tab and
+ * badge are worked out from, and the session that wrote it. The Code store holds no finished
+ * story until a screen asks for one, and a built spec whose story is missing would read as unread.
+ * Unordered: the view sorts what it lists, by a date a refetch can change.
+ */
 export async function getReaderDocs(
   supabase: SupabaseClient<Database>,
 ): Promise<{ data: ProjectDocListItem[] | null; error: PostgrestError | null }> {
-  return supabase
-    .from('project_docs')
-    .select(READER_DOC_LIST_COLUMNS)
-    .overrideTypes<ProjectDocListItem[]>();
+  const docs = await readAllPages<ProjectDocRow>((from, to) =>
+    supabase
+      .from('project_docs')
+      .select(READER_DOC_LIST_COLUMNS)
+      .order('id', { ascending: true })
+      .range(from, to)
+      .overrideTypes<ProjectDocRow[], { merge: false }>(),
+  );
+  if (docs.error) return docs;
+
+  const itemIds = [
+    ...new Set(docs.data.flatMap((doc) => (doc.item_id === null ? [] : [doc.item_id]))),
+  ];
+  const stories = await readDocStories(supabase, itemIds);
+  if (stories.error) return stories;
+  const refs = stories.data.flatMap((story) => (story.ref === null ? [] : [story.ref]));
+  // A session is only a link on the row, so failing to read them costs the links, not the list.
+  const sessions = await readDocSessions(supabase, refs);
+  if (sessions.error) console.error('reader docs: could not read code_sessions', sessions.error);
+
+  const storyById = new Map(stories.data.map((story) => [story.item_id, story]));
+  return {
+    data: docs.data.map((doc) => {
+      const story = doc.item_id === null ? undefined : storyById.get(doc.item_id);
+      if (story === undefined) return { ...doc, story: null, session: null };
+      const { ref, title, factory_state, blocked_from } = story;
+      const lane = documentLane(doc.kind);
+      const session = sessionsForStory(sessions.data ?? [], story).find(
+        (candidate) => candidate.launch_lane === lane,
+      );
+      return {
+        ...doc,
+        story: { ref, title, factory_state, blocked_from },
+        session: session ?? null,
+      };
+    }),
+    error: null,
+  };
 }
 
 /** The shell's seed. A failed read costs this one list, as the other module seeds do. */
@@ -113,11 +228,11 @@ export async function patchReaderDoc(
   id: string,
   patch: PatchReaderDocInput,
   now: Date,
-): Promise<{ data: ProjectDocListItem | null; error: PostgrestError | null }> {
+): Promise<{ data: ProjectDocRow | null; error: PostgrestError | null }> {
   const write = supabase.from('project_docs').update(docUpdate(patch, now)).eq('id', id);
   const guarded =
     'resummarize' in patch ? write.eq('kind', 'spike').neq('summary_state', 'pending') : write;
-  return guarded.select(READER_DOC_LIST_COLUMNS).maybeSingle<ProjectDocListItem>();
+  return guarded.select(READER_DOC_LIST_COLUMNS).maybeSingle<ProjectDocRow>();
 }
 
 function docUpdate(patch: PatchReaderDocInput, now: Date): ProjectDocUpdate {

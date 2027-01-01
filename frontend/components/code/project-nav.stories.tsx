@@ -40,7 +40,6 @@ function makeStory(itemId: string, projectId: string, factoryState: CodeFactoryS
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -69,7 +68,12 @@ function makeStory(itemId: string, projectId: string, factoryState: CodeFactoryS
 /** Seeds the code store with `stories` and frames the nav at its sidebar width. */
 function withStories(stories: CodeStory[]): Decorator {
   return (Story) => (
-    <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={stories}>
+    <CodeProvider
+      initialProjects={PROJECTS}
+      initialEpics={[]}
+      initialStories={stories}
+      initialFinished={['all']}
+    >
       <div
         data-testid="projectnav-frame"
         className="w-64 border-r border-border bg-surface px-2 py-2"

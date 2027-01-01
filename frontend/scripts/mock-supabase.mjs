@@ -229,7 +229,8 @@ const CORS_HEADERS = {
 };
 
 function sendJson(res, status, payload) {
-  const body = payload === undefined ? '' : JSON.stringify(payload);
+  const shaped = status < 300 && res.selectParams ? projected(payload, res.selectParams) : payload;
+  const body = shaped === undefined ? '' : JSON.stringify(shaped);
   res.writeHead(status, { ...CORS_HEADERS, 'Content-Type': 'application/json' });
   res.end(body);
 }
@@ -2214,10 +2215,19 @@ function snippetAround(bodyText, at, length) {
   return `${before}${SNIPPET_START}${matched}${SNIPPET_STOP}${after}`;
 }
 
+/** `applySelect` over an RPC's reply, which is one row or a list of them. */
+function projected(payload, searchParameters) {
+  if (Array.isArray(payload)) return applySelect(payload, searchParameters);
+  if (typeof payload !== 'object' || payload === null) return payload;
+  return applySelect([payload], searchParameters)[0];
+}
+
 function handleRest(req, res, url, body) {
   const rest = url.pathname.slice('/rest/v1/'.length);
 
   if (rest.startsWith('rpc/')) {
+    // PostgREST projects a row-returning RPC by `?select=` just as it does a table.
+    res.selectParams = url.searchParams;
     handleRpc(req, res, rest.slice('rpc/'.length), body);
     return;
   }

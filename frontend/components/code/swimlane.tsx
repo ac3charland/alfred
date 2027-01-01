@@ -5,12 +5,14 @@ import * as React from 'react';
 import { flushSync } from 'react-dom';
 
 import { Button } from '@/components/atoms/button';
+import { Skeleton } from '@/components/atoms/skeleton';
 import { useBoardDrag } from '@/components/code/board/board-dnd-provider';
 import { DraggableStoryCard } from '@/components/code/board/draggable-story-card';
 import type { LaunchPhase } from '@/lib/code/launch';
 import type { ProjectColor } from '@/lib/code/project-color';
 import { laneDropId, resolveLaneDrop } from '@/lib/dnd/move-story-lane';
 import type { BoardLane } from '@/lib/stores/code-store';
+import type { LoadState } from '@/lib/stores/use-code-loads';
 import type { CodeStory } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -46,6 +48,8 @@ export interface SwimlaneProperties {
   onOpenStory?: (story: CodeStory) => void;
   /** Forwarded to each card's `onOpenSession` (the human-launch action). */
   onOpenSession?: (story: CodeStory, phase: LaunchPhase) => void | Promise<void>;
+  /** Where the project's finished stories stand; only the Done lane reads it. */
+  history?: LoadState;
 }
 
 /**
@@ -71,6 +75,7 @@ export function Swimlane({
   projectColor,
   onOpenStory,
   onOpenSession,
+  history = 'loaded',
 }: SwimlaneProperties) {
   const dropId = laneDropId(epicId, lane.state);
   const { setNodeRef, isOver } = useDroppable({ id: dropId });
@@ -84,7 +89,11 @@ export function Swimlane({
   // counter at its initial value, unread.
   const [visibleCount, setVisibleCount] = React.useState(DONE_INITIAL_VISIBLE);
   const collapsible = lane.state === 'done';
-  const shownStories = collapsible ? lane.stories.slice(0, visibleCount) : lane.stories;
+  // Until the finished stories land, the Done lane holds only what the tab already had (a card just
+  // dragged there, say): all of it shows, with no count to promise and nothing more to reveal.
+  const pending = collapsible ? history : 'loaded';
+  const shownStories =
+    collapsible && pending === 'loaded' ? lane.stories.slice(0, visibleCount) : lane.stories;
   const hiddenCount = lane.stories.length - shownStories.length;
   const revealNext = Math.min(DONE_REVEAL_STEP, hiddenCount);
 
@@ -119,13 +128,18 @@ export function Swimlane({
         <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {lane.label}
         </h4>
-        <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-          {lane.stories.length}
-        </span>
+        {pending === 'loading' ? <Skeleton className="h-5 w-6 shrink-0 rounded-full" /> : null}
+        {pending === 'loaded' ? (
+          <span className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+            {lane.stories.length}
+          </span>
+        ) : null}
       </header>
       <div className="flex flex-col gap-2 px-2 pb-2">
-        {lane.stories.length === 0 ? (
-          <p className="px-1 py-2 text-xs text-muted-foreground/50">No stories</p>
+        {lane.stories.length === 0 && pending !== 'loading' ? (
+          <p className="px-1 py-2 text-xs text-muted-foreground/50">
+            {pending === 'failed' ? 'Not loaded' : 'No stories'}
+          </p>
         ) : (
           shownStories.map((story, rank) => {
             const openProperty = onOpenStory ? { onOpen: onOpenStory } : {};
@@ -142,6 +156,12 @@ export function Swimlane({
             );
           })
         )}
+        {pending === 'loading' ? (
+          <>
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </>
+        ) : null}
         {hiddenCount > 0 ? (
           <Button
             variant="ghost"

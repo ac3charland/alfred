@@ -57,7 +57,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -73,7 +72,6 @@ function makeStory(itemId: string, overrides: Partial<CodeStory> = {}): CodeStor
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -400,5 +398,19 @@ describe('NeedsHumanAction', () => {
         expect(mockReorderCode).toHaveBeenCalledWith('ALF-c', 'ALF-a');
       });
     });
+  });
+});
+
+describe('NeedsHumanAction and the finished stories', () => {
+  it('needs none of them, so it asks for none', () => {
+    renderWithProviders(<NeedsHumanAction />, {
+      projects: [PROJECT],
+      epics: [EPIC],
+      stories: [],
+      finished: [],
+    });
+
+    expect(jest.mocked(api.listFinishedCode)).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
   });
 });

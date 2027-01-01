@@ -35,6 +35,7 @@ import type { ProjectColor } from '@/lib/code/project-color';
 import { useInlineEdit } from '@/lib/hooks/use-inline-edit';
 import type { BoardEpic } from '@/lib/stores/code-store';
 import { useCodeActions } from '@/lib/stores/code-store';
+import type { LoadState } from '@/lib/stores/use-code-loads';
 import type { CodeFactoryState, CodeStory, Epic } from '@/lib/types';
 
 /** The phase-appropriate launch handler the board threads to every card. */
@@ -74,6 +75,8 @@ interface EpicBlockProperties {
   showAbandoned: boolean;
   onOpenStory: (story: CodeStory) => void;
   onOpenSession: OpenSessionHandler;
+  /** Where the project's finished stories stand, for each Done lane. */
+  history?: LoadState;
 }
 
 /** One epic block: a collapsible header + (when open) its row of swimlanes. */
@@ -86,6 +89,7 @@ export function EpicBlock({
   showAbandoned,
   onOpenStory,
   onOpenSession,
+  history = 'loaded',
 }: EpicBlockProperties) {
   const { epic, lanes, abandonedStories, blockedCount } = board;
   // Only render the lanes whose state passes the board-level status filter.
@@ -320,6 +324,7 @@ export function EpicBlock({
                 projectColor={projectColor}
                 onOpenStory={onOpenStory}
                 onOpenSession={onOpenSession}
+                history={history}
               />
             ))}
           </div>
