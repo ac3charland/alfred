@@ -43,7 +43,12 @@ const meta = {
   // seeded CodeProvider, mirroring the shell layout that hosts it around the Tasks view.
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <Story />
       </CodeProvider>
     ),

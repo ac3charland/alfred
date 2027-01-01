@@ -18,6 +18,16 @@ import { mapSupabaseError } from '@/lib/api/supabase-errors';
 // and a real ref is always KEY-N, so `epic` can never shadow one.
 // ---------------------------------------------------------------------------
 
+/**
+ * The function returns whole rows as JSON, which no column list can narrow, so the spec's text is
+ * dropped here before the reply goes out.
+ */
+function withoutSpecText(data: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(data, (key, value: unknown) => (key === 'spec_markdown' ? undefined : value)),
+  ) as unknown;
+}
+
 export const POST = withSession(async (session, request) => {
   const { supabase } = session;
 
@@ -34,5 +44,5 @@ export const POST = withSession(async (session, request) => {
     return jsonError(status, message);
   }
 
-  return jsonOk(data, 201);
+  return jsonOk(withoutSpecText(data), 201);
 });

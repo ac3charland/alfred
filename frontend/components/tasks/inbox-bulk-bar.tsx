@@ -256,6 +256,8 @@ export function InboxBulkBar() {
     title: item.title,
     notes: item.notes,
     source_url: item.source_url,
+    created_by_agent: item.created_by_agent,
+    source_session_id: item.source_session_id,
     intendedProjectId: item.intended_project_id,
     intendedEpicId: item.intended_epic_id,
   }));

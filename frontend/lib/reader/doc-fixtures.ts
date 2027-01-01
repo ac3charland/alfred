@@ -1,4 +1,4 @@
-import type { CodeStory, Project, ProjectDoc } from '@/lib/types';
+import type { CodeStory, Project, ProjectDoc, ProjectDocListItem } from '@/lib/types';
 
 /**
  * Seed builders for the Specs & spikes view, shared by the unit tests, the stories and the
@@ -8,7 +8,9 @@ import type { CodeStory, Project, ProjectDoc } from '@/lib/types';
 const AT = '2026-12-24T12:00:00.000Z';
 
 /** A document. Defaults to merged, unread findings with a pending summary. */
-export function makeProjectDoc(overrides: Partial<ProjectDoc> = {}): ProjectDoc {
+export function makeProjectDoc(
+  overrides: Partial<ProjectDoc & ProjectDocListItem> = {},
+): ProjectDoc & ProjectDocListItem {
   const kind = overrides.kind ?? 'spike';
   return {
     id: crypto.randomUUID(),
@@ -40,6 +42,8 @@ export function makeProjectDoc(overrides: Partial<ProjectDoc> = {}): ProjectDoc 
     model: null,
     prompt_version: null,
     created_at: AT,
+    story: null,
+    session: null,
     ...overrides,
   };
 }
@@ -56,7 +60,6 @@ export function makeDocStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -76,6 +79,8 @@ export function makeDocStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-0',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };

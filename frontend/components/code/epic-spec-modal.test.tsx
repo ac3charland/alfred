@@ -1,5 +1,8 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
+import * as api from '@/lib/api-client';
+import { type WithSpec, specSeeds } from '@/lib/code/spec-fixtures';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
 import type { Epic, Project } from '@/lib/types';
@@ -30,7 +33,7 @@ const PROJECT: Project = {
   created_at: '2025-01-01T00:00:00Z',
 };
 
-function makeEpic(overrides: Partial<Epic> = {}): Epic {
+function makeEpic(overrides: Partial<WithSpec<Epic>> = {}): WithSpec<Epic> {
   return {
     id: 'e1',
     project_id: 'p1',
@@ -42,19 +45,20 @@ function makeEpic(overrides: Partial<Epic> = {}): Epic {
     created_at: '2025-01-01T00:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     ...overrides,
   };
 }
 
-function renderModal(epic: Epic | null, projects: Project[] = [PROJECT]) {
+function renderModal(epic: WithSpec<Epic> | null, projects: Project[] = [PROJECT]) {
   return render(
     <ToastProvider>
       <CodeProvider
         initialProjects={projects}
         initialEpics={epic === null ? [] : [epic]}
         initialStories={[]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds(epic === null ? [] : [epic])}
       >
         <EpicSpecModal epic={epic} open onOpenChange={jest.fn()} />
       </CodeProvider>
@@ -128,7 +132,9 @@ describe('EpicSpecModal', () => {
   });
 
   it('falls back to HEAD when the path is recorded but the sha is not', () => {
-    renderModal(makeEpic({ spec_path: 'docs/specs/epics/ALF-12.html', spec_sha: null }));
+    renderModal(
+      makeEpic({ spec_path: 'docs/specs/epics/ALF-12.html', spec_sha: null, spec_markdown: null }),
+    );
 
     expect(screen.getByRole('link', { name: /view in repo/i })).toHaveAttribute(
       'href',
@@ -156,5 +162,36 @@ describe('EpicSpecModal', () => {
     renderModal(makeEpic({ spec_path: 'docs/specs/epics/ALF-12.html' }), []);
 
     expect(screen.queryByRole('link', { name: /view in repo/i })).not.toBeInTheDocument();
+  });
+});
+
+const recorded = () =>
+  makeEpic({ spec_path: 'docs/specs/epics/ALF-12.md', spec_sha: 'blobsha123' });
+
+describe('EpicSpecModal while its spec is read', () => {
+  it('shows a placeholder until the text lands', async () => {
+    jest
+      .spyOn(api, 'fetchEpicSpec')
+      .mockResolvedValue({ spec_sha: 'blobsha123', spec_markdown: '# Epic plan' });
+    renderModal(recorded());
+
+    expect(screen.getByText('Loading spec')).toHaveAttribute('role', 'status');
+
+    expect(await screen.findByTestId('spec-markdown')).toHaveTextContent('Epic plan');
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+  });
+
+  it('says the spec couldn’t load, and reads it again on "Try again"', async () => {
+    const user = userEvent.setup();
+    jest
+      .spyOn(api, 'fetchEpicSpec')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ spec_sha: 'blobsha123', spec_markdown: '# Epic plan' });
+    renderModal(recorded());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the spec.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByTestId('spec-markdown')).toHaveTextContent('Epic plan');
   });
 });

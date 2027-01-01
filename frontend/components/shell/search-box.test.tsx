@@ -5,6 +5,7 @@ import * as React from 'react';
 import { SearchBox } from '@/components/shell/search-box';
 import { ALFRED_FOCUS_ITEM_EVENT } from '@/components/tasks/alfred-link';
 import { TaskList } from '@/components/tasks/task-list';
+import * as api from '@/lib/api-client';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { ExpansionProvider } from '@/lib/stores/expansion-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
@@ -69,7 +70,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -89,13 +89,20 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
 }
 
 function renderSearchBox(
-  seed: { tasks?: Item[]; stories?: CodeStory[]; pages?: WikiPageIndexRow[] } = {},
+  seed: {
+    tasks?: Item[];
+    stories?: CodeStory[];
+    pages?: WikiPageIndexRow[];
+    finished?: string[];
+  } = {},
 ) {
   return render(
     <ToastProvider>
@@ -113,6 +120,7 @@ function renderSearchBox(
                     initialProjects={[]}
                     initialEpics={[]}
                     initialStories={seed.stories ?? []}
+                    initialFinished={seed.finished ?? ['all']}
                   >
                     <SearchProvider>
                       <SearchBox />
@@ -512,5 +520,62 @@ describe('SearchBox', () => {
       name: 'Mark "Firewall the guest wifi" active',
     });
     expect(doneCheckbox.closest('[data-testid="task-row-body"]')).toHaveClass('ring-accent-teal');
+  });
+});
+
+async function searchCompleted(query: string) {
+  const user = userEvent.setup();
+  renderSearchBox({ finished: [] });
+  await user.type(screen.getByRole('combobox'), query);
+  await user.click(screen.getByRole('checkbox', { name: 'Show completed' }));
+  return user;
+}
+
+describe('SearchBox while finished stories are read on demand', () => {
+  const done = makeStory({
+    item_id: 'done-1',
+    ref: 'ALF-9',
+    title: 'Firewall history',
+    factory_state: 'done',
+  });
+
+  beforeEach(() => {
+    mockDesktopViewport();
+  });
+
+  it('says it is loading, never "No matches", until a finished story is found by title', async () => {
+    let land: ((stories: CodeStory[]) => void) | undefined;
+    const read = jest.spyOn(api, 'listFinishedCode').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    await searchCompleted('history');
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading finished stories…');
+    expect(screen.queryByText(/no matches/i)).not.toBeInTheDocument();
+
+    await act(async () => {
+      land?.([done]);
+      await Promise.resolve();
+    });
+
+    expect(within(screen.getByRole('listbox')).getByText('Firewall history')).toBeInTheDocument();
+    expect(screen.queryByText('Loading finished stories…')).not.toBeInTheDocument();
+    expect(read.mock.calls).toEqual([[undefined]]);
+  });
+
+  it('says the read failed, and finds the story by ref after "Try again"', async () => {
+    jest
+      .spyOn(api, 'listFinishedCode')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([done]);
+    const user = await searchCompleted('ALF-9');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load finished stories.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('listbox')).toHaveTextContent('Firewall history');
   });
 });

@@ -26,12 +26,16 @@ This lane exists so an epic can ship **without being split into stories by hand 
 refined these slices; you are doing that work in-session, at speed, which is exactly why the rules
 below are about not fooling yourself.
 
-## You cannot create tickets
+## You cannot mint refs
 
-The session has no write access to the orchestrator. So when the spec implies work you end up
+Only the human's dispatch gives work a ref. So when the spec implies work you end up
 leaving out — out of scope, too big, blocked on a decision — **say so to the human in the tab**.
 Do not invent a ref for it, do not add it to the PR block, do not leave it as a TODO nobody sees.
-A made-up ref names nothing; a human reading the PR is the only route from "not done" to "tracked".
+A made-up ref names nothing; uncovered work gets tracked only once the human decides it should.
+
+A **verified bug outside this epic** is different: file it with the alfred connector's
+`file_code_ticket` tool where you have it, and tell the human its title. It has no ref either until
+they dispatch it.
 
 The same goes for scope you *are* covering: the block names the **epic's** ref, once. You never
 enumerate story refs, because the point of this lane is that no stories were cut.

@@ -4,8 +4,8 @@ description: >
   Using the GitHub CLI (`gh`) and `gh api`: creating, editing, and commenting on pull requests and
   issues, updating a PR or issue body or title, scripting GitHub over REST, and inspecting a repo's
   webhooks. Use when running `gh pr`, `gh issue`, or `gh api`; when a `gh` body/title edit fails
-  with a "Projects (classic)" GraphQL error; when editing a PR through the GitHub MCP server in the
-  web/remote environment (no `gh`); or when diagnosing a repo's failing webhook deliveries.
+  with a "Projects (classic)" GraphQL error; when a PR body written from a web/remote session
+  shows links as code; or when diagnosing a repo's failing webhook deliveries.
 ---
 
 # gh CLI skill (alfred)
@@ -59,11 +59,11 @@ gh pr view <n> --json body --jq '.body' | grep -q "Status: live and in use" \
   && echo "applied" || echo "NOT applied — retry via gh api"
 ```
 
-## The gotcha in the web/remote environment: the GitHub MCP server backtick-wraps URLs
+## The gotcha in the web/remote environment: PR writes backtick-wrap URLs
 
-In Claude Code on the web there is **no `gh`** — PRs are created/edited via the GitHub
-**MCP** tools (`mcp__github__create_pull_request` / `update_pull_request`). These can silently
-wrap any `https://…` URL in the body in **double backticks**, so a Markdown link
+In Claude Code on the web, a PR body written through `gh api` or the GitHub **MCP** tools
+(`mcp__github__create_pull_request` / `update_pull_request`) can silently have an
+`https://…` URL in the body in **double backticks**, so a Markdown link
 `[text](https://github.com/…)` is stored as `[text](``https://…``)` and GitHub renders the
 URL as **inline code, not a clickable link** (a bare URL and a reference-style `[id]: https://…`
 definition are wrapped too; and ANY angle-bracket tag is stripped entirely — including one
@@ -95,6 +95,9 @@ entities in code, so `` `aria-current="true"` `` renders as the literal `aria-cu
 Keep quotes and apostrophes out of backticks in an MCP-posted body — name the attribute alone, or
 put the snippet in a fenced block.
 
+After any such write, read the stored body back (`gh api repos/<o>/<r>/pulls/<n> --jq .body`)
+and search it for two backticks in a row.
+
 ## Reading a failed Actions run's logs over MCP
 
 `mcp__github__get_job_logs` with `{run_id, failed_only: true, return_content: true}` is the way in,
@@ -116,17 +119,6 @@ A plain `fetch`/`curl` to `api.github.com` from the cloud container can answer *
 `x-ratelimit-remaining: 0` on the very first call**: unauthenticated requests are limited per
 egress IP, which the container shares. It isn't the proxy and a retry won't help. Send
 `GITHUB_TOKEN` when one is set, or fetch what you need through the GitHub MCP tools instead.
-
-## Landing several PRs in a chosen order
-
-`main` requires an up-to-date branch, and the `merge-conflicts` workflow updates **every** behind PR
-that has auto-merge on. The fastest CI therefore wins each round, and a code PR loses to docs-only
-ones. Keep auto-merge on for the next PR in line only:
-
-```bash
-gh api -X DELETE repos/ac3charland/alfred/pulls/<n>/ccr/auto_merge                        # hold
-gh api -X PUT repos/ac3charland/alfred/pulls/<n>/ccr/auto_merge -f merge_method=merge     # release
-```
 
 ## What still works fine (don't over-correct)
 

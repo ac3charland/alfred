@@ -90,6 +90,8 @@ const BASE_ITEM: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 const CHILD_ITEM: Item = {
@@ -298,6 +300,14 @@ async function chooseDelete(user: ReturnType<typeof userEvent.setup>): Promise<v
   await user.click(screen.getByRole('button', { name: /more actions/i }));
   await screen.findByRole('menu');
   await activateMenuItem(user, /^delete$/i);
+}
+
+/** Choose "Delete" on an Inbox row and confirm it in the dialog that opens. */
+async function confirmDelete(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await chooseDelete(user);
+  await user.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
 }
 
 /**
@@ -748,7 +758,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
 
     // The row is still present, animating out (fading + collapsing), not removed yet.
     expect(screen.getByText('Write tests')).toBeInTheDocument();
@@ -760,7 +770,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     endCollapse('Write tests');
 
     await waitFor(() => {
@@ -774,7 +784,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     // The fade is an opacity transition that bubbles up — only grid-template-rows commits.
     fireTransitionEnd(collapseWrapperFor('Write tests'), 'opacity');
 
@@ -786,7 +796,7 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
     endCollapse('Write tests');
 
     expect(await screen.findByText('Write tests')).toBeInTheDocument();
@@ -798,12 +808,110 @@ describe('TaskRow', () => {
     const user = userEvent.setup();
     renderTasks([BASE_ITEM]);
 
-    await chooseDelete(user);
+    await confirmDelete(user);
 
     await waitFor(() => {
       expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
     });
     expect(screen.queryByText('Write tests')).not.toBeInTheDocument();
+  });
+
+  // Delete is a hard delete that takes the subtree with it, so on the Inbox it asks first.
+  describe('delete confirmation', () => {
+    it('asks before deleting an Inbox item, leaving the row where it is', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM]);
+
+      await chooseDelete(user);
+
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveAccessibleName('Delete “Write tests”?');
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+      // The row's exit has not started: finishing a collapse commits nothing.
+      endCollapse('Write tests');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('keeps the item and returns focus to its menu button on Cancel', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM]);
+
+      await chooseDelete(user);
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /more actions/i })).toHaveFocus();
+      });
+      endCollapse('Write tests');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+      expect(screen.getByText('Write tests')).toBeInTheDocument();
+    });
+
+    it('counts every descendant, nested and completed ones included', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, CHILD_ITEM, { ...GRANDCHILD_ITEM, status: 'completed' }]);
+
+      await openMenuFor(user, 'Write tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(
+        'Its 2 subtasks are deleted with it. This can’t be undone.',
+      );
+    });
+
+    it('asks before deleting a subtask of an Inbox item', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, CHILD_ITEM]);
+      await expandRow(user, 'Write tests');
+
+      await openMenuFor(user, 'Write unit tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleName('Delete “Write unit tests”?');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('asks before deleting a completed subtask of an Inbox item', async () => {
+      const user = userEvent.setup();
+      renderTasks([BASE_ITEM, { ...CHILD_ITEM, status: 'completed' }]);
+      await expandRow(user, 'Write tests');
+      await user.click(screen.getByRole('button', { name: /show completed/i }));
+
+      await openMenuFor(user, 'Write unit tests');
+      await activateMenuItem(user, /^delete$/i);
+
+      expect(await screen.findByRole('dialog')).toHaveAccessibleName('Delete “Write unit tests”?');
+      expect(mockDeleteItem).not.toHaveBeenCalled();
+    });
+
+    it('deletes a filed row without asking', async () => {
+      mockReducedMotion(true);
+      mockDeleteItem.mockResolvedValue({ success: true });
+      const user = userEvent.setup();
+      renderTasks([FILED_ITEM], ARCHIVE_VIEW);
+
+      await chooseDelete(user);
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
+      });
+    });
+
+    it('deletes from the Completed view without asking', async () => {
+      mockReducedMotion(true);
+      mockDeleteItem.mockResolvedValue({ success: true });
+      const user = userEvent.setup();
+      renderTasks([COMPLETED_ITEM], COMPLETED);
+
+      await chooseDelete(user);
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(mockDeleteItem).toHaveBeenCalledWith('item-1');
+      });
+    });
   });
 
   describe('move to folder', () => {
@@ -815,6 +923,18 @@ describe('TaskRow', () => {
     //
     // Since ALF-185 "Move to…" belongs to rows that have already LEFT the Inbox, so these run
     // in a folder view: the fixtures are filed in Archive and move to Work.
+
+    it('truncates a long folder name rather than wrapping it', async () => {
+      const user = userEvent.setup();
+      renderTasks([FILED_ITEM], ARCHIVE_VIEW);
+
+      await user.click(screen.getByRole('button', { name: /more actions/i }));
+      await screen.findByRole('menu');
+      await openSubmenu(user, /move to…/i);
+
+      const item = screen.getByRole('menuitem', { name: FOLDER.name });
+      expect(within(item).getByText(FOLDER.name)).toHaveClass('truncate');
+    });
 
     it('calls updateItem once when moving a leaf task to a folder', async () => {
       mockUpdateItem.mockResolvedValue(BASE_ITEM);
@@ -2846,7 +2966,6 @@ describe('TaskRow — classification & type-gating', () => {
       archived_at: null,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       created_at: '2025-01-01T00:00:00Z',
     };
@@ -2870,7 +2989,6 @@ describe('TaskRow — classification & type-gating', () => {
       lane: 'human' as const,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       implementation_pr_url: null,
       blocked_reason: null,
@@ -3758,7 +3876,6 @@ describe('TaskRow — epic construction (ALF-129)', () => {
     lane: 'human' as const,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -3782,7 +3899,6 @@ describe('TaskRow — epic construction (ALF-129)', () => {
       archived_at: null,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       created_at: '2025-01-02T00:00:00Z',
     },
@@ -4869,7 +4985,6 @@ describe('TaskRow — the ⋯ menu label group (ALF-191)', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -5395,7 +5510,6 @@ describe('TaskRow — label chips & per-type detail fields (ALF-170)', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -5811,7 +5925,6 @@ describe('dispatch-ready pip', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
@@ -6006,6 +6119,51 @@ describe('TaskRow — the Week plan badge (ALF-195)', () => {
     // there would be invalid HTML.
     expect(badge.tagName).toBe('SPAN');
     expect(badge.closest('button')).toHaveAttribute('aria-pressed');
+  });
+});
+
+/** A ticket a Claude session filed: what its Inbox row and details say about where it came from. */
+describe('TaskRow — a ticket a Claude session filed', () => {
+  const FILED_ITEM: Item = {
+    ...BASE_ITEM,
+    item_type: 'code',
+    created_by_agent: true,
+    source_session_id: 'session_01AbCd',
+  };
+  const BADGE = { name: 'Filed by a Claude session' };
+  const LINK = { name: 'Filed by Claude session' };
+
+  it('wears the badge in the Inbox, and in select mode', async () => {
+    const user = userEvent.setup();
+    renderSelectableInbox([FILED_ITEM]);
+    expect(screen.getByRole('img', BADGE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Select' }));
+    expect(screen.getByRole('img', BADGE).closest('button')).toHaveAttribute('aria-pressed');
+  });
+
+  it('links its details to the filing session', async () => {
+    const user = userEvent.setup();
+    renderTasks([FILED_ITEM]);
+    await openDetails(user);
+
+    const link = screen.getByRole('link', LINK);
+    expect(link).toHaveAttribute('href', 'https://claude.ai/code/session_01AbCd');
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('has no link when the session reported no id, or when the owner captured it', async () => {
+    const user = userEvent.setup();
+    const view = renderTasks([{ ...FILED_ITEM, source_session_id: null }]);
+    await openDetails(user);
+    expect(screen.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(screen.queryByRole('link', LINK)).not.toBeInTheDocument();
+    view.unmount();
+
+    renderTasks([{ ...BASE_ITEM, item_type: 'code' }]);
+    await openDetails(user);
+    expect(screen.queryByRole('img', BADGE)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', LINK)).not.toBeInTheDocument();
   });
 });
 

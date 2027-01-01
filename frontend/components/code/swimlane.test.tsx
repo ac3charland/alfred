@@ -18,7 +18,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -38,6 +37,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-0',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -65,6 +66,17 @@ function laneOf(state: BoardLane['state'], label: string, count: number): BoardL
       }),
     ),
   };
+}
+
+/**
+ * The cards a touch screen hides under the lane cap. jsdom applies no CSS, so this reads the
+ * class that hides them; `e2e/code-board-lane-cap.spec.ts` proves it on a real phone viewport.
+ */
+function cappedRefs(lane: HTMLElement): (string | null)[] {
+  return within(lane)
+    .getAllByRole('button', { name: /^open /i })
+    .filter((card) => card.closest(String.raw`.touch\:hidden`) !== null)
+    .map((card) => card.getAttribute('aria-label'));
 }
 
 /** The aria-labels of the story cards currently rendered in a lane, in order. */
@@ -133,6 +145,103 @@ describe('Swimlane', () => {
     );
   });
 
+  describe('the touch lane cap (ALF-391)', () => {
+    const lane = laneOf('ready_for_dev', 'Ready for Dev', 6);
+
+    function renderLane(props: Partial<React.ComponentProps<typeof Swimlane>> = {}) {
+      render(<Swimlane projectColor="blue" lane={lane} epicId="e1" {...props} />);
+      return screen.getByRole('region', { name: 'Ready for Dev' });
+    }
+
+    it('hides every card below the 3 highest-priority ones', () => {
+      const region = renderLane();
+
+      // The store hands the lane its stories highest priority first.
+      expect(cappedRefs(region)).toEqual([
+        expect.stringContaining('ALF-3'),
+        expect.stringContaining('ALF-4'),
+        expect.stringContaining('ALF-5'),
+      ]);
+      // The count badge still reads the true total.
+      expect(within(region).getByText('6')).toBeInTheDocument();
+    });
+
+    it('expands to every card and folds back to 3', async () => {
+      const user = userEvent.setup();
+      const region = renderLane();
+
+      const expand = within(region).getByRole('button', { name: 'Show 3 more' });
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      // The control only exists on a touch screen.
+      expect(expand).toHaveClass('hidden', 'touch:inline-flex');
+      await user.click(expand);
+
+      expect(cappedRefs(region)).toEqual([]);
+      const fold = within(region).getByRole('button', { name: 'Show less' });
+      expect(fold).toHaveAttribute('aria-expanded', 'true');
+      await user.click(fold);
+
+      expect(cappedRefs(region)).toHaveLength(3);
+      expect(within(region).getByRole('button', { name: 'Show 3 more' })).toBeInTheDocument();
+    });
+
+    it('scrolls back to the control on folding, never on expanding', async () => {
+      // jsdom has no layout, so scrollIntoView is absent; stand one in and read its calls.
+      const scrollIntoView = jest.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const user = userEvent.setup();
+      const region = renderLane();
+
+      await user.click(within(region).getByRole('button', { name: 'Show 3 more' }));
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      const fold = within(region).getByRole('button', { name: 'Show less' });
+      await user.click(fold);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+      expect(scrollIntoView.mock.contexts).toEqual([fold]);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('offers no control when the lane holds 3 or fewer', () => {
+      const region = renderLane({ lane: laneOf('ready_for_dev', 'Ready for Dev', 3) });
+
+      expect(cappedRefs(region)).toEqual([]);
+      expect(within(region).queryByRole('button', { name: /show/i })).not.toBeInTheDocument();
+    });
+
+    it('never hides a blocked card, however low its priority', () => {
+      const stories = lane.stories.map((story, index) =>
+        index === 4 ? { ...story, factory_state: 'blocked' as const } : story,
+      );
+      const region = renderLane({ lane: { ...lane, stories } });
+
+      expect(cappedRefs(region)).toEqual([
+        expect.stringContaining('ALF-3'),
+        expect.stringContaining('ALF-5'),
+      ]);
+      expect(within(region).getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
+    });
+
+    it('offers no control when every card below the top 3 is blocked', () => {
+      const stories = lane.stories.map((story, index) =>
+        index >= 3 ? { ...story, factory_state: 'blocked' as const } : story,
+      );
+      const region = renderLane({ lane: { ...lane, stories } });
+
+      expect(cappedRefs(region)).toEqual([]);
+      expect(within(region).queryByRole('button', { name: /show/i })).not.toBeInTheDocument();
+    });
+
+    it('leaves the Done lane to its own collapse', () => {
+      render(<Swimlane projectColor="blue" lane={laneOf('done', 'Done', 10)} epicId="e1" />);
+
+      const region = screen.getByRole('region', { name: 'Done' });
+      expect(cappedRefs(region)).toEqual([]);
+      expect(within(region).getAllByRole('button', { name: /show/i })).toHaveLength(1);
+      expect(within(region).getByRole('button', { name: 'Show 5 more' })).toBeInTheDocument();
+    });
+  });
+
   describe('the Done lane collapse (ALF-81)', () => {
     it('shows only the latest 3 completed stories with a Show more control', () => {
       render(<Swimlane projectColor="blue" lane={laneOf('done', 'Done', 10)} epicId="e1" />);
@@ -175,7 +284,7 @@ describe('Swimlane', () => {
       ).not.toBeInTheDocument();
     });
 
-    it('never collapses a non-Done lane, however many stories it holds', () => {
+    it('never collapses a non-Done lane on desktop, however many stories it holds', () => {
       render(
         <Swimlane
           projectColor="blue"
@@ -186,9 +295,8 @@ describe('Swimlane', () => {
 
       const region = screen.getByRole('region', { name: 'In Development' });
       expect(within(region).getAllByRole('button', { name: /^open /i })).toHaveLength(10);
-      expect(
-        within(region).queryByRole('button', { name: /show \d+ more/i }),
-      ).not.toBeInTheDocument();
+      // Its only expand control is the touch cap's, which desktop never displays.
+      expect(within(region).getByRole('button', { name: /show \d+ more/i })).toHaveClass('hidden');
     });
   });
 });

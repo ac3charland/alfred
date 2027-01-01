@@ -57,7 +57,6 @@ function story(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -77,6 +76,8 @@ function story(
     epic_ref: null,
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority,
   };
 }
@@ -98,7 +99,12 @@ const meta = {
   parameters: { visualTest: { target: '[data-testid="queue-widget-frame"]' } },
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={QUEUE}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={[]}
+        initialStories={QUEUE}
+        initialFinished={['all']}
+      >
         <div data-testid="queue-widget-frame" className="w-[420px] bg-background p-4">
           <Story />
         </div>

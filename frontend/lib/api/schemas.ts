@@ -645,6 +645,32 @@ export const convertCodeEpicSchema = z.object({
 
 export type ConvertCodeEpicInput = z.infer<typeof convertCodeEpicSchema>;
 
+/** The most stories one `GET /api/code?ids=` may name; the client chunks a longer list. */
+export const CODE_IDS_MAX = 100;
+
+/**
+ * Validated shape for the GET /api/code query string: nothing (the open stories),
+ * `scope=finished` with an optional `project`, or `ids` (those stories in any state).
+ */
+export const listCodeQuerySchema = z
+  .strictObject({
+    scope: z.literal('finished').optional(),
+    project: uuid.optional(),
+    ids: z
+      .string()
+      .transform((value) => value.split(','))
+      .pipe(z.array(uuid).max(CODE_IDS_MAX))
+      .optional(),
+  })
+  .refine((query) => query.project === undefined || query.scope !== undefined, {
+    message: 'project needs scope=finished',
+  })
+  .refine((query) => query.ids === undefined || query.scope === undefined, {
+    message: 'ids and scope cannot be combined',
+  });
+
+export type ListCodeQuery = z.infer<typeof listCodeQuerySchema>;
+
 /** Validated shape for GET /api/epics query string — optional `?project=` filter. */
 export const listEpicsQuerySchema = z.object({
   project: uuid.optional(),

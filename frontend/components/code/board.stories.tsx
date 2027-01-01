@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 
+import { isFinished } from '@/lib/code/finished';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import type { CodeItem, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -32,7 +34,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -46,7 +47,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-02T00:00:00Z',
   },
@@ -69,7 +69,6 @@ function story(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -89,6 +88,8 @@ function story(
     epic_ref: epicId === 'e1' ? 'ALF-1' : 'ALF-2',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
   };
 }
@@ -112,7 +113,12 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={EPICS} initialStories={STORIES}>
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={EPICS}
+        initialStories={STORIES}
+        initialFinished={['all']}
+      >
         <div data-testid="board-frame" className="w-[1100px] bg-background">
           <Story />
         </div>
@@ -146,6 +152,7 @@ export const WithDescription: Story = {
         ]}
         initialEpics={EPICS}
         initialStories={STORIES}
+        initialFinished={['all']}
       >
         <div data-testid="board-frame" className="w-[1100px] bg-background">
           <Story />
@@ -182,6 +189,7 @@ export const WithBlockedStories: Story = {
         initialProjects={[PROJECT]}
         initialEpics={EPICS.slice(0, 1)}
         initialStories={BLOCKED_STORIES}
+        initialFinished={['all']}
       >
         <div data-testid="board-frame" className="w-[1100px] bg-background">
           <StoryComponent />
@@ -224,6 +232,7 @@ export const AgentReview: Story = {
         initialProjects={[PROJECT]}
         initialEpics={EPICS.slice(0, 1)}
         initialStories={AGENT_REVIEW_STORIES}
+        initialFinished={['all']}
       >
         <div data-testid="board-wide-frame" className="w-[1840px] bg-background">
           <StoryComponent />
@@ -291,6 +300,7 @@ function realtimeDecorator(emit: boolean) {
         initialProjects={[PROJECT]}
         initialEpics={REALTIME_EPIC}
         initialStories={REALTIME_STORY}
+        initialFinished={['all']}
       >
         <div data-testid="board-frame" className="w-[1100px] bg-background">
           <StoryComponent />
@@ -343,7 +353,12 @@ export const WithArchivedEpic: Story = {
         epic.id === 'e2' ? { ...epic, archived_at: '2026-01-15T00:00:00Z' } : epic,
       );
       return (
-        <CodeProvider initialProjects={[PROJECT]} initialEpics={epics} initialStories={STORIES}>
+        <CodeProvider
+          initialProjects={[PROJECT]}
+          initialEpics={epics}
+          initialStories={STORIES}
+          initialFinished={['all']}
+        >
           <div data-testid="board-frame" className="w-[1100px] bg-background">
             <Story />
           </div>
@@ -352,3 +367,27 @@ export const WithArchivedEpic: Story = {
     },
   ],
 };
+
+/** The project's finished stories not read yet, or the read refused. */
+function unreadHistory(outcome: 'pending' | 'failed') {
+  return function UnreadBoard(Story: React.ComponentType) {
+    stubFetch(outcome);
+    return (
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={EPICS}
+        initialStories={STORIES.filter((story) => !isFinished(story.factory_state))}
+      >
+        <div data-testid="board-frame" className="w-[1100px] bg-background">
+          <Story />
+        </div>
+      </CodeProvider>
+    );
+  };
+}
+
+/** A first visit: the open lanes are there at once, and the Done lane holds places. */
+export const HistoryLoading: Story = { decorators: [unreadHistory('pending')] };
+
+/** The read failed: one line says so above the epics, and the Done lane reads "Not loaded". */
+export const HistoryFailed: Story = { decorators: [unreadHistory('failed')] };

@@ -240,6 +240,12 @@ keyboard-focus + a11y floor with almost no work. To get them you must:
   collapsing the editor. The custom sensors omit the `activatorNode` check (alfred sets no
   `setActivatorNodeRef`), so the interactive guard is the only thing standing between a control
   and an accidental lift; any new draggable-row controls inherit the protection for free.
+- **A portalled overlay rendered inside a row still drags the row.** React events bubble through
+  portals to the sensors. `RowTouchSensor` refuses a touch from outside the row's DOM; for the
+  mouse and keyboard sensors, stop `mousedown` and `keydown` in a wrapper (`PickerSheet`). **Never
+  stop `touchstart`**: React stops it at `body`, the dialog's scroll lock listens on `document`,
+  and every swipe in the overlay is cancelled. Test "starts no drag" on a row that can drag (not a
+  code root), or it passes with the guard removed.
 - **A single `PointerSensor` can't behave differently for mouse vs touch** — its one
   `activationConstraint` applies to every input. A `{ distance: 8 }` threshold is right for a
   mouse but wrong for touch: a scroll swipe crosses 8px instantly, so the sensor activates a drag
@@ -316,9 +322,9 @@ Chromium), not unit tests:
   (`page.touchscreen` only does a one-shot `tap`); `e2e/support/touch.ts` wraps down/move/up.
   The hold is a real 250ms timer with no DOM signal until it fires, so `page.waitForTimeout(350)`
   past it, then wait on `.opacity-40` (retrying out the hydration race, like the mouse `pickUp`).
-  A quick swipe should NOT drag: assert no `.opacity-40` / `[data-drop-over]` after the move. And
-  synthetic touch scroll moves the **document** (`document.scrollingElement.scrollTop`), not the
-  `overflow-y-auto` element — assert on the former. Keep touch tests at a desktop-width viewport
+  A quick swipe should NOT drag: assert no `.opacity-40` / `[data-drop-over]` after the move. A
+  swipe on the task list scrolls the **document** (`document.scrollingElement.scrollTop`); inside a
+  sheet or dialog it scrolls that surface's own scroller. Keep touch tests at a desktop-width viewport
   if they need the folder sidebar (it's `hidden md:flex`); `hasTouch` is what matters, not `isMobile`.
 - **The `DragOverlay` clones the dragged item's text**, so `getByText(title)` matches **two**
   nodes mid-drag (the row + the floating clone). Capture any bounding boxes you need *before*

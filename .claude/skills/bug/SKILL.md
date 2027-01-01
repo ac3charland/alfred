@@ -32,12 +32,10 @@ wearing a diff.
 
 1. **Reproduce.** Get the wrong behaviour to happen on demand — a failing command, a request, a
    click path. Report what you found: what you see, what you expected, and the code responsible.
-   If reading the code doesn't explain it, work it with the `debugging` skill before you guess.
 2. **Pin it red.** Write the test that fails *because* the bug exists, at the tightest level that
    captures it (unit → Storybook play → E2E, in that order of preference). **Watch it fail**, and
    read the failure: a test that passes before the fix is testing something else.
-3. **Fix the cause** — located per the `debugging` skill, not guessed. Then watch the same test go
-   green. A fix that doesn't turn it green sends you back there, not to a second patch on top.
+3. **Fix the cause.** Then watch the same test go green.
 4. **Check the blast radius.** Run the repo's own checks and re-read the diff for anything else
    that relied on the broken behaviour.
 5. **Demo the fix**, before and after, where the repo calls for a demo (here, the `create-demo` skill).
@@ -51,13 +49,15 @@ wearing a diff.
    to report only. Dispatch it in the background and wait for its completion notification (the
    adversarial-review skill says how) — that wait is your own work, not a check-in.
 9. **Repair.** Verify each finding against the code. Fix the in-scope legitimate ones — a new
-   defect gets its own red test first — raise adjacent bugs with the human (they're new stories),
-   and decline the rest only with evidence. Push through the normal gates.
+   defect gets its own red test first. File verified adjacent bugs with `file_code_ticket` where
+   you have it (the adversarial-review skill says how) and tell the human, since they're new
+   stories. Decline the rest only with evidence. Push through the normal gates.
 10. **Record the round.** Add an *Adversarial review* section to the PR description — every
     finding with its disposition — leaving the `alfred` block intact, then mark the PR ready for
     review.
 
-One review round unless the ticket context says otherwise.
+One review round unless the ticket context says otherwise, which a ticket a Claude session filed
+can't.
 
 ## The postmortem
 
@@ -118,8 +118,9 @@ phase: implementation
   wrong. Clamping a `NaN` at the render site leaves the bug alive one layer up, and the next
   ticket is the same bug wearing different clothes.
 - **Keep the blast radius small.** The fix covers this defect and whatever else is broken for the
-  same reason — nothing more. Found an adjacent bug? Tell the human; it's a new story, not a
-  bigger diff. Refactors that "clean up while we're in here" hide the fix from its reviewer.
+  same reason — nothing more. Found an adjacent bug? It's a new story, not a bigger diff: file it
+  once verified, where you have `file_code_ticket`, and tell the human. Refactors that "clean up while
+  we're in here" hide the fix from its reviewer.
 - **Nothing to archive.** There's no committed spec behind a bug, so — unlike an implementation
   PR — nothing is git-moved into `docs/specs/archive/`, and the `alfred-frontmatter` check has no
   archive rule to satisfy here.

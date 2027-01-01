@@ -14,7 +14,7 @@ import { expect, test } from './support/fixtures';
  * rather than only the store.
  */
 
-const PROJECT = makeProject('Alfred', { id: 'p1', key: 'ALF' });
+const PROJECT = makeProject('Alfred', { id: '11111111-1111-4111-8111-111111111111', key: 'ALF' });
 
 /**
  * Glide the pointer to `target`'s centre, re-measuring between attempts until it settles there.
@@ -72,14 +72,14 @@ test('moves a story to the lane it is dropped on, and the move survives a reload
 }) => {
   const epic = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
   const item = makeItem('Draft the inbound filter spec', { id: 'i1', item_type: 'code' });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 3,
     ref: 'ALF-3',
@@ -87,7 +87,7 @@ test('moves a story to the lane it is dropped on, and the move survives a reload
   });
 
   await seed({ projects: [PROJECT], epics: [epic], items: [item], codeItems: [story] });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });
   const inDevelopment = page.getByRole('region', { name: 'In Development' });
@@ -112,14 +112,14 @@ test('a card dropped on Agent Review persists there, with no Review PR chip', as
 }) => {
   const epic = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
   const item = makeItem('Snooze from the card menu', { id: 'i1', item_type: 'code' });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 3,
     ref: 'ALF-3',
@@ -128,7 +128,7 @@ test('a card dropped on Agent Review persists there, with no Review PR chip', as
   });
 
   await seed({ projects: [PROJECT], epics: [epic], items: [item], codeItems: [story] });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   const agentReview = page.getByRole('region', { name: 'Agent Review' });
   const readyForReview = page.getByRole('region', { name: 'Ready for Review' });
@@ -153,17 +153,21 @@ test("lifts a ghost that wears the project's colour, like the card it came from"
   // The ref carries the project's colour on the card (a stored pick here, so the assertion can't
   // pass on a default), and the floating ghost must match it — a teal ghost over a green card
   // would flash the wrong project for the length of every drag.
-  const project = makeProject('Alfred', { id: 'p1', key: 'ALF', color: 'green' });
+  const project = makeProject('Alfred', {
+    id: '11111111-1111-4111-8111-111111111111',
+    key: 'ALF',
+    color: 'green',
+  });
   const epic = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
   const item = makeItem('Draft the inbound filter spec', { id: 'i1', item_type: 'code' });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 3,
     ref: 'ALF-3',
@@ -171,7 +175,7 @@ test("lifts a ghost that wears the project's colour, like the card it came from"
   });
 
   await seed({ projects: [project], epics: [epic], items: [item], codeItems: [story] });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });
   await expect(needsRefinement.getByText('ALF-3')).toHaveClass(/text-accent-green/);
@@ -193,20 +197,20 @@ test('refuses a drop on another epic lane, leaving the story where it was', asyn
   // belonging to the OTHER epic is not a target, so nothing moves.
   const epicOne = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
   const epicTwo = makeEpic('Capture Pipeline', {
     id: 'e2',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 2,
     ref: 'ALF-2',
   });
   const item = makeItem('Draft the inbound filter spec', { id: 'i1', item_type: 'code' });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 3,
     ref: 'ALF-3',
@@ -219,7 +223,7 @@ test('refuses a drop on another epic lane, leaving the story where it was', asyn
     items: [item],
     codeItems: [story],
   });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   // Each epic renders its own set of lanes, so scope by the epic's section.
   const otherEpic = page.getByRole('region', { name: /^capture pipeline/i });
@@ -243,14 +247,14 @@ test('unblocks a blocked story into the lane it is dragged to', async ({ page, s
   // unblocked, and the reason it carried is cleared by the same write.
   const epic = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
   const item = makeItem('Implement the allow-list parser', { id: 'i1', item_type: 'code' });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 5,
     ref: 'ALF-5',
@@ -260,7 +264,7 @@ test('unblocks a blocked story into the lane it is dragged to', async ({ page, s
   });
 
   await seed({ projects: [PROJECT], epics: [epic], items: [item], codeItems: [story] });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   const inDevelopment = page.getByRole('region', { name: 'In Development' });
   const readyForReview = page.getByRole('region', { name: 'Ready for Review' });
@@ -289,7 +293,7 @@ test('refuses to drag a bug into a refinement lane, and lets it move anywhere el
   // the lane doesn't even arm itself as a drop target. Every other lane still accepts it.
   const epic = makeEpic('Communication Firewall', {
     id: 'e1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     ref_number: 1,
     ref: 'ALF-1',
   });
@@ -299,7 +303,7 @@ test('refuses to drag a bug into a refinement lane, and lets it move anywhere el
   });
   const story = makeCodeStory({
     item_id: 'i1',
-    project_id: 'p1',
+    project_id: '11111111-1111-4111-8111-111111111111',
     epic_id: 'e1',
     ref_number: 3,
     ref: 'ALF-3',
@@ -308,7 +312,7 @@ test('refuses to drag a bug into a refinement lane, and lets it move anywhere el
   });
 
   await seed({ projects: [PROJECT], epics: [epic], items: [item], codeItems: [story] });
-  await page.goto('/code/p1');
+  await page.goto('/code/11111111-1111-4111-8111-111111111111');
 
   const readyForDev = page.getByRole('region', { name: 'Ready for Dev' });
   const needsRefinement = page.getByRole('region', { name: 'Needs Refinement' });

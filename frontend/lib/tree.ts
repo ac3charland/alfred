@@ -9,7 +9,7 @@
  */
 import type { CreateItemInput, CreateProjectInput } from '@/lib/api-client';
 import { isPastDue, normalizeDueTime } from '@/lib/date-utils';
-import type { CodeStory, Epic, Folder, Item, Project } from '@/lib/types';
+import type { CodeStory, Epic, FactoryCandidate, Folder, Item, Project } from '@/lib/types';
 
 export type ItemNode = Item & {
   children: ItemNode[];
@@ -285,6 +285,8 @@ export function makeOptimisticItem(
     classified_guess: null,
     classify_attempts: 0,
     weekly_plan_id: null,
+    created_by_agent: false,
+    source_session_id: null,
   };
 }
 
@@ -347,7 +349,6 @@ export function makeOptimisticEpic(projectId: string, name: string): Epic {
     // The epic-spec columns are Worker-written only; a brand-new epic has none.
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
   };
 }
@@ -358,7 +359,7 @@ export function makeOptimisticEpic(projectId: string, name: string): Epic {
  * ref/ref_number arrive from `enter_code_module`.
  */
 export function makeOptimisticStory(
-  item: { id: string; title: string; notes: string | null; source_url: string | null },
+  item: FactoryCandidate,
   project: Project,
   epic: Epic,
 ): CodeStory {
@@ -373,7 +374,6 @@ export function makeOptimisticStory(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -395,6 +395,8 @@ export function makeOptimisticStory(
     epic_ref: epic.ref,
     epic_archived_at: epic.archived_at,
     epic_spec_path: epic.spec_path,
+    created_by_agent: item.created_by_agent,
+    source_session_id: item.source_session_id,
     priority: 0,
   };
 }

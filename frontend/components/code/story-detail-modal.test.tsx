@@ -4,6 +4,7 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import type { LaunchPhase } from '@/lib/code/launch';
+import { type WithSpec, specSeeds } from '@/lib/code/spec-fixtures';
 import { TOUCH_QUERY } from '@/lib/hooks/use-media-query';
 import { CodeProvider, PRIORITY_SYNC_DEBOUNCE_MS, useProjectBoard } from '@/lib/stores/code-store';
 import { ToastProvider } from '@/lib/stores/toast-store';
@@ -56,7 +57,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -66,7 +66,7 @@ function makeEpic(id: string, overrides: Partial<Epic> = {}): Epic {
   return { ...EPIC, id, name: `Epic ${id}`, ref: `ALF-${id}`, ...overrides };
 }
 
-function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
+function makeStory(overrides: Partial<WithSpec<CodeStory>> = {}): WithSpec<CodeStory> {
   return {
     item_id: 'i1',
     project_id: 'p1',
@@ -77,7 +77,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -97,6 +96,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -176,6 +177,8 @@ function renderModal(
         initialProjects={[options.project ?? PROJECT]}
         initialEpics={[EPIC]}
         initialStories={[story]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([story])}
         initialSessions={options.sessions}
       >
         <ModalHarness itemId={story.item_id ?? ''} onOpenSession={onOpenSession} />
@@ -195,6 +198,8 @@ function renderModalWithPeers(story: CodeStory, peers: CodeStory[], closable = f
         initialProjects={[PROJECT]}
         initialEpics={[EPIC]}
         initialStories={[story, ...peers]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([story, ...peers])}
       >
         <ModalHarness
           itemId={story.item_id ?? ''}
@@ -211,7 +216,13 @@ function renderModalWithPeers(story: CodeStory, peers: CodeStory[], closable = f
 function renderModalWithEpics(story: CodeStory, epics: Epic[]) {
   render(
     <ToastProvider>
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={epics} initialStories={[story]}>
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={epics}
+        initialStories={[story]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([story])}
+      >
         <ModalHarness
           itemId={story.item_id ?? ''}
           onOpenSession={jest.fn(() => Promise.resolve())}
@@ -223,12 +234,12 @@ function renderModalWithEpics(story: CodeStory, epics: Epic[]) {
 }
 
 /** A spike story — classified purely by the title prefix, nothing persisted. */
-function makeSpike(overrides: Partial<CodeStory> = {}): CodeStory {
+function makeSpike(overrides: Partial<WithSpec<CodeStory>> = {}): WithSpec<CodeStory> {
   return makeStory({ title: 'Spike: outbound notifications via Telegram', ...overrides });
 }
 
 /** A bug story — same trick, different prefix. */
-function makeBug(overrides: Partial<CodeStory> = {}): CodeStory {
+function makeBug(overrides: Partial<WithSpec<CodeStory>> = {}): WithSpec<CodeStory> {
   return makeStory({ title: 'Bug: the capture box keeps its draft after submit', ...overrides });
 }
 
@@ -236,7 +247,12 @@ describe('StoryDetailModal', () => {
   it('renders nothing visible when closed', () => {
     render(
       <ToastProvider>
-        <CodeProvider initialProjects={[PROJECT]} initialEpics={[EPIC]} initialStories={[]}>
+        <CodeProvider
+          initialProjects={[PROJECT]}
+          initialEpics={[EPIC]}
+          initialStories={[]}
+          initialFinished={['all']}
+        >
           <StoryDetailModal
             story={null}
             open={false}
@@ -649,9 +665,9 @@ describe('StoryDetailModal', () => {
     it('names findings, not a spec, when the path is recorded but the snapshot is missing', () => {
       const { dialog } = renderModal(
         makeSpike({
-          spec_markdown: null,
           spec_path: 'docs/spikes/ALF-42-telegram.html',
           spec_sha: 'abc',
+          spec_markdown: null,
         }),
       );
 
@@ -2091,5 +2107,160 @@ describe('StoryDetailModal session links', () => {
   it('has no Sessions section when the story has none', () => {
     const { dialog } = renderModal(makeStory(), { sessions: SESSIONS.slice(3) });
     expect(dialog.queryByRole('heading', { name: 'Sessions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a story a Claude session filed', () => {
+  const originalMatchMedia = globalThis.matchMedia;
+  const FILED = { created_by_agent: true, source_session_id: 'session_01Filed' };
+  const BADGE = { name: 'Filed by a Claude session' };
+  const LINK = { name: 'Filed by Claude session' };
+
+  afterEach(() => {
+    globalThis.matchMedia = originalMatchMedia;
+  });
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('wears the badge and links the filing session on %s', (_layout, isPhone) => {
+    globalThis.matchMedia = (query: string) =>
+      Object.assign(originalMatchMedia(query), { matches: isPhone && query === TOUCH_QUERY });
+    const { dialog } = renderModal(makeStory(FILED), {
+      sessions: [
+        {
+          session_id: 'session_01Worked',
+          ref: 'ALF-42',
+          repo: 'ac3charland/alfred',
+          launch_lane: 'refinement',
+          session_created_at: '2026-07-20T15:02:00Z',
+        },
+      ],
+    });
+
+    expect(dialog.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(dialog.getByRole('link', LINK)).toHaveAttribute(
+      'href',
+      'https://claude.ai/code/session_01Filed',
+    );
+    // Sessions lists what worked on the story, which the filing session didn't.
+    const section = dialog.getByRole('heading', { name: 'Sessions' }).closest('section');
+    expect(section).not.toContainElement(dialog.getByRole('link', LINK));
+  });
+
+  it('has the badge but no link when the session reported no id', () => {
+    const { dialog } = renderModal(makeStory({ ...FILED, source_session_id: null }));
+    expect(dialog.getByRole('img', BADGE)).toBeInTheDocument();
+    expect(dialog.queryByRole('link', LINK)).not.toBeInTheDocument();
+  });
+
+  it('has neither on the owner’s own story', () => {
+    const { dialog } = renderModal(makeStory());
+    expect(dialog.queryByRole('img', BADGE)).not.toBeInTheDocument();
+    expect(dialog.queryByRole('link', LINK)).not.toBeInTheDocument();
+  });
+});
+
+const recorded = () =>
+  makeStory({
+    factory_state: 'ready_for_dev',
+    notes: 'The note is here at once.',
+    spec_path: 'docs/specs/ALF-42.md',
+    spec_sha: 'abc123',
+  });
+
+describe('StoryDetailModal while its spec is read', () => {
+  const mockFetchStoryDetail = jest.mocked(api.fetchStoryDetail);
+  it('shows the notes at once and a placeholder until the spec and sessions land', async () => {
+    let land: (() => void) | undefined;
+    mockFetchStoryDetail.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = () => {
+            resolve({
+              spec_sha: 'abc123',
+              spec_markdown: '# The plan',
+              sessions: [
+                {
+                  session_id: 'cse_1',
+                  ref: 'ALF-42',
+                  repo: 'ac3charland/alfred',
+                  launch_lane: 'implementation',
+                  session_created_at: null,
+                },
+              ],
+            });
+          };
+        }),
+    );
+    renderModal(recorded());
+    const dialog = within(screen.getByRole('dialog'));
+
+    expect(dialog.getByText('The note is here at once.')).toBeInTheDocument();
+    expect(dialog.getByRole('status')).toHaveTextContent('Loading spec');
+    expect(dialog.getByTestId('skeleton')).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: /view in repo/i })).toBeInTheDocument();
+
+    await act(async () => {
+      land?.();
+      await Promise.resolve();
+    });
+
+    expect(await dialog.findByText(/The plan/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Implementation session' })).toBeInTheDocument();
+    expect(dialog.queryByTestId('skeleton')).not.toBeInTheDocument();
+  });
+
+  it('says the spec couldn’t load, and reads it again on "Try again"', async () => {
+    const user = userEvent.setup();
+    mockFetchStoryDetail.mockRejectedValueOnce(new Error('offline'));
+    mockFetchStoryDetail.mockResolvedValueOnce({
+      spec_sha: 'abc123',
+      spec_markdown: '# The plan',
+      sessions: [],
+    });
+    renderModal(recorded());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the spec.');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText(/The plan/)).toBeInTheDocument();
+  });
+
+  it('says there is no spec at once when none is recorded', () => {
+    mockFetchStoryDetail.mockReturnValue(new Promise(() => {}));
+    renderModal(makeStory());
+
+    expect(screen.getByText(/no spec yet/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
+  });
+
+  it('on a phone, holds the spec row’s place, then titles it and opens the reader', async () => {
+    const originalMatchMedia = globalThis.matchMedia;
+    globalThis.matchMedia = (query: string) =>
+      Object.assign(originalMatchMedia(query), { matches: query === TOUCH_QUERY });
+    const user = userEvent.setup();
+    let land: (() => void) | undefined;
+    mockFetchStoryDetail.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = () => {
+            resolve({ spec_sha: 'abc123', spec_markdown: '# Filter rules', sessions: [] });
+          };
+        }),
+    );
+    renderModal(recorded());
+
+    expect(screen.getByText('Loading spec')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('Tap to read full-screen')).not.toBeInTheDocument();
+
+    await act(async () => {
+      land?.();
+      await Promise.resolve();
+    });
+
+    await user.click(await screen.findByRole('button', { name: /^filter rules/i }));
+    expect(await screen.findByRole('dialog', { name: 'Filter rules' })).toBeInTheDocument();
+    globalThis.matchMedia = originalMatchMedia;
   });
 });

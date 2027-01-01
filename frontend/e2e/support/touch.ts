@@ -56,6 +56,31 @@ export async function createTouch(page: Page): Promise<TouchDriver> {
 }
 
 /**
+ * Drag a finger up `scroller`, wait for it to come to rest, and return its `scrollTop`. Only a real
+ * swipe proves a finger can scroll: `scrollIntoViewIfNeeded`, setting `scrollTop`, `mouse.wheel`
+ * and `.tap()`'s own auto-scroll all move a list no finger can.
+ */
+export async function swipeUp(page: Page, scroller: Locator): Promise<number> {
+  const box = await scroller.boundingBox();
+  if (box === null) throw new Error('scroller has no bounding box');
+  const x = box.x + box.width / 2;
+  const touch = await createTouch(page);
+  await touch.down(x, box.y + box.height - 20);
+  await touch.move(x, box.y + 20, 15);
+  await touch.up();
+  let previous = -1;
+  await expect
+    .poll(async () => {
+      const top = await scroller.evaluate((element) => element.scrollTop);
+      const resting = top === previous;
+      previous = top;
+      return resting;
+    })
+    .toBe(true);
+  return previous;
+}
+
+/**
  * Press a row with a finger and hold it still past the touch sensor's ~250ms activation delay,
  * retrying until the drag actually lifts. Like the mouse `pickUp`, a press fired before the
  * page has hydrated is swallowed (no React touch handler yet), so we retry the press until the

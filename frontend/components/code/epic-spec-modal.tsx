@@ -1,9 +1,9 @@
 'use client';
 
 import { DialogCloseButton, DialogTitle, FormDialog } from '@/components/atoms/dialog';
-import { SpecView } from '@/components/code/spec-view';
+import { SpecPane } from '@/components/code/story-detail/spec-pane';
 import { specBlobUrl } from '@/lib/code/links';
-import { useProjects } from '@/lib/stores/code-store';
+import { useEpicSpec, useProjects } from '@/lib/stores/code-store';
 import type { Epic } from '@/lib/types';
 
 /** The modal body — split out so it MOUNTS FRESH each open (Radix only renders while open). */
@@ -12,6 +12,7 @@ function EpicSpecBody({ epic }: { epic: Epic }) {
   // The epic's repo coordinates live on its project (unlike a story, whose joined view row
   // carries them), so resolve the project from the store.
   const project = projects.find((candidate) => candidate.id === epic.project_id);
+  const load = useEpicSpec(epic);
 
   return (
     <>
@@ -24,8 +25,8 @@ function EpicSpecBody({ epic }: { epic: Epic }) {
       </div>
 
       <div className="mt-5 flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <SpecView
-          spec={epic.spec_markdown}
+        <SpecPane
+          load={load}
           path={epic.spec_path}
           repoUrl={specBlobUrl({
             repoOwner: project?.repo_owner ?? null,
@@ -54,7 +55,7 @@ export interface EpicSpecModalProperties {
  *
  * Read-only by design: an epic spec is edited by running another epic-refinement session, whose PR
  * re-snapshots it, exactly as story specs work. Must be mounted under a `CodeProvider` (it reads
- * `useProjects` for the repo coordinates).
+ * `useProjects` for the repo coordinates and `useEpicSpec` for the text, loaded on open).
  */
 export function EpicSpecModal({ epic, open, onOpenChange }: EpicSpecModalProperties) {
   return (

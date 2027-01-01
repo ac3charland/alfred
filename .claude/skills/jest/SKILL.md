@@ -251,6 +251,11 @@ exports a UMD bundle under a `umd` condition (d3's packages) loads through
 `testEnvironmentOptions: { customExportConditions: ['browser', 'umd'] }` in `jest.config.ts`; one
 with no such build (react-markdown) is mocked at the seam instead (`wiki-markdown.test.tsx`).
 
+Those conditions apply to `node`-environment suites too, so a package whose `browser` build is ESM
+(e.g. `pkce-challenge`, under the MCP client) fails there with `Unexpected token 'export'`. Give
+that one file Node's conditions in its docblock, below `@jest-environment`:
+`@jest-environment-options {"customExportConditions": ["node", "node-addons"]}`.
+
 **In the `tools/*` packages there is no `jest` global.** They run Jest in ESM mode
 (`NODE_OPTIONS=--experimental-vm-modules` + `preset: 'ts-jest/presets/default-esm'`), which does
 not inject the globals — `jest.fn()` there throws `ReferenceError: jest is not defined`. Import

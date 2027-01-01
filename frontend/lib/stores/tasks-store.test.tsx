@@ -106,6 +106,8 @@ const BASE: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 /** Fixed residency stamp for a seeded FILED item — fixtures pin the clock, never read it. */
@@ -1918,7 +1920,9 @@ describe('dispatchItems', () => {
 
   it('sends a ready code item through the gate RPC and drops it from the store', async () => {
     const sendToCode = jest.fn().mockResolvedValue(undefined);
-    const { result } = renderHook(useTasksTest, { wrapper: makeWrapper([readyCode]) });
+    // Filed by a Claude session: the story has to say so before the next reload.
+    const filed = { ...readyCode, created_by_agent: true, source_session_id: 'session_01AbCd' };
+    const { result } = renderHook(useTasksTest, { wrapper: makeWrapper([filed]) });
 
     let stay: string[] = ['sentinel'];
     await act(async () => {
@@ -1926,7 +1930,14 @@ describe('dispatchItems', () => {
     });
 
     expect(sendToCode).toHaveBeenCalledWith(
-      { id: 'ready-code', title: 'Snooze an item', notes: null, source_url: null },
+      {
+        id: 'ready-code',
+        title: 'Snooze an item',
+        notes: null,
+        source_url: null,
+        created_by_agent: true,
+        source_session_id: 'session_01AbCd',
+      },
       'p1',
       'e1',
     );

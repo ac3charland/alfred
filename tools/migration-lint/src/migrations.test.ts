@@ -164,6 +164,12 @@ describe('gatherMigrations against the real migrations', () => {
   });
 });
 
+describe('the committed migrations', () => {
+  it('pass every rule, so none skips a number and LATEST names the newest', () => {
+    expect(lintMigrations(gatherMigrations(DEFAULT_MIGRATIONS_DIR))).toEqual([]);
+  });
+});
+
 describe('the grandfathered legacy pairs', () => {
   it('are all still on disk — renaming an applied migration would make production re-run it', () => {
     // A renamed legacy file would leave LEGACY_SHARED_NUMBERS naming a file that no longer exists,
@@ -190,5 +196,14 @@ describe('gatherMigrations filenames', () => {
       writeFileSync(path.join(dir, name), '-- nothing\n');
     }
     expect(gatherMigrations(dir).migrationFiles).toEqual(['0001_a.sql', '0002_b.sql']);
+  });
+
+  it('reads LATEST exactly as written', () => {
+    writeFileSync(path.join(dir, 'LATEST'), '0001_a.sql\n\n');
+    expect(gatherMigrations(dir).latest).toBe('0001_a.sql\n\n');
+  });
+
+  it('has no LATEST when there is no such file', () => {
+    expect(gatherMigrations(dir).latest).toBeUndefined();
   });
 });

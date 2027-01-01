@@ -48,7 +48,12 @@ const meta = {
   // The gate reads the project list from the code store; seed it like the shell layout does.
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={PROJECTS} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={PROJECTS}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <Story />
       </CodeProvider>
     ),
@@ -58,9 +63,30 @@ const meta = {
     onOpenChange: () => {},
     parent: { id: 'parent-1', title: 'Construction inbox', notes: null },
     childItems: [
-      { id: 'c-1', title: 'Add plus button', notes: null, source_url: null },
-      { id: 'c-2', title: 'Only allow 1-deep', notes: null, source_url: null },
-      { id: 'c-3', title: 'Convert on send', notes: null, source_url: null },
+      {
+        id: 'c-1',
+        title: 'Add plus button',
+        notes: null,
+        source_url: null,
+        created_by_agent: false,
+        source_session_id: null,
+      },
+      {
+        id: 'c-2',
+        title: 'Only allow 1-deep',
+        notes: null,
+        source_url: null,
+        created_by_agent: false,
+        source_session_id: null,
+      },
+      {
+        id: 'c-3',
+        title: 'Convert on send',
+        notes: null,
+        source_url: null,
+        created_by_agent: false,
+        source_session_id: null,
+      },
     ],
     onComplete: () => {},
   },

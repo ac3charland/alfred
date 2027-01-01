@@ -18,7 +18,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -38,6 +37,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-3',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };

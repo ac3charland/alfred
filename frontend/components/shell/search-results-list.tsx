@@ -1,14 +1,17 @@
 'use client';
 
+import { LoaderCircle } from 'lucide-react';
 import * as React from 'react';
 
 import { Badge } from '@/components/atoms/badge';
 import { CheckboxField } from '@/components/atoms/checkbox-field';
+import { LoadError } from '@/components/atoms/load-error';
 import {
   type SearchResult,
   type SearchResults,
   optionDomId,
 } from '@/components/shell/search-results';
+import type { LoadState } from '@/lib/stores/use-code-loads';
 import { GROUP_LABEL_CLASS } from '@/lib/ui/group-label-class';
 import { cn } from '@/lib/utils';
 
@@ -38,6 +41,30 @@ interface SearchResultsListProperties {
    * renders the count and "Show completed" in its own `SearchStatusRow` above the scroll region.
    */
   density: SearchResultsDensity;
+  /** Where the finished stories being searched stand; omitted, there is nothing to wait for. */
+  history?: { status: LoadState; retry: () => void } | undefined;
+}
+
+/**
+ * The line under (or instead of) the results while finished stories are read. It sits outside the
+ * listbox, so the arrow keys skip it.
+ */
+function HistoryLine({ history }: { history: { status: LoadState; retry: () => void } }) {
+  if (history.status === 'failed') {
+    return (
+      <LoadError
+        message="Couldn’t load finished stories."
+        onRetry={history.retry}
+        className="m-1"
+      />
+    );
+  }
+  return (
+    <p role="status" className="flex items-center gap-2 px-2 py-2 text-xs text-muted-foreground">
+      <LoaderCircle size={14} className="animate-spin motion-reduce:animate-none" aria-hidden />
+      Loading finished stories…
+    </p>
+  );
 }
 
 /** The row badge's tone and label, by result kind. */
@@ -173,13 +200,14 @@ export function SearchStatusRow({
   showCompleted,
   onShowCompletedChange,
 }: {
-  count: number;
+  /** Undefined while nothing matches yet and finished stories are still to be searched. */
+  count: number | undefined;
   showCompleted: boolean;
   onShowCompletedChange: (next: boolean) => void;
 }) {
   return (
     <div data-testid="search-status-row" className={touchStatusRowClass}>
-      <span>{resultCountLabel(count)}</span>
+      <span>{count !== undefined && resultCountLabel(count)}</span>
       <CheckboxField
         label="Show completed"
         checked={showCompleted}
@@ -205,6 +233,7 @@ export function SearchResultsList({
   showCompleted,
   onShowCompletedChange,
   density,
+  history,
 }: SearchResultsListProperties) {
   const trimmed = query.trim();
   const compact = density === 'compact';
@@ -218,6 +247,7 @@ export function SearchResultsList({
   }
 
   const groupProps = { activeIndex, density, onSelect, onHover };
+  const waiting = history !== undefined && history.status !== 'loaded' ? history : undefined;
 
   return (
     <>
@@ -231,7 +261,10 @@ export function SearchResultsList({
         </div>
       )}
       {flat.length === 0 ? (
-        <p className="px-2 py-2 text-xs text-muted-foreground">No matches for “{trimmed}”</p>
+        // "No matches" would be a false claim while finished stories are still to be searched.
+        waiting === undefined && (
+          <p className="px-2 py-2 text-xs text-muted-foreground">No matches for “{trimmed}”</p>
+        )
       ) : (
         <>
           <ul id={listboxId} role="listbox" aria-label="Search results">
@@ -257,6 +290,7 @@ export function SearchResultsList({
               {...groupProps}
             />
           </ul>
+          {waiting !== undefined && <HistoryLine history={waiting} />}
           {compact && (
             <div className="mt-1 flex items-center gap-3 border-t border-border px-2 py-1.5 text-[11px] text-muted-foreground/70">
               <span>↑↓ navigate</span>
@@ -267,6 +301,7 @@ export function SearchResultsList({
           )}
         </>
       )}
+      {flat.length === 0 && waiting !== undefined && <HistoryLine history={waiting} />}
     </>
   );
 }

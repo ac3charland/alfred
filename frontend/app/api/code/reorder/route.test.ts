@@ -1,4 +1,5 @@
 /** @jest-environment @stryker-mutator/jest-runner/jest-env/node */
+import { CODE_ITEM_COLUMNS } from '@/lib/data/code-columns';
 import { createClient } from '@/lib/supabase/server';
 
 import { POST } from './route';
@@ -27,9 +28,11 @@ interface RpcResult {
 
 /** Supabase stub: `swap_code_priority` is a setof RPC, awaited directly (no `.single()`). */
 function makeMockSupabase(user: { id: string } | undefined, result: RpcResult) {
+  const select = jest.fn(() => Promise.resolve(result));
   return {
+    select,
     auth: { getUser: jest.fn().mockResolvedValue({ data: { user } }) },
-    rpc: jest.fn().mockResolvedValue(result),
+    rpc: jest.fn(() => ({ select })),
   };
 }
 
@@ -84,6 +87,7 @@ describe('POST /api/code/reorder', () => {
     const response = await POST(postRequest({ a: 'ALF-1', b: 'ALF-2' }), STUB_CONTEXT);
 
     expect(response.status).toBe(200);
+    expect(mockSupabase.select).toHaveBeenCalledWith(CODE_ITEM_COLUMNS);
     expect(mockSupabase.rpc).toHaveBeenCalledWith('swap_code_priority', {
       p_a: 'ALF-1',
       p_b: 'ALF-2',

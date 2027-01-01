@@ -7,6 +7,7 @@ import {
   resolveLedgerClient,
   validateApiKey,
   validateLedgerKey,
+  validateMcpKey,
   withSession,
 } from './auth';
 
@@ -255,6 +256,34 @@ describe('validateLedgerKey', () => {
       ),
     ).toBe(false);
     expect(validateLedgerKey(new Request('http://localhost/'))).toBe(false);
+  });
+});
+
+describe('validateMcpKey', () => {
+  afterEach(() => {
+    delete process.env.MCP_API_KEY;
+    delete process.env.LEDGER_API_KEY;
+    delete process.env.INGEST_API_KEY;
+  });
+
+  it('accepts only the MCP key, as a Bearer token', () => {
+    process.env.MCP_API_KEY = 'mcp-key';
+    process.env.LEDGER_API_KEY = 'ledger-key';
+    process.env.INGEST_API_KEY = 'ingest-key';
+
+    expect(validateMcpKey(bearer('mcp-key'))).toBe(true);
+    for (const key of ['mcp-key-x', 'ledger-key', 'ingest-key', '']) {
+      expect(validateMcpKey(bearer(key))).toBe(false);
+    }
+    // Nor does the new key open what the others do.
+    expect(validateLedgerKey(bearer('mcp-key'))).toBe(false);
+    expect(validateApiKey(bearer('mcp-key'))).toBe(false);
+  });
+
+  it('rejects everything when MCP_API_KEY is unset or empty', () => {
+    expect(validateMcpKey(bearer('undefined'))).toBe(false);
+    process.env.MCP_API_KEY = '';
+    expect(validateMcpKey(bearer(''))).toBe(false);
   });
 });
 

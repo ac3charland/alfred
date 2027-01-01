@@ -102,8 +102,20 @@ function digest(value: string): Buffer {
 }
 
 /**
- * Validates the session-ledger key: `Authorization: Bearer <LEDGER_API_KEY>`, compared in
- * constant time (both sides hashed first, so a length mismatch leaks nothing either).
+ * Whether a request carries `Authorization: Bearer <configuredKey>`, compared in constant time
+ * (both sides hashed first, so a length mismatch leaks nothing either). An empty or unset
+ * configured key matches nothing.
+ */
+function hasBearerKey(request: Request, configuredKey: string | undefined): boolean {
+  if (!configuredKey) return false;
+
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader?.startsWith('Bearer ')) return false;
+  return timingSafeEqual(digest(authHeader.slice('Bearer '.length)), digest(configuredKey));
+}
+
+/**
+ * Validates the session-ledger key: `Authorization: Bearer <LEDGER_API_KEY>`.
  *
  * A credential of its own rather than the ingest key: the ledger backfill runs in a Claude
  * session that reads untrusted text (PR descriptions, other sessions' titles), so the key it
@@ -111,12 +123,18 @@ function digest(value: string): Buffer {
  * route accepts it. An empty/unset `LEDGER_API_KEY` rejects every keyed call.
  */
 export function validateLedgerKey(request: Request): boolean {
-  const configuredKey = process.env.LEDGER_API_KEY;
-  if (!configuredKey) return false;
+  return hasBearerKey(request, process.env.LEDGER_API_KEY);
+}
 
-  const authHeader = request.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) return false;
-  return timingSafeEqual(digest(authHeader.slice('Bearer '.length)), digest(configuredKey));
+/**
+ * Validates the MCP connector's key: `Authorization: Bearer <MCP_API_KEY>`.
+ *
+ * Every Claude session with the connector sends it, including sessions reading hostile text, so
+ * it is a key of its own that no other route accepts, and `/api/mcp` accepts no other key. An
+ * empty/unset `MCP_API_KEY` rejects every call.
+ */
+export function validateMcpKey(request: Request): boolean {
+  return hasBearerKey(request, process.env.MCP_API_KEY);
 }
 
 /**

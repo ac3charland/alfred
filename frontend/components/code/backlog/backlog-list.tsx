@@ -2,10 +2,12 @@
 
 import * as React from 'react';
 
+import { Skeleton } from '@/components/atoms/skeleton';
 import { BacklogRow } from '@/components/code/backlog/backlog-row';
 import { projectColorFor } from '@/lib/code/project-color';
 import { useFlipList } from '@/lib/hooks/use-flip-list';
 import { useCodeActions, useProjects } from '@/lib/stores/code-store';
+import type { LoadState } from '@/lib/stores/use-code-loads';
 import type { CodeStory } from '@/lib/types';
 
 interface BacklogListProperties {
@@ -13,7 +15,14 @@ interface BacklogListProperties {
   stories: CodeStory[];
   /** Shown in place of the list when `stories` is empty. */
   emptyMessage: React.ReactNode;
+  /**
+   * `loading` adds placeholder rows after the list; `failed` leaves the list as it is. Either way
+   * the empty message is withheld, since rows may be missing.
+   */
+  history?: LoadState;
 }
+
+const PLACEHOLDER_ROWS = ['first', 'second', 'third'];
 
 /**
  * The shared, reorderable story list behind both the Backlog and the Needs-human-action view: one
@@ -27,7 +36,7 @@ interface BacklogListProperties {
  * The caller owns which `stories` to pass and the `emptyMessage`. Must be mounted under a
  * `CodeProvider` (reads `useProjects` / `useCodeActions`).
  */
-export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
+export function BacklogList({ stories, emptyMessage, history = 'loaded' }: BacklogListProperties) {
   const projects = useProjects();
   const { reorderStory, moveStory, moveStoryInProject } = useCodeActions();
 
@@ -49,7 +58,8 @@ export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
   // Animate the reorder: FLIP keyed by item_id over the currently rendered order.
   const registerRow = useFlipList(stories.map((story) => story.item_id ?? ''));
 
-  if (stories.length === 0) {
+  if (stories.length === 0 && history !== 'loading') {
+    if (history === 'failed') return null;
     return (
       <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border p-10">
         <p className="max-w-sm text-center text-sm text-muted-foreground">{emptyMessage}</p>
@@ -77,6 +87,13 @@ export function BacklogList({ stories, emptyMessage }: BacklogListProperties) {
           />
         );
       })}
+      {history === 'loading'
+        ? PLACEHOLDER_ROWS.map((row) => (
+            <li key={row} aria-hidden="true">
+              <Skeleton className="h-16 w-full rounded-lg" />
+            </li>
+          ))
+        : null}
     </ul>
   );
 }

@@ -445,6 +445,11 @@ describe('PATCH /api/items/[id]', () => {
     expect(Object.keys(payload)).not.toContain('folder_id');
   });
 
+  it('neither sets nor clears who filed the item', async () => {
+    const edit = { title: 'Reworded', created_by_agent: false, source_session_id: null };
+    await expect(patchWith(edit)).resolves.toStrictEqual({ title: 'Reworded' });
+  });
+
   // The two pre-factory hints became PATCHable in ALF-170 (before that the project hint was
   // insert-only): present maps into the payload, null clears, absent stays out.
   describe('the pre-factory hints (intended_project_id / intended_epic_id)', () => {

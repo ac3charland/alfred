@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
+import { userEvent, within } from 'storybook/test';
 
 import { SearchBox } from '@/components/shell/search-box';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { FoldersProvider } from '@/lib/stores/folders-store';
 import { SearchProvider, useSearchActions } from '@/lib/stores/search-store';
@@ -53,6 +55,8 @@ const task = (overrides: Partial<Item>): Item => ({
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   ...overrides,
 });
 
@@ -71,7 +75,6 @@ const STORY: CodeStory = {
   lane: 'human',
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   implementation_pr_url: null,
   blocked_reason: null,
@@ -91,6 +94,8 @@ const STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 
@@ -127,7 +132,12 @@ const meta = {
     (Story) => (
       <FoldersProvider initialFolders={FOLDERS}>
         <TasksProvider initialTasks={TASKS}>
-          <CodeProvider initialProjects={[]} initialEpics={[]} initialStories={[STORY]}>
+          <CodeProvider
+            initialProjects={[]}
+            initialEpics={[]}
+            initialStories={[STORY]}
+            initialFinished={['all']}
+          >
             <SearchProvider>
               <SeedQuery query="firewall" />
               <div className="h-[420px] w-[760px] bg-background p-3">
@@ -148,3 +158,37 @@ type Story = StoryObj<typeof meta>;
 
 /** The top-bar field with its open results dropdown showing mixed Tasks + Stories + Wiki matches. */
 export const OpenWithResults: Story = {};
+
+/** "Show completed" ticked with the finished stories not read yet, or the read refused. */
+function unreadHistory(outcome: 'pending' | 'failed') {
+  return function UnreadSearch(Story: React.ComponentType) {
+    stubFetch(outcome);
+    return (
+      <CodeProvider initialProjects={[]} initialEpics={[]} initialStories={[STORY]}>
+        <SearchProvider>
+          <SeedQuery query="firewall" />
+          <div className="h-[420px] w-[760px] bg-background p-3">
+            <Story />
+          </div>
+        </SearchProvider>
+      </CodeProvider>
+    );
+  };
+}
+
+async function showCompleted({ canvasElement }: { canvasElement: HTMLElement }) {
+  const page = within(canvasElement.ownerDocument.body);
+  await userEvent.click(await page.findByRole('checkbox', { name: 'Show completed' }));
+}
+
+/** The matches already held, then a line saying the finished stories are still coming. */
+export const HistoryLoading: Story = {
+  decorators: [unreadHistory('pending')],
+  play: showCompleted,
+};
+
+/** The read failed, with "Try again" under the matches. */
+export const HistoryFailed: Story = {
+  decorators: [unreadHistory('failed')],
+  play: showCompleted,
+};

@@ -1,8 +1,9 @@
 'use client';
 
-import { SpecView } from '@/components/code/spec-view';
 import { viewInRepoUrl } from '@/components/code/story-detail/pr-link';
+import { SpecPane } from '@/components/code/story-detail/spec-pane';
 import { type StoryKind, storyKindOf } from '@/lib/code/story-kind';
+import { useStorySpec } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
 /**
@@ -34,9 +35,10 @@ export const KIND_DOCUMENT: Record<StoryKind, { heading: string; emptyCopy: stri
  */
 export function SpecBody({ story }: { story: CodeStory }) {
   const { heading, emptyCopy } = KIND_DOCUMENT[storyKindOf(story)];
+  const load = useStorySpec(story);
   return (
-    <SpecView
-      spec={story.spec_markdown}
+    <SpecPane
+      load={load}
       path={story.spec_path}
       repoUrl={viewInRepoUrl(story)}
       heading={heading}

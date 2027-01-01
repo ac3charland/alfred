@@ -64,6 +64,8 @@ const BASE: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 function item(overrides: Partial<Item>): Item {
@@ -538,14 +540,20 @@ describe('makeOptimisticStory', () => {
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   };
 
   it('joins the item with its project + epic into a board-shaped story with a placeholder ref', () => {
     const story = makeOptimisticStory(
-      { id: 'item-1', title: 'Build the thing', notes: 'a note', source_url: null },
+      {
+        id: 'item-1',
+        title: 'Build the thing',
+        notes: 'a note',
+        source_url: null,
+        created_by_agent: false,
+        source_session_id: null,
+      },
       PROJECT,
       EPIC,
     );
@@ -565,9 +573,33 @@ describe('makeOptimisticStory', () => {
     expect(story.epic_ref).toBe('ALF-1');
   });
 
+  it('keeps who filed the item, so a launch before the next reload still says so', () => {
+    const story = makeOptimisticStory(
+      {
+        id: 'item-1',
+        title: 'Bug: it breaks',
+        notes: null,
+        source_url: null,
+        created_by_agent: true,
+        source_session_id: 'session_01AbCd',
+      },
+      PROJECT,
+      EPIC,
+    );
+    expect(story.created_by_agent).toBe(true);
+    expect(story.source_session_id).toBe('session_01AbCd');
+  });
+
   it('defaults to needing refinement, matching the column default', () => {
     const story = makeOptimisticStory(
-      { id: 'item-1', title: 'Build the thing', notes: null, source_url: null },
+      {
+        id: 'item-1',
+        title: 'Build the thing',
+        notes: null,
+        source_url: null,
+        created_by_agent: false,
+        source_session_id: null,
+      },
       PROJECT,
       EPIC,
     );

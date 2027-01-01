@@ -8,6 +8,15 @@ export type ItemStatus = Database['public']['Enums']['item_status'];
 export type ItemPriority = Database['public']['Enums']['task_priority'];
 
 export type Item = Database['public']['Tables']['items']['Row'];
+/**
+ * What an item carries into the factory: the fields its story card shows before the next reload.
+ * Who filed it is among them because a story launched straight after dispatch builds its prompt
+ * from that card.
+ */
+export type FactoryCandidate = Pick<
+  Item,
+  'id' | 'title' | 'notes' | 'source_url' | 'created_by_agent' | 'source_session_id'
+>;
 export type ItemInsert = Database['public']['Tables']['items']['Insert'];
 export type ItemUpdate = Database['public']['Tables']['items']['Update'];
 
@@ -36,16 +45,26 @@ export type Project = Database['public']['Tables']['projects']['Row'];
 export type ProjectInsert = Database['public']['Tables']['projects']['Insert'];
 export type ProjectUpdate = Database['public']['Tables']['projects']['Update'];
 
-export type Epic = Database['public']['Tables']['epics']['Row'];
+/**
+ * An epic as every list and store holds it: the row without its spec snapshot, whose text is
+ * read only when the spec is opened. Leaving it off the type makes a read that over-fetches it
+ * fail to compile.
+ */
+export type Epic = Omit<Database['public']['Tables']['epics']['Row'], 'spec_markdown'>;
 export type EpicInsert = Database['public']['Tables']['epics']['Insert'];
 export type EpicUpdate = Database['public']['Tables']['epics']['Update'];
 
 export type CodeItem = Database['public']['Tables']['code_items']['Row'];
+/** The sidecar as a write replies with it: every column but the spec's text. */
+export type CodeItemReply = Omit<CodeItem, 'spec_markdown'>;
 export type CodeItemInsert = Database['public']['Tables']['code_items']['Insert'];
 export type CodeItemUpdate = Database['public']['Tables']['code_items']['Update'];
 
-/** The flattened board read shape: a code story joined to its item, project, epic. */
-export type CodeStory = Database['public']['Views']['v_code_stories']['Row'];
+/**
+ * The flattened board read shape: a code story joined to its item, project, epic — without the
+ * spec's text, which is read only when the ticket is opened.
+ */
+export type CodeStory = Omit<Database['public']['Views']['v_code_stories']['Row'], 'spec_markdown'>;
 
 /**
  * A recorded Claude Code session as the story detail links it: the slim `code_sessions` columns
@@ -397,6 +416,13 @@ export interface WikiSeed {
   sync: WikiSync | null;
 }
 
+/** The wiki repo's latest ingest PR, as `GET /api/wiki/ingest-pull` reports it. */
+export interface WikiIngestPull {
+  number: number;
+  url: string;
+  state: 'open' | 'merged' | 'closed';
+}
+
 /** What `GET /api/wiki/page?path=` returns: the body, pinned to the blob it was parsed from. */
 export interface WikiPageBody {
   path: string;
@@ -422,7 +448,17 @@ export type ProjectDocUpdate = Database['public']['Tables']['project_docs']['Upd
  * A document as the list holds it: everything but the text, which runs 8 to 62 KB and is read when
  * the document is opened.
  */
-export type ProjectDocListItem = Omit<ProjectDoc, 'body'>;
+export type ProjectDocRow = Omit<ProjectDoc, 'body'>;
+
+/** What a listed document carries of its own story, which the Code store may not be holding. */
+export type DocStory = Pick<CodeStory, 'ref' | 'title' | 'factory_state' | 'blocked_from'>;
+
+/** One document as the list reads it: its row, plus what it needs of its story. */
+export type ProjectDocListItem = ProjectDocRow & {
+  story: DocStory | null;
+  /** The newest session recorded against the story in the document's own lane. */
+  session: CodeSessionLink | null;
+};
 
 /** The text of one document, and where it lives in its repo. */
 export interface ProjectDocBody {
@@ -433,7 +469,22 @@ export interface ProjectDocBody {
 
 /** What sending action items answers with: the document with them marked, and the items made. */
 export interface DocActionItemsResult {
-  doc: ProjectDocListItem;
+  doc: ProjectDocRow;
   /** Only the items this send created; a title already sent makes none. */
   items: Item[];
+}
+
+// ── Spec snapshots, read one at a time. ─────────────────────────────────────
+
+/** `GET /api/code/[ref]/detail` — what opening a ticket loads. */
+export interface StoryDetail {
+  spec_sha: string | null;
+  spec_markdown: string | null;
+  sessions: CodeSessionLink[];
+}
+
+/** `GET /api/epics/[id]/spec` — what "View spec" on an epic loads. */
+export interface EpicSpecText {
+  spec_sha: string | null;
+  spec_markdown: string | null;
 }

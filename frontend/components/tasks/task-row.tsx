@@ -16,6 +16,7 @@ import { EpicGateDialog } from '@/components/code/epic-gate-dialog';
 import { CaptureBox } from '@/components/tasks/capture-box';
 import { CascadeModal } from '@/components/tasks/cascade-modal';
 import { ClassificationMark } from '@/components/tasks/classification-mark';
+import { DeleteItemDialog } from '@/components/tasks/delete-item-dialog';
 import { SubtaskGap } from '@/components/tasks/subtask-gap';
 import { useTaskDrag } from '@/components/tasks/task-dnd-provider';
 import { RowDeparture } from '@/components/tasks/task-row/row-departure';
@@ -131,7 +132,7 @@ interface TaskRowProperties {
  * - Inline title edit; "Open details" reveals the auto-saving due/repeat/priority/notes panel
  * - "Add subtask" affordance
  * - Move-to-folder dropdown + classify / gate entries
- * - Delete
+ * - Delete (an Inbox row or its subtask confirms first)
  */
 export function TaskRow({
   node,
@@ -184,6 +185,8 @@ export function TaskRow({
   // show its detail, its subtasks, both, or neither.
   const isDetailOpen = openDetails.has(node.id);
   const [showCascadeModal, setShowCascadeModal] = React.useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false);
+  const menuTriggerRef = React.useRef<HTMLButtonElement>(null);
 
   // The open detail panel dismisses on Escape or a pointer press outside this row (ALF-78).
   // Scoping "outside" to the whole row (not just the panel) keeps the ⋯ menu working — its
@@ -509,9 +512,25 @@ export function TaskRow({
     }
   };
 
+  // Delete is permanent and takes the subtree with it, so anything still in the Inbox (an item
+  // or a subtask under one) asks first; a filed or completed row goes straight away.
+  const confirmsDelete = !isCompletedView && !isDispatched(node);
+
   // Deletion is animated: beginDelete plays the fade + height collapse and only fires
   // deleteTask once the collapse ends (the store rolls the row back on failure). Under
   // reduced motion it commits immediately. See useAnimatedRowExit.
+  const handleDelete = () => {
+    if (confirmsDelete) {
+      setShowDeleteConfirm(true);
+      return;
+    }
+    beginDelete();
+  };
+
+  const handleDeleteConfirm = () => {
+    setShowDeleteConfirm(false);
+    beginDelete();
+  };
 
   const handleClassify = async (itemType: ClassifyTarget) => {
     if (itemType === node.item_type) return;
@@ -608,6 +627,8 @@ export function TaskRow({
     title: child.title,
     notes: child.notes,
     source_url: child.source_url,
+    created_by_agent: child.created_by_agent,
+    source_session_id: child.source_session_id,
   }));
   // The RPC needs real ids — disable the epic actions while any row in the group is still an
   // unreconciled temp id (the same guard canDrag applies).
@@ -1154,7 +1175,8 @@ export function TaskRow({
                   onMoveToFolder={(targetFolderId) => {
                     void handleMoveToFolder(targetFolderId);
                   }}
-                  onDelete={beginDelete}
+                  onDelete={handleDelete}
+                  triggerRef={menuTriggerRef}
                 />
               </div>
             </div>
@@ -1324,6 +1346,16 @@ export function TaskRow({
           handleCascadeConfirm();
         }}
         isPending={false}
+      />
+
+      <DeleteItemDialog
+        open={showDeleteConfirm}
+        onOpenChange={setShowDeleteConfirm}
+        title={node.title}
+        subtaskCount={descendantCount}
+        isCode={isCode}
+        onConfirm={handleDeleteConfirm}
+        returnFocusRef={menuTriggerRef}
       />
 
       {/* The epic gate (ALF-129) — where a code parent's Dispatch lands when no intended project

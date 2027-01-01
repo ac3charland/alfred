@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 
 import { MobileSearch } from '@/components/shell/mobile-search';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import { SearchProvider, useSearchActions } from '@/lib/stores/search-store';
 import type { CodeStory, Folder, Item, WikiPageIndexRow } from '@/lib/types';
@@ -49,6 +50,8 @@ const task = (overrides: Partial<Item>): Item => ({
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   ...overrides,
 });
 
@@ -84,7 +87,6 @@ const STORY: CodeStory = {
   lane: 'human',
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   implementation_pr_url: null,
   blocked_reason: null,
@@ -104,6 +106,8 @@ const STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 
@@ -149,7 +153,12 @@ const meta = {
   args: { query: 'firewall', showCompleted: false },
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={[]} initialEpics={[]} initialStories={[STORY]}>
+      <CodeProvider
+        initialProjects={[]}
+        initialEpics={[]}
+        initialStories={[STORY]}
+        initialFinished={['all']}
+      >
         <Story />
       </CodeProvider>
     ),
@@ -165,3 +174,18 @@ export const OpenWithResults: Story = {};
 
 /** "Show completed" on: the completed task joins the list, de-emphasised. */
 export const ShowCompleted: Story = { args: { showCompleted: true } };
+
+/** The phone sheet says the same while the finished stories are read. */
+export const HistoryLoading: Story = {
+  args: { showCompleted: true },
+  decorators: [
+    (StoryComponent) => {
+      stubFetch('pending');
+      return (
+        <CodeProvider initialProjects={[]} initialEpics={[]} initialStories={[STORY]}>
+          <StoryComponent />
+        </CodeProvider>
+      );
+    },
+  ],
+};

@@ -21,13 +21,16 @@ import {
   laneStateFor,
   useBacklog,
   useCodeActions,
+  useEpicSpec,
   useEpics,
+  useFinishedStories,
   useProjectBoard,
   useProjectIdsWithOutstandingWork,
   useProjects,
   useRankedProjects,
   useStoryRankFlags,
   useStorySessions,
+  useStorySpec,
 } from './code-store';
 
 // api-client is the seam the store calls; mock it so tests never hit the network.
@@ -46,6 +49,10 @@ const mockReorderCode = jest.mocked(api.reorderCode);
 const mockMoveCode = jest.mocked(api.moveCode);
 const mockMoveCodeInProject = jest.mocked(api.moveCodeInProject);
 const mockListCode = jest.mocked(api.listCode);
+const mockListFinishedCode = jest.mocked(api.listFinishedCode);
+const mockListCodeByIds = jest.mocked(api.listCodeByIds);
+const mockFetchStoryDetail = jest.mocked(api.fetchStoryDetail);
+const mockFetchEpicSpec = jest.mocked(api.fetchEpicSpec);
 
 // Capture the realtime UPDATE handler the CodeProvider subscribes, so tests can drive a
 // simulated `code_items` change through it without a live Realtime channel. (Overrides the
@@ -144,7 +151,6 @@ function makeEpic(id: string, projectId: string, overrides: Partial<Epic> = {}):
     created_at: '2025-01-01T00:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     ...overrides,
   };
@@ -163,7 +169,6 @@ function makeSavedEpic(overrides: Partial<Epic> = {}): Epic {
     created_at: '2025-01-01T00:00:00Z',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     ...overrides,
   };
@@ -185,7 +190,6 @@ function makeStory(
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -205,6 +209,8 @@ function makeStory(
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -1070,7 +1076,6 @@ describe('code-store', () => {
           archived_at: null,
           spec_path: null,
           spec_sha: null,
-          spec_markdown: null,
           refinement_pr_url: null,
           created_at: '2025-01-03T00:00:00Z',
         };
@@ -1135,7 +1140,14 @@ describe('code-store', () => {
         let returned: CodeStory | undefined;
         await act(async () => {
           returned = await result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Convert me',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1158,7 +1170,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.actions.convertTaskToCode(
-              { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'Convert me',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             ),
@@ -1179,7 +1198,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.convertTaskToCode(
-              { id: 'task-1', title: 'No project', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'No project',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'missing',
               'missing',
             ),
@@ -1198,7 +1224,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Pending', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Pending',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1228,7 +1261,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Gated', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Gated',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1265,7 +1305,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Gated', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Gated',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -1285,9 +1332,30 @@ describe('code-store', () => {
     describe('convertToCodeEpic (the epic conversion)', () => {
       const PARENT = { id: 'parent-1', title: 'Construction inbox', notes: 'epic notes' };
       const CHILDREN = [
-        { id: 'ch-1', title: 'S1', notes: null, source_url: null },
-        { id: 'ch-2', title: 'S2', notes: null, source_url: null },
-        { id: 'ch-3', title: 'S3', notes: null, source_url: null },
+        {
+          id: 'ch-1',
+          title: 'S1',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
+        {
+          id: 'ch-2',
+          title: 'S2',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
+        {
+          id: 'ch-3',
+          title: 'S3',
+          notes: null,
+          source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
+        },
       ];
 
       const SAVED_EPIC: Epic = {
@@ -1300,7 +1368,6 @@ describe('code-store', () => {
         archived_at: null,
         spec_path: null,
         spec_sha: null,
-        spec_markdown: null,
         refinement_pr_url: null,
         created_at: '2025-01-06T00:00:00Z',
       };
@@ -1761,7 +1828,14 @@ describe('code-store', () => {
 
           act(() => {
             void result.current.actions.convertTaskToCode(
-              { id: 'task-1', title, notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title,
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             );
@@ -1789,7 +1863,14 @@ describe('code-store', () => {
 
         act(() => {
           void result.current.actions.convertTaskToCode(
-            { id: 'task-1', title: 'Convert me', notes: null, source_url: null },
+            {
+              id: 'task-1',
+              title: 'Convert me',
+              notes: null,
+              source_url: null,
+              created_by_agent: false,
+              source_session_id: null,
+            },
             'p1',
             'e1',
           );
@@ -2121,6 +2202,8 @@ describe('code-store', () => {
           epic_ref: 'ALF-1',
           epic_archived_at: null,
           epic_spec_path: null,
+          created_by_agent: false,
+          source_session_id: null,
         });
         const { result } = renderHook(() => useStore('p1'), {
           wrapper: makeWrapper({ projects: [PROJECT_A], epics: [e1, e2], stories: [story] }),
@@ -3486,7 +3569,7 @@ describe('code-store', () => {
         // The copied text is the decoded prompt the link would prefill — same text, not the URL.
         const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? '';
         expect(copied).toContain('ALF-42: Wire the webhook');
-        expect(copied).not.toContain('https://claude.ai/code');
+        expect(copied).not.toContain('https://claude.ai/code?');
         expect(mockShowToast).toHaveBeenCalledWith('Prompt copied to clipboard');
         // Still opens the tab — the copy is a fallback, not a replacement.
         expect(openSpy).toHaveBeenCalledTimes(1);
@@ -3729,7 +3812,14 @@ describe('code-store', () => {
         await act(async () => {
           await expect(
             result.current.convertTaskToCode(
-              { id: 'task-1', title: 'X', notes: null, source_url: null },
+              {
+                id: 'task-1',
+                title: 'X',
+                notes: null,
+                source_url: null,
+                created_by_agent: false,
+                source_session_id: null,
+              },
               'p1',
               'e1',
             ),
@@ -3916,7 +4006,6 @@ describe('code-store', () => {
         lane: 'human',
         spec_path: 'docs/specs/ALF-42.md',
         spec_sha: 'abc123',
-        spec_markdown: '# Spec',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/1',
         implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/2',
         blocked_reason: 'checks failing',
@@ -3934,7 +4023,6 @@ describe('code-store', () => {
         lane: 'human',
         spec_path: 'docs/specs/ALF-42.md',
         spec_sha: 'abc123',
-        spec_markdown: '# Spec',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/1',
         implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/2',
         blocked_reason: 'checks failing',
@@ -4027,7 +4115,7 @@ describe('code-store', () => {
       expect(refreshed?.priority).toBe(1);
     });
 
-    it('ignores a fetched story absent from the store (statuses only, no insert)', async () => {
+    it('inserts a fetched open story the store lacks', async () => {
       mockListCode.mockResolvedValue([
         makeStory('i1', 'e1', 'p1', { ref: 'ALF-42', factory_state: 'done' }),
         makeStory('new', 'e1', 'p1', { ref: 'ALF-99', factory_state: 'ready_for_dev' }),
@@ -4044,7 +4132,7 @@ describe('code-store', () => {
       const stories = result.current.board.activeEpics.flatMap((b) =>
         b.lanes.flatMap((l) => l.stories),
       );
-      expect(stories.map((s) => s.item_id)).toEqual(['i1']);
+      expect(stories.map((s) => s.item_id).toSorted()).toEqual(['i1', 'new']);
       expect(findStoryState(result.current.board)).toBe('done');
     });
 
@@ -4186,7 +4274,6 @@ describe('code-store', () => {
       const story = makeStory('i1', 'e1', 'p1', {
         ref: 'ALF-42',
         factory_state: 'in_refinement',
-        spec_markdown: null,
       });
       const { result } = renderHook(() => useProjectBoard('p1'), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
@@ -4198,21 +4285,21 @@ describe('code-store', () => {
           ref: 'ALF-42',
           factory_state: 'in_refinement',
           spec_markdown: '# fresh spec',
+          spec_sha: 'newsha',
         }),
       );
 
       expect(mockShowToast).not.toHaveBeenCalled();
-      expect(findStory(result.current)?.spec_markdown).toBe('# fresh spec');
+      expect(findStory(result.current)?.spec_sha).toBe('newsha');
+      expect(findStory(result.current)).not.toHaveProperty('spec_markdown');
     });
 
-    it('keeps the held spec when an UPDATE omits the unchanged, TOASTed spec_markdown (ALF-277)', () => {
-      // The launch's own state write echoes back like this; an `undefined` spec crashed the
-      // open detail modal's `spec.trim()` and took the whole page down.
-      const spec = '<!doctype html><html><body>A long refinement spec</body></html>';
+    it('keeps the held columns when an UPDATE omits the unchanged, TOASTed ones (ALF-277)', () => {
+      // An unchanged large value arrives absent; writing that `undefined` through would blank it.
       const story = makeStory('i1', 'e1', 'p1', {
         ref: 'ALF-42',
         factory_state: 'ready_for_dev',
-        spec_markdown: spec,
+        blocked_reason: 'a long reason',
       });
       const { result } = renderHook(() => useProjectBoard('p1'), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [story] }),
@@ -4221,13 +4308,13 @@ describe('code-store', () => {
       emitUpdate(
         withoutColumn(
           makeSavedSidecar({ item_id: 'i1', ref: 'ALF-42', factory_state: 'in_development' }),
-          'spec_markdown',
+          'blocked_reason',
         ),
       );
 
       expect(findStory(result.current)).toMatchObject({
         factory_state: 'in_development',
-        spec_markdown: spec,
+        blocked_reason: 'a long reason',
       });
     });
 
@@ -4482,35 +4569,31 @@ describe('code-store', () => {
   describe('realtime epics subscription', () => {
     const epic = makeEpic('e1', 'p1', { ref: 'ALF-12', ref_number: 12 });
 
-    it('patches the spec columns onto the epic on a simulated UPDATE', () => {
+    it('patches the spec columns onto the epic on a simulated UPDATE, never the spec text', () => {
       const { result } = renderHook(() => useEpics(), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [epic], stories: [] }),
       });
       expect(result.current[0]?.spec_path).toBeNull();
 
-      emitEpicUpdate({
+      const row: Epic & { spec_markdown: string } = {
         ...epic,
         spec_path: 'docs/specs/epics/ALF-12.html',
         spec_sha: 'blobsha',
         spec_markdown: '<!doctype html><html><body>Epic plan</body></html>',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
-      });
+      };
+      emitEpicUpdate(row);
 
       expect(result.current[0]).toMatchObject({
         spec_path: 'docs/specs/epics/ALF-12.html',
         spec_sha: 'blobsha',
-        spec_markdown: '<!doctype html><html><body>Epic plan</body></html>',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/12',
       });
+      expect(result.current[0]).not.toHaveProperty('spec_markdown');
     });
 
-    it('keeps the held spec when an UPDATE omits the unchanged, TOASTed spec_markdown (ALF-277)', () => {
-      const spec = '<!doctype html><html><body>Epic plan</body></html>';
-      const held = makeEpic('e1', 'p1', {
-        ref: 'ALF-12',
-        spec_path: 'docs/specs/epics/ALF-12.html',
-        spec_markdown: spec,
-      });
+    it('keeps the held columns when an UPDATE omits the unchanged, TOASTed ones (ALF-277)', () => {
+      const held = makeEpic('e1', 'p1', { ref: 'ALF-12', notes: 'a long note' });
       const { result } = renderHook(() => useEpics(), {
         wrapper: makeWrapper({ projects: [PROJECT_A], epics: [held], stories: [] }),
       });
@@ -4518,12 +4601,12 @@ describe('code-store', () => {
       emitEpicUpdate(
         withoutColumn(
           { ...held, refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/13' },
-          'spec_markdown',
+          'notes',
         ),
       );
 
       expect(result.current[0]).toMatchObject({
-        spec_markdown: spec,
+        notes: 'a long note',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/13',
       });
     });
@@ -4642,6 +4725,371 @@ describe('code-store', () => {
         mockSessionRealtimeHandler?.({ eventType: 'INSERT', new: mine(), old: {} });
       });
       expect(mockShowToast).not.toHaveBeenCalled();
+    });
+  });
+});
+
+const ON_DEMAND_EPIC = makeEpic('e1', 'p1', {
+  ref: 'ALF-12',
+  spec_path: 'docs/specs/epics/ALF-12.html',
+  spec_sha: 'epic-sha',
+});
+const OPEN_STORY = makeStory('i1', 'e1', 'p1', {
+  ref: 'ALF-42',
+  factory_state: 'ready_for_dev',
+  spec_path: 'docs/specs/ALF-42.md',
+  spec_sha: 'v1',
+});
+const FINISHED_STORY = makeStory('old', 'e1', 'p1', { ref: 'ALF-7', factory_state: 'done' });
+const ON_DEMAND_SEED = {
+  projects: [PROJECT_A, PROJECT_B],
+  epics: [ON_DEMAND_EPIC],
+  stories: [OPEN_STORY],
+  finished: [],
+};
+
+const ids = (board: ReturnType<typeof useProjectBoard>) =>
+  board.activeEpics
+    .flatMap((b) => b.lanes.flatMap((l) => l.stories))
+    .map((s) => s.item_id)
+    .toSorted();
+
+function renderScopes(initial: string[]) {
+  return renderHook(
+    ({ scopes }) => ({
+      history: useFinishedStories(scopes),
+      board: useProjectBoard('p1'),
+    }),
+    { initialProps: { scopes: initial }, wrapper: makeWrapper(ON_DEMAND_SEED) },
+  );
+}
+
+function renderSpec(story: CodeStory = OPEN_STORY) {
+  return renderHook(
+    ({ shown }) => {
+      const board = useProjectBoard('p1');
+      const live = findStory(board) ?? story;
+      return {
+        spec: useStorySpec(shown ? live : { ...live, ref: '', spec_path: null }),
+        sessions: useStorySessions(live),
+      };
+    },
+    {
+      initialProps: { shown: true },
+      wrapper: makeWrapper({ ...ON_DEMAND_SEED, stories: [story] }),
+    },
+  );
+}
+
+function renderBoard() {
+  return renderHook(() => ({ board: useProjectBoard('p1'), actions: useCodeActions() }), {
+    wrapper: makeWrapper(ON_DEMAND_SEED),
+  });
+}
+
+describe('reads made when a screen first needs them', () => {
+  describe('finished stories', () => {
+    it('reads a project’s once, adding them when they land', async () => {
+      mockListFinishedCode.mockResolvedValue([FINISHED_STORY]);
+      const { result, rerender } = renderScopes(['p1']);
+      expect(result.current.history.status).toBe('loading');
+
+      await waitFor(() => {
+        expect(result.current.history.status).toBe('loaded');
+      });
+      rerender({ scopes: [] });
+      rerender({ scopes: ['p1'] });
+
+      expect(ids(result.current.board)).toEqual(['i1', 'old']);
+      expect(mockListFinishedCode.mock.calls).toEqual([['p1']]);
+    });
+
+    it('asks for nothing when no scope is named', () => {
+      const { result } = renderScopes([]);
+      expect(result.current.history.status).toBe('loaded');
+      expect(mockListFinishedCode).not.toHaveBeenCalled();
+    });
+
+    it('lets a project join a read of everything, and counts it as read afterwards', async () => {
+      mockListFinishedCode.mockResolvedValue([FINISHED_STORY]);
+      const { result, rerender } = renderScopes(['all']);
+      rerender({ scopes: ['p1'] });
+      await waitFor(() => {
+        expect(result.current.history.status).toBe('loaded');
+      });
+      rerender({ scopes: ['p2'] });
+
+      expect(result.current.history.status).toBe('loaded');
+      expect(mockListFinishedCode.mock.calls).toEqual([[undefined]]);
+    });
+
+    it('only adds: a held row is not overwritten by the older copy', async () => {
+      mockListFinishedCode.mockResolvedValue([
+        { ...OPEN_STORY, factory_state: 'done' },
+        FINISHED_STORY,
+      ]);
+      const { result } = renderScopes(['p1']);
+      await waitFor(() => {
+        expect(result.current.history.status).toBe('loaded');
+      });
+
+      expect(findStoryState(result.current.board)).toBe('ready_for_dev');
+      expect(ids(result.current.board)).toEqual(['i1', 'old']);
+    });
+
+    it('reports a failed read and reads again on retry', async () => {
+      mockListFinishedCode.mockRejectedValueOnce(new Error('offline'));
+      mockListFinishedCode.mockResolvedValueOnce([FINISHED_STORY]);
+      const { result } = renderScopes(['p1']);
+      await waitFor(() => {
+        expect(result.current.history.status).toBe('failed');
+      });
+
+      act(() => {
+        result.current.history.retry();
+      });
+
+      await waitFor(() => {
+        expect(result.current.history.status).toBe('loaded');
+      });
+      expect(ids(result.current.board)).toEqual(['i1', 'old']);
+    });
+  });
+
+  describe('a ticket’s spec and sessions', () => {
+    const session = {
+      session_id: 'cse_1',
+      ref: 'ALF-42',
+      repo: 'ac3charland/alfred',
+      launch_lane: 'implementation' as const,
+      session_created_at: null,
+    };
+
+    it('reads both in one request, and not again while the version is unchanged', async () => {
+      mockFetchStoryDetail.mockResolvedValue({
+        spec_sha: 'v1',
+        spec_markdown: '# One',
+        sessions: [session],
+      });
+      const { result, rerender } = renderSpec();
+      expect(result.current.spec.status).toBe('loading');
+
+      await waitFor(() => {
+        expect(result.current.spec.text).toBe('# One');
+      });
+      expect(result.current.sessions).toEqual([session]);
+
+      rerender({ shown: false });
+      rerender({ shown: true });
+      expect(result.current.spec).toMatchObject({ status: 'loaded', text: '# One' });
+      expect(mockFetchStoryDetail.mock.calls).toEqual([['ALF-42']]);
+    });
+
+    it('adds a session that starts while the ticket is open, without reading again', async () => {
+      mockFetchStoryDetail.mockResolvedValue({
+        spec_sha: 'v1',
+        spec_markdown: '# One',
+        sessions: [session],
+      });
+      const { result } = renderSpec();
+      await waitFor(() => {
+        expect(result.current.sessions).toEqual([session]);
+      });
+
+      act(() => {
+        mockSessionRealtimeHandler?.({
+          eventType: 'INSERT',
+          new: { ...session, session_id: 'cse_2' },
+          old: {},
+        });
+      });
+
+      expect(result.current.sessions.map((s) => s.session_id).toSorted()).toEqual([
+        'cse_1',
+        'cse_2',
+      ]);
+      expect(mockFetchStoryDetail).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the old text up while a new version loads, then shows it', async () => {
+      mockFetchStoryDetail.mockResolvedValueOnce({
+        spec_sha: 'v1',
+        spec_markdown: '# One',
+        sessions: [],
+      });
+      let land: (() => void) | undefined;
+      mockFetchStoryDetail.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            land = () => {
+              resolve({ spec_sha: 'v2', spec_markdown: '# Two', sessions: [] });
+            };
+          }),
+      );
+      const { result } = renderSpec();
+      await waitFor(() => {
+        expect(result.current.spec.text).toBe('# One');
+      });
+
+      emitUpdate(
+        makeSavedSidecar({
+          item_id: 'i1',
+          ref: 'ALF-42',
+          factory_state: 'ready_for_dev',
+          spec_path: 'docs/specs/ALF-42.md',
+          spec_sha: 'v2',
+        }),
+      );
+      expect(result.current.spec).toMatchObject({ status: 'loaded', text: '# One' });
+
+      await act(async () => {
+        land?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(result.current.spec.text).toBe('# Two');
+      });
+    });
+
+    it('reports a failed read and reads again on retry', async () => {
+      mockFetchStoryDetail.mockRejectedValueOnce(new Error('offline'));
+      mockFetchStoryDetail.mockResolvedValueOnce({
+        spec_sha: 'v1',
+        spec_markdown: '# One',
+        sessions: [],
+      });
+      const { result } = renderSpec();
+      await waitFor(() => {
+        expect(result.current.spec.status).toBe('failed');
+      });
+
+      act(() => {
+        result.current.spec.retry();
+      });
+
+      await waitFor(() => {
+        expect(result.current.spec.text).toBe('# One');
+      });
+    });
+
+    it('has nothing to wait for without a recorded spec, but still reads the sessions', async () => {
+      mockFetchStoryDetail.mockResolvedValue({
+        spec_sha: null,
+        spec_markdown: null,
+        sessions: [session],
+      });
+      const { result } = renderSpec({ ...OPEN_STORY, spec_path: null, spec_sha: null });
+
+      expect(result.current.spec).toMatchObject({ status: 'loaded', text: null });
+      await waitFor(() => {
+        expect(result.current.sessions).toEqual([session]);
+      });
+    });
+  });
+
+  describe('an epic’s spec', () => {
+    it('reads it once', async () => {
+      mockFetchEpicSpec.mockResolvedValue({ spec_sha: 'epic-sha', spec_markdown: '# Epic' });
+      const { result } = renderHook(() => useEpicSpec(ON_DEMAND_EPIC), {
+        wrapper: makeWrapper(ON_DEMAND_SEED),
+      });
+
+      await waitFor(() => {
+        expect(result.current.text).toBe('# Epic');
+      });
+      act(() => {
+        result.current.retry();
+      });
+
+      expect(mockFetchEpicSpec.mock.calls).toEqual([['e1']]);
+    });
+  });
+
+  describe('staying current', () => {
+    it('asks by id for a held open story the refresh leaves out, and moves it', async () => {
+      mockListCode.mockResolvedValue([]);
+      mockListCodeByIds.mockResolvedValue([{ ...OPEN_STORY, factory_state: 'done' }]);
+      const { result } = renderBoard();
+
+      await act(async () => {
+        await result.current.actions.refreshStatuses();
+      });
+
+      expect(mockListCodeByIds.mock.calls).toEqual([[['i1']]]);
+      expect(findStoryState(result.current.board)).toBe('done');
+    });
+
+    it('asks for nothing more when the refresh returns every held open story', async () => {
+      mockListCode.mockResolvedValue([OPEN_STORY]);
+      const { result } = renderBoard();
+
+      await act(async () => {
+        await result.current.actions.refreshStatuses();
+      });
+
+      expect(mockListCodeByIds).not.toHaveBeenCalled();
+    });
+
+    it('reads and inserts an open story a Realtime UPDATE names but the tab lacks', async () => {
+      mockListCodeByIds.mockResolvedValue([{ ...FINISHED_STORY, factory_state: 'in_development' }]);
+      const { result } = renderBoard();
+
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'in_development' }));
+
+      await waitFor(() => {
+        expect(ids(result.current.board)).toEqual(['i1', 'old']);
+      });
+      expect(mockListCodeByIds.mock.calls).toEqual([[['old']]]);
+    });
+
+    it('keeps the newest status when two Realtime UPDATEs name a story the tab lacks', async () => {
+      const replies: ((stories: CodeStory[]) => void)[] = [];
+      mockListCodeByIds.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            replies.push(resolve);
+          }),
+      );
+      const { result } = renderBoard();
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'ready_for_dev' }));
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'in_development' }));
+
+      await act(async () => {
+        replies[0]?.([{ ...FINISHED_STORY, factory_state: 'ready_for_dev' }]);
+        replies[1]?.([{ ...FINISHED_STORY, factory_state: 'in_development' }]);
+        await Promise.resolve();
+      });
+
+      const lanes = result.current.board.activeEpics.flatMap((b) => b.lanes);
+      const landed = lanes.flatMap((l) => l.stories).filter((s) => s.item_id === 'old');
+      expect(landed.map((s) => s.factory_state)).toEqual(['in_development']);
+    });
+
+    it('ignores a Realtime UPDATE for an unheld finished story', () => {
+      renderBoard();
+      emitUpdate(makeSavedSidecar({ item_id: 'old', factory_state: 'done' }));
+      expect(mockListCodeByIds).not.toHaveBeenCalled();
+    });
+
+    it.each<Parameters<typeof codeReducer>[1]>([
+      { type: 'reconcileStories', stories: [OPEN_STORY], insertMissing: true },
+      { type: 'landMissing', stories: [OPEN_STORY] },
+    ])('shows one card while the create behind a $type row is unanswered', (action) => {
+      const temporary = { ...OPEN_STORY, item_id: 'temp-1', ref: '' };
+      const state = codeReducer(
+        { projects: [], epics: [], stories: [temporary], sessions: [] },
+        action,
+      );
+      expect(state.stories).toEqual([temporary]);
+    });
+
+    it('leaves one card when a refresh inserted a story before its create replied', () => {
+      const temporary = { ...OPEN_STORY, item_id: 'temp-1', ref: '' };
+      const state = codeReducer(
+        { projects: [], epics: [], stories: [temporary, OPEN_STORY], sessions: [] },
+        { type: 'replaceStory', itemId: 'temp-1', story: OPEN_STORY },
+      );
+      expect(state.stories).toEqual([OPEN_STORY]);
     });
   });
 });

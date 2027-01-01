@@ -34,6 +34,8 @@ function row(overrides: Partial<Item> & Pick<Item, 'id' | 'title'>): Item {
     classified_guess: null,
     classify_attempts: 0,
     weekly_plan_id: PLAN.id,
+    created_by_agent: false,
+    source_session_id: null,
     ...overrides,
   };
 }

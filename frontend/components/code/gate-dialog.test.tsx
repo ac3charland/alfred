@@ -22,6 +22,8 @@ const ITEM: GateItem = {
   title: 'Ship the webhook',
   notes: null,
   source_url: null,
+  created_by_agent: false,
+  source_session_id: null,
   intendedProjectId: null,
   intendedEpicId: null,
 };
@@ -66,7 +68,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -106,6 +107,7 @@ function renderGate(
         initialProjects={seed.projects ?? [PROJECT]}
         initialEpics={seed.epics ?? [EPIC]}
         initialStories={[]}
+        initialFinished={['all']}
       >
         <GateDialog
           open
@@ -186,6 +188,8 @@ describe('GateDialog', () => {
           title: 'First capture',
           notes: null,
           source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
           intendedProjectId: null,
           intendedEpicId: null,
         },
@@ -194,6 +198,8 @@ describe('GateDialog', () => {
           title: 'Second capture',
           notes: null,
           source_url: null,
+          created_by_agent: false,
+          source_session_id: null,
           intendedProjectId: null,
           intendedEpicId: null,
         },

@@ -398,6 +398,7 @@ describe('the viewer', () => {
     expect(await screen.findByText('The text')).toBeInTheDocument();
 
     mockApi.listCode.mockResolvedValue([]);
+    mockApi.listCodeByIds.mockResolvedValue([]);
     mockApi.fetchReaderDocs.mockResolvedValue([review({ sha: 'sha-2' })]);
     mockApi.fetchReaderDocBody.mockRejectedValue(new Error('offline'));
     act(() => {

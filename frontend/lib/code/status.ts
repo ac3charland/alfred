@@ -7,7 +7,7 @@ import type { CodeStory } from '@/lib/types';
  * right lane on refetch rather than snapping to the fallback), `requires_refinement` (whether
  * it still needs a spec, which the detail modal's toggle reads back), and the spec and PR columns
  * the webhook Worker writes in the same breath as a state move (a refinement merge lands
- * `ready_for_dev` WITH its `spec_path`; an implementation PR opening lands `ready_for_review` WITH
+ * `ready_for_dev` WITH its `spec_path` and `spec_sha`; an implementation PR opening lands `ready_for_review` WITH
  * its `implementation_pr_url`). A state without its spec reads as spec-less, and the Implement
  * launch then opens the skip-refinement prompt (ALF-317).
  */
@@ -20,7 +20,6 @@ export type CodeStoryStatus = Pick<
   | 'requires_refinement'
   | 'spec_path'
   | 'spec_sha'
-  | 'spec_markdown'
   | 'refinement_pr_url'
   | 'implementation_pr_url'
 >;
@@ -42,7 +41,6 @@ export function codeStoryStatusPatch(story: CodeStory): CodeStoryStatus {
     requires_refinement: story.requires_refinement,
     spec_path: story.spec_path,
     spec_sha: story.spec_sha,
-    spec_markdown: story.spec_markdown,
     refinement_pr_url: story.refinement_pr_url,
     implementation_pr_url: story.implementation_pr_url,
   };

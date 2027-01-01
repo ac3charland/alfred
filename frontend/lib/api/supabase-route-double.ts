@@ -53,6 +53,7 @@ export interface TableChain extends PromiseLike<MockResult> {
   or: jest.Mock;
   order: jest.Mock;
   limit: jest.Mock;
+  range: jest.Mock;
   overrideTypes: jest.Mock;
   single: jest.Mock;
   maybeSingle: jest.Mock;
@@ -79,6 +80,7 @@ export function makeChain(stub: TableStub = {}): TableChain {
     or: jest.fn(self),
     order: jest.fn(self),
     limit: jest.fn(self),
+    range: jest.fn(self),
     overrideTypes: jest.fn(self),
     single: jest.fn(() => Promise.resolve(stub.single ?? EMPTY)),
     maybeSingle: jest.fn(() => Promise.resolve(stub.maybeSingle ?? EMPTY)),

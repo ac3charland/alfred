@@ -22,8 +22,14 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Write these migrations, with `LATEST` naming the last of them. */
 function migrations(...names: string[]): void {
   for (const name of names) writeFileSync(path.join(dir, name), 'select 1;\n');
+  latest(names.at(-1) ?? '');
+}
+
+function latest(name: string): void {
+  writeFileSync(path.join(dir, 'LATEST'), `${name}\n`);
 }
 
 function lint(...options: string[]): { code: number | null; stdout: string; stderr: string } {
@@ -46,6 +52,33 @@ describe('migration-lint CLI', () => {
     expect(stdout).toContain('[unique-number]');
     expect(stdout).toContain('0002_first.sql');
     expect(stdout).toContain('0002_second.sql');
+  });
+
+  describe('the numbering rules, as the Migration numbers workflow runs them', () => {
+    const numbering = ['unique-number', 'no-gaps', 'latest-migration'].flatMap((rule) => [
+      '--rule',
+      rule,
+    ]);
+
+    it('exits 1 on a migration added without updating LATEST, giving the line to write', () => {
+      migrations('0001_a.sql', '0002_b.sql');
+      latest('0001_a.sql');
+      const { code, stdout } = lint(...numbering);
+      expect(code).toBe(1);
+      expect(stdout).toContain('[latest-migration]');
+      expect(stdout).toContain('make 0002_b.sql the only line');
+    });
+
+    it('exits 0 once LATEST names it', () => {
+      migrations('0001_a.sql', '0002_b.sql');
+      expect(lint(...numbering).code).toBe(0);
+    });
+  });
+
+  it('passes every rule on the committed migrations', () => {
+    const result = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
+    expect(result.stdout).toContain('0 error(s)');
+    expect(result.status).toBe(0);
   });
 
   describe('--rule', () => {

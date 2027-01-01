@@ -35,7 +35,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -46,7 +45,12 @@ const EPICS: Epic[] = [
  * code store, so it needs the project + epic lists.
  */
 const withCodeProvider: Decorator = (Story) => (
-  <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={[]}>
+  <CodeProvider
+    initialProjects={PROJECTS}
+    initialEpics={EPICS}
+    initialStories={[]}
+    initialFinished={['all']}
+  >
     <Story />
   </CodeProvider>
 );
@@ -94,6 +98,8 @@ const BASE_NODE: ItemNode = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   children: [],
 };
 
@@ -370,5 +376,51 @@ export const Provenance: Story = {
       ],
     },
     visualTest: { target: '[data-testid="inbox-frame"]' },
+  },
+};
+
+const FILED_AND_CAPTURED = {
+  tasks: [
+    {
+      ...BASE_NODE,
+      id: 'filed-1',
+      title: 'Bug: the weekly digest lists a completed task twice',
+      item_type: 'code',
+      created_by_agent: true,
+      source_session_id: 'session_01Filed',
+      created_at: '2025-01-01T10:00:00Z',
+    },
+    {
+      ...BASE_NODE,
+      id: 'filed-2',
+      title: 'Alfred should let me snooze an item until next week',
+      item_type: 'code',
+      created_at: '2025-01-01T09:00:00Z',
+    },
+  ],
+};
+
+/** A code item a Claude session filed wears the **Claude** badge; the owner's own capture doesn't. */
+export const FiledByClaude: Story = {
+  args: { open: true },
+  decorators: [withFrame('w-[640px]')],
+  parameters: {
+    store: FILED_AND_CAPTURED,
+    visualTest: { target: '[data-testid="inbox-frame"]' },
+  },
+};
+
+/** The same two rows in select mode, where the badge still says which one to read first. */
+export const FiledByClaudeSelectMode: Story = {
+  args: { open: true },
+  decorators: [withFrame('w-[640px]')],
+  parameters: {
+    store: FILED_AND_CAPTURED,
+    visualTest: { target: '[data-testid="inbox-frame"]' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    await expect(canvas.getByRole('img', { name: 'Filed by a Claude session' })).toBeVisible();
   },
 };

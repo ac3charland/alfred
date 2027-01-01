@@ -12,6 +12,7 @@ import {
   fetchReaderCandidates,
   fetchReaderHealth,
   fetchReaderPublications,
+  fetchWikiIngestPull,
   fetchWikiPageBody,
   fetchWikiPages,
   getLocVelocity,
@@ -142,6 +143,18 @@ describe('fetchWikiPages', () => {
 
     await expect(fetchWikiPages()).resolves.toEqual(seed);
     expect(requested(spy)).toMatchObject({ path: '/api/wiki/pages', method: 'GET' });
+  });
+});
+
+describe('fetchWikiIngestPull', () => {
+  it('reads the latest ingest PR from its route', async () => {
+    const answer = {
+      pull: { number: 8, url: 'https://github.com/o/n/pull/8', state: 'open' as const },
+    };
+    const spy = stubFetch(answer);
+
+    await expect(fetchWikiIngestPull()).resolves.toEqual(answer);
+    expect(requested(spy)).toMatchObject({ path: '/api/wiki/ingest-pull', method: 'GET' });
   });
 });
 

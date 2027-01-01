@@ -1,6 +1,11 @@
 import { render, screen } from '@testing-library/react';
 
-import { epicOptions, folderOptions, projectOptions } from '@/lib/tasks/label-options';
+import {
+  epicOptions,
+  folderOptions,
+  priorityOptions,
+  projectOptions,
+} from '@/lib/tasks/label-options';
 import type { Epic, Folder, Project } from '@/lib/types';
 
 const WORK: Folder = {
@@ -38,15 +43,9 @@ const TRIAGE: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
-
-/** Render one option's label so the two-column nodes can be asserted as text. */
-function renderLabel(label: React.ReactNode) {
-  render(<>{label}</>);
-}
 
 describe('folderOptions', () => {
   it('lists the folders in the order given, with no clear entry by default', () => {
@@ -65,13 +64,8 @@ describe('folderOptions', () => {
 });
 
 describe('projectOptions', () => {
-  it('renders the name and the key, in that order', () => {
-    const [option] = projectOptions([ALFRED]);
-    renderLabel(option?.label);
-
-    expect(option?.value).toBe('p1');
-    expect(screen.getByText('Alfred')).toBeInTheDocument();
-    expect(screen.getByText('ALF')).toBeInTheDocument();
+  it('carries the name as the label and the key as the hint', () => {
+    expect(projectOptions([ALFRED])).toEqual([{ value: 'p1', label: 'Alfred', hint: 'ALF' }]);
   });
 
   it('keeps the input order and leads with the clear entry when one is named', () => {
@@ -83,23 +77,16 @@ describe('projectOptions', () => {
 });
 
 describe('epicOptions', () => {
-  it('renders the name and the ref', () => {
-    const [option] = epicOptions([TRIAGE]);
-    renderLabel(option?.label);
-
-    expect(option?.value).toBe('e1');
-    expect(screen.getByText('Inbox triage')).toBeInTheDocument();
-    expect(screen.getByText('ALF-140')).toBeInTheDocument();
+  it('carries the name as the label and the ref as the hint', () => {
+    expect(epicOptions([TRIAGE])).toEqual([
+      { value: 'e1', label: 'Inbox triage', hint: 'ALF-140' },
+    ]);
   });
 
-  it('renders no ref column for an epic that has none yet', () => {
-    // An epic created before its first story numbered it carries an empty `ref`; an empty
-    // second column would read as a missing value rather than an absent one.
-    const [option] = epicOptions([{ ...TRIAGE, ref: '' }]);
-    const { container } = render(<>{option?.label}</>);
-
-    expect(screen.getByText('Inbox triage')).toBeInTheDocument();
-    expect(container.querySelectorAll('span')).toHaveLength(1);
+  it('keeps an empty hint for an epic that has no ref yet', () => {
+    // An epic created before its first story numbered it: the surfaces draw no second column,
+    // but still treat the name as a two-column name (one that truncates).
+    expect(epicOptions([{ ...TRIAGE, ref: '' }])[0]?.hint).toBe('');
   });
 
   it('leads with the clear entry when one is named', () => {
@@ -138,5 +125,22 @@ describe('epicOptions', () => {
         'e2',
       ]);
     });
+  });
+});
+
+describe('priorityOptions', () => {
+  it('leads with the clear entry, then the levels from high to low, each with its glyph', () => {
+    const options = priorityOptions();
+    render(
+      <>
+        {options.map((option) => (
+          <p key={option.value ?? 'none'}>{option.label}</p>
+        ))}
+      </>,
+    );
+
+    expect(options.map((option) => option.value)).toEqual([null, 'high', 'medium', 'low']);
+    expect(screen.getByText('No priority')).toBeInTheDocument();
+    expect(screen.getByText('High').querySelector('svg')).not.toBeNull();
   });
 });

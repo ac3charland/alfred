@@ -4,7 +4,13 @@ import * as React from 'react';
 
 import * as api from '@/lib/api-client';
 import { createContextPair } from '@/lib/stores/create-context-pair';
-import type { WikiClientConfig, WikiPageIndexRow, WikiSearchHit, WikiSync } from '@/lib/types';
+import type {
+  WikiClientConfig,
+  WikiIngestPull,
+  WikiPageIndexRow,
+  WikiSearchHit,
+  WikiSync,
+} from '@/lib/types';
 import { WikiBodyCache, type WikiBodyEntry, wikiBodyKey } from '@/lib/wiki/body-cache';
 import { type WikiSection, sortWikiPages } from '@/lib/wiki/sections';
 
@@ -33,6 +39,11 @@ export interface WikiState {
   /** `null` before the first sync ever wrote a row. */
   sync: WikiSync | null;
   config: WikiClientConfig;
+  /**
+   * The wiki repo's latest ingest PR, or `null` when there is none or it hasn't been read yet. It
+   * is not seeded: it comes from GitHub, which no page load should wait on.
+   */
+  ingestPull: WikiIngestPull | null;
 }
 
 export interface WikiActions {
@@ -41,6 +52,9 @@ export interface WikiActions {
    * into one request; a call while the tab is hidden is skipped (nobody is looking). Cached
    * bodies whose blob changed are dropped. Silent on failure: this is recovery, not a user
    * action, and the snapshot it would have replaced beats a blanked one.
+   *
+   * Also re-reads the latest ingest PR, on its own request, so a slow or failing GitHub never
+   * holds the index back.
    */
   refresh: () => void;
   /** The read-through body cache — read it through {@link useWikiPageBody}, never directly. */
@@ -84,14 +98,35 @@ export function WikiProvider({
     pages: initialPages,
     sync: initialSync,
     config,
+    ingestPull: null,
   });
 
   // One cache for the provider's whole life. Created lazily so a re-render never rebuilds it.
   const [bodyCache] = React.useState(() => new WikiBodyCache());
 
+  // Only a deployment holding the wiki token can ask GitHub about the repo.
+  const readingPullRef = React.useRef(false);
+  const refreshIngestPull = React.useCallback(() => {
+    if (!config.writable || readingPullRef.current) return;
+    readingPullRef.current = true;
+    void api
+      .fetchWikiIngestPull()
+      .then(({ pull }) => {
+        setState((current) => ({ ...current, ingestPull: pull }));
+      })
+      .catch(() => {
+        // Silent, as the snapshot read is: the last link beats none.
+      })
+      .finally(() => {
+        readingPullRef.current = false;
+      });
+  }, [config.writable]);
+
   const refreshingRef = React.useRef(false);
   const refresh = React.useCallback(() => {
-    if (refreshingRef.current || document.hidden) return;
+    if (document.hidden) return;
+    refreshIngestPull();
+    if (refreshingRef.current) return;
     refreshingRef.current = true;
     void api
       .fetchWikiPages()
@@ -106,7 +141,7 @@ export function WikiProvider({
       .finally(() => {
         refreshingRef.current = false;
       });
-  }, [bodyCache]);
+  }, [bodyCache, refreshIngestPull]);
 
   // The tab coming back is the one out-of-band trigger: `visibilitychange` for a hidden tab
   // returning, `pageshow` for a bfcache restore. In-app navigation is the view-router's job,
@@ -162,6 +197,11 @@ export function useWikiSync(): WikiSync | null {
 /** The repo and whether this deployment can write into it. */
 export function useWikiConfig(): WikiClientConfig {
   return useStateValue('useWikiConfig').config;
+}
+
+/** The latest ingest PR, or `null`. */
+export function useWikiIngestPull(): WikiIngestPull | null {
+  return useStateValue('useWikiIngestPull').ingestPull;
 }
 
 /** The wiki actions. Throws outside a WikiProvider. */

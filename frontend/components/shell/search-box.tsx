@@ -94,6 +94,7 @@ export function SearchBox({ className }: SearchBoxProperties) {
           inputRef={inputRef}
           showCompleted={combobox.showCompleted}
           onShowCompletedChange={combobox.setShowCompleted}
+          history={combobox.history}
         />
       )}
     </Popover.Root>

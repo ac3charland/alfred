@@ -102,12 +102,15 @@ export const INGEST_API_KEY = 'mock_ingest_key';
 /** The session-ledger key — accepted by the two ledger routes and nothing else. */
 export const LEDGER_API_KEY = 'mock_ledger_key';
 
+/** The alfred connector's key — accepted by /api/mcp and nothing else. */
+export const MCP_API_KEY = 'mock_mcp_key';
+
 /** A seed payload: the rows the mock should hold for a test. */
 export interface SeedState {
   folders?: Folder[];
   items?: Item[];
   projects?: Project[];
-  epics?: Epic[];
+  epics?: SeededEpic[];
   codeItems?: CodeItem[];
   weeklyPlans?: WeeklyPlan[];
   habits?: Habit[];
@@ -140,6 +143,14 @@ export interface SeedState {
   wikiSync?: WikiSync[];
   /** Folder names already taken in the wiki repo's inbox/ when the test starts. */
   githubInbox?: string[];
+  /** The wiki repo's pull requests, newest first, as GitHub lists them. */
+  githubPulls?: {
+    number: number;
+    html_url: string;
+    state: 'open' | 'closed';
+    merged_at: string | null;
+    head: { ref: string; repo: { full_name: string } };
+  }[];
   /** Session-ledger rows (`code_sessions`); the story detail links those naming a ticket. */
   codeSessions?: (CodeSessionLink & { prompt?: string | null })[];
   /** The specs and spike findings the Reader lists. */
@@ -239,6 +250,8 @@ export function makeItem(title: string, overrides: Partial<Item> = {}): Item {
     classified_guess: overrides.classified_guess ?? null,
     classify_attempts: overrides.classify_attempts ?? 0,
     weekly_plan_id: overrides.weekly_plan_id ?? null,
+    created_by_agent: overrides.created_by_agent ?? false,
+    source_session_id: overrides.source_session_id ?? null,
   };
 }
 
@@ -262,8 +275,11 @@ export function makeProject(name: string, overrides: Partial<Project> = {}): Pro
   };
 }
 
+/** An `epics` row as the mock stores it, spec text included. */
+export type SeededEpic = Epic & { spec_markdown: string | null };
+
 /** An epic = an organizing bucket; its `ref` is drawn from the project counter. */
-export function makeEpic(name: string, overrides: Partial<Epic> = {}): Epic {
+export function makeEpic(name: string, overrides: Partial<SeededEpic> = {}): SeededEpic {
   const refNumber = overrides.ref_number ?? 1;
   return {
     id: overrides.id ?? crypto.randomUUID(),

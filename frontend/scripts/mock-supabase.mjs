@@ -48,6 +48,8 @@
  *   GitHub Git Data API (the wiki writer's six endpoints, under /__mock__/github/repos/…):
  *     GET  …/git/ref/heads/main   GET …/git/commits/{sha}   GET …/git/trees/{sha}
  *     POST …/git/trees            POST …/git/commits         PATCH …/git/refs/heads/main
+ *   and the wiki header's one read, answered from the seeded `githubPulls`:
+ *     GET  /__mock__/github/repos/…/pulls
  *   Instapaper (not part of Supabase — the Reader's Send route calls it from the Next server,
  *   where page.route() can't reach, so INSTAPAPER_API_URL points it here):
  *     POST /api/1/bookmarks/add                               → a bookmark, or a seeded error
@@ -227,7 +229,8 @@ const CORS_HEADERS = {
 };
 
 function sendJson(res, status, payload) {
-  const body = payload === undefined ? '' : JSON.stringify(payload);
+  const shaped = status < 300 && res.selectParams ? projected(payload, res.selectParams) : payload;
+  const body = shaped === undefined ? '' : JSON.stringify(shaped);
   res.writeHead(status, { ...CORS_HEADERS, 'Content-Type': 'application/json' });
   res.end(body);
 }
@@ -315,6 +318,15 @@ function matchesCondition(row, column, condition) {
     case 'neq': {
       // SQL's `<>` is unknown — so false — against a null, exactly as PostgREST answers it.
       return row[column] !== null && row[column] !== undefined && String(row[column]) !== value;
+    }
+    case 'ilike': {
+      // `%`, `_` and PostgREST's `*` are wildcards; a backslash makes the next character literal.
+      const pattern = value.replaceAll(/\\(.)|[%*]|_|[^\\]/gs, (token, escaped) => {
+        if (escaped === undefined && (token === '%' || token === '*')) return '.*';
+        if (escaped === undefined && token === '_') return '.';
+        return (escaped ?? token).replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+      });
+      return new RegExp(`^${pattern}$`, 'is').test(String(row[column] ?? ''));
     }
     case 'in': {
       // `in.("a","b")` — supabase-js quotes each element, so strip the wrapping parens and
@@ -530,6 +542,9 @@ function newItem(input) {
     // The week-plan document this item was created from (migration 0030); null = an ordinary
     // capture. Only `create_weekly_plan_items` ever sets it.
     weekly_plan_id: input.weekly_plan_id ?? null,
+    // Who filed it (migration 0066): only the MCP route ever sets either.
+    created_by_agent: input.created_by_agent ?? false,
+    source_session_id: input.source_session_id ?? null,
     // The recurrence lineage (migration 0006), so a seeded recurring task can be completed into
     // its next occurrence through `complete_and_spawn`.
     recurrence: input.recurrence ?? null,
@@ -1185,6 +1200,8 @@ function codeStoryRows() {
       epic_archived_at: epic.archived_at,
       epic_spec_path: epic.spec_path ?? null,
       requires_refinement: code.requires_refinement ?? true,
+      created_by_agent: item.created_by_agent ?? false,
+      source_session_id: item.source_session_id ?? null,
     });
   }
   return rows;
@@ -2198,10 +2215,19 @@ function snippetAround(bodyText, at, length) {
   return `${before}${SNIPPET_START}${matched}${SNIPPET_STOP}${after}`;
 }
 
+/** `applySelect` over an RPC's reply, which is one row or a list of them. */
+function projected(payload, searchParameters) {
+  if (Array.isArray(payload)) return applySelect(payload, searchParameters);
+  if (typeof payload !== 'object' || payload === null) return payload;
+  return applySelect([payload], searchParameters)[0];
+}
+
 function handleRest(req, res, url, body) {
   const rest = url.pathname.slice('/rest/v1/'.length);
 
   if (rest.startsWith('rpc/')) {
+    // PostgREST projects a row-returning RPC by `?select=` just as it does a table.
+    res.selectParams = url.searchParams;
     handleRpc(req, res, rest.slice('rpc/'.length), body);
     return;
   }
@@ -2272,6 +2298,27 @@ function handleRest(req, res, url, body) {
           details: `Key (${column})=(${String(duplicate[column])}) already exists.`,
           hint: null,
           message: `duplicate key value violates unique constraint "reader_publications_${column}_key"`,
+        });
+        return;
+      }
+    }
+    // Migration 0066's unique index: one session can't file the same title twice.
+    if (rest === 'items') {
+      const refiled = inputs.find(
+        (input) =>
+          input?.source_session_id != null &&
+          items.some(
+            (row) =>
+              row.source_session_id === input.source_session_id &&
+              String(row.title).toLowerCase() === String(input.title).toLowerCase(),
+          ),
+      );
+      if (refiled !== undefined) {
+        sendJson(res, 409, {
+          code: '23505',
+          details: null,
+          hint: null,
+          message: 'duplicate key value violates unique constraint "items_agent_dedupe"',
         });
         return;
       }
@@ -2548,7 +2595,7 @@ function nextSha(prefix) {
 }
 
 /** A repo at its first commit, with `inbox/` holding `inboxNames` (each an empty folder tree). */
-function freshGithub(inboxNames = []) {
+function freshGithub(inboxNames = [], pulls = []) {
   const trees = {};
   const inboxEntries = inboxNames.map((name) => {
     const sha = nextSha('t');
@@ -2565,6 +2612,7 @@ function freshGithub(inboxNames = []) {
   const head = nextSha('c');
   return {
     head,
+    pulls,
     trees,
     commits: { [head]: { sha: head, tree: rootSha, parents: [], message: 'init', files: {} } },
     /**
@@ -2608,6 +2656,11 @@ function handleGithub(req, res, url, body) {
 
   if (req.headers['authorization'] !== `Bearer ${WIKI_TOKEN}`) {
     sendJson(res, 401, { message: 'Bad credentials' });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === `/__mock__/github/repos/${WIKI_REPO}/pulls`) {
+    sendJson(res, 200, github.pulls);
     return;
   }
 
@@ -2884,7 +2937,10 @@ function handleControl(req, res, url, body) {
     digestPause = body?.digestPause == null ? [] : [newDigestPause(body.digestPause)];
     // The wiki repo starts fresh on every seed, with whatever inbox/ folders the test names
     // already taken (so a send's folder-name suffixing can be exercised).
-    github = freshGithub(Array.isArray(body?.githubInbox) ? body.githubInbox : []);
+    github = freshGithub(
+      Array.isArray(body?.githubInbox) ? body.githubInbox : [],
+      Array.isArray(body?.githubPulls) ? body.githubPulls : [],
+    );
     // Park the sequence above every seeded rank so gate-created stories append at the bottom.
     syncPrioritySequence();
     sendJson(res, 200, {

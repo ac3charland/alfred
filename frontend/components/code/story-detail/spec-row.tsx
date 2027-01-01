@@ -5,12 +5,15 @@ import * as React from 'react';
 
 import { ClickableCard } from '@/components/atoms/clickable-card';
 import { FullScreenDialog } from '@/components/atoms/dialog';
-import { SpecDocument, SpecHeading, SpecView } from '@/components/code/spec-view';
+import { Skeleton } from '@/components/atoms/skeleton';
+import { SpecDocument, SpecHeading } from '@/components/code/spec-view';
 import { SECTION_HEADING_CLASS } from '@/components/code/story-detail/layout';
 import { viewInRepoUrl } from '@/components/code/story-detail/pr-link';
 import { KIND_DOCUMENT } from '@/components/code/story-detail/spec-body';
+import { LOADING_SPEC, SpecPane } from '@/components/code/story-detail/spec-pane';
 import { specTitle } from '@/lib/code/spec-title';
 import { storyKindOf } from '@/lib/code/story-kind';
+import { useStorySpec } from '@/lib/stores/code-store';
 import type { CodeStory } from '@/lib/types';
 
 /**
@@ -28,17 +31,37 @@ export function SpecRow({ story }: { story: CodeStory }) {
   const repoUrl = viewInRepoUrl(story);
   const [open, setOpen] = React.useState(false);
   const row = React.useRef<HTMLButtonElement>(null);
-  const spec = story.spec_markdown;
+  const load = useStorySpec(story);
+  const spec = load.text;
   // Parsing an HTML spec for its <title> is not free; only redo it when the document changes.
   const title = React.useMemo(
     () => (spec === null ? '' : specTitle(spec, story.spec_path, heading)),
     [spec, story.spec_path, heading],
   );
 
-  if (spec === null || spec.trim() === '') {
+  if (load.status === 'loading') {
     return (
-      <SpecView
-        spec={null}
+      <div className="flex flex-col gap-2">
+        <SpecHeading heading={heading} repoUrl={repoUrl} className={SECTION_HEADING_CLASS.sheet} />
+        <span role="status" className="sr-only">
+          {LOADING_SPEC}
+        </span>
+        {/* The document row's shape: its icon, then a title over its hint. */}
+        <div className="flex items-center gap-3 rounded-lg border border-border bg-background p-3">
+          <Skeleton className="size-[18px] shrink-0" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
+            <Skeleton className="h-3.5 w-3/5" />
+            <Skeleton className="h-3 w-2/5" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (load.status === 'failed' || spec === null || spec.trim() === '') {
+    return (
+      <SpecPane
+        load={load}
         path={story.spec_path}
         repoUrl={repoUrl}
         heading={heading}

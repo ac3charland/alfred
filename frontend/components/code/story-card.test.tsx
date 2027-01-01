@@ -18,7 +18,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -38,6 +37,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -469,6 +470,17 @@ describe('StoryCard', () => {
         unmount();
       }
     });
+  });
+
+  it('says a Claude session filed the story, after its kind, and only then', () => {
+    const badge = { name: 'Filed by a Claude session' };
+    const { rerender } = render(
+      <StoryCard projectColor="blue" story={makeBug({ created_by_agent: true })} />,
+    );
+    expect(screen.getByText('Bug').nextElementSibling).toBe(screen.getByRole('img', badge));
+
+    rerender(<StoryCard projectColor="blue" story={makeBug()} />);
+    expect(screen.queryByRole('img', badge)).not.toBeInTheDocument();
   });
 
   describe('the "Review PR" chip', () => {

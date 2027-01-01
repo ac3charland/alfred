@@ -38,6 +38,8 @@ const BASE_ITEM: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 const CHILD_ITEM: Item = {

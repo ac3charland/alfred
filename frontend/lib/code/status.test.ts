@@ -13,7 +13,6 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     lane: 'human',
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     implementation_pr_url: null,
     blocked_reason: null,
@@ -33,6 +32,8 @@ function makeStory(overrides: Partial<CodeStory> = {}): CodeStory {
     epic_ref: 'ALF-1',
     epic_archived_at: null,
     epic_spec_path: null,
+    created_by_agent: false,
+    source_session_id: null,
     priority: 1,
     ...overrides,
   };
@@ -69,7 +70,6 @@ describe('codeStoryStatusPatch', () => {
       requires_refinement: true,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       implementation_pr_url: null,
     });
@@ -84,7 +84,6 @@ describe('codeStoryStatusPatch', () => {
         factory_state: 'ready_for_dev',
         spec_path: 'docs/specs/ALF-1.md',
         spec_sha: 'abc123',
-        spec_markdown: '# Spec',
         refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/1',
         implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/2',
       }),
@@ -94,10 +93,11 @@ describe('codeStoryStatusPatch', () => {
       factory_state: 'ready_for_dev',
       spec_path: 'docs/specs/ALF-1.md',
       spec_sha: 'abc123',
-      spec_markdown: '# Spec',
       refinement_pr_url: 'https://github.com/ac3charland/alfred/pull/1',
       implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/2',
     });
+    // Rows hold no spec text; the new sha is what makes an open pane read it.
+    expect(patch).not.toHaveProperty('spec_markdown');
   });
 
   // The navigation refetch (ALF-69) is how a mark set on another device reaches a story this

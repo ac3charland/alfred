@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/nextjs';
 import * as React from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
 
+import { type WithSpec, specSeeds } from '@/lib/code/spec-fixtures';
+import { stubFetch } from '@/lib/code/stub-fetch';
 import { CodeProvider } from '@/lib/stores/code-store';
 import type { CodeSessionLink, CodeStory, Epic, Project } from '@/lib/types';
 
@@ -32,7 +34,6 @@ const EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -53,7 +54,7 @@ The inbound filter classifies each captured item before it reaches the board.
 2. Per-sender rate limiting.
 `;
 
-const STORY: CodeStory = {
+const STORY: WithSpec<CodeStory> = {
   item_id: 'i1',
   project_id: 'p1',
   epic_id: 'e1',
@@ -83,6 +84,8 @@ const STORY: CodeStory = {
   epic_ref: 'ALF-1',
   epic_archived_at: null,
   epic_spec_path: null,
+  created_by_agent: false,
+  source_session_id: null,
   priority: 1,
 };
 
@@ -128,11 +131,14 @@ const meta = {
     visualTest: { target: '[role="dialog"]' },
   },
   decorators: [
-    (Story) => (
+    (Story, context) => (
       <CodeProvider
         initialProjects={[PROJECT]}
         initialEpics={[EPIC]}
         initialStories={[STORY, ...NEIGHBOURS]}
+        initialFinished={['all']}
+        // The shown story's own spec (an override keeps STORY's id, so it wins).
+        initialSpecs={specSeeds([STORY, context.args.story ?? STORY])}
       >
         <Story />
       </CodeProvider>
@@ -167,7 +173,13 @@ export const PriorityAtBothExtremes: Story = {
   args: { story: STORY },
   decorators: [
     (StoryComponent) => (
-      <CodeProvider initialProjects={[PROJECT]} initialEpics={[EPIC]} initialStories={[STORY]}>
+      <CodeProvider
+        initialProjects={[PROJECT]}
+        initialEpics={[EPIC]}
+        initialStories={[STORY]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([STORY])}
+      >
         <StoryComponent />
       </CodeProvider>
     ),
@@ -225,6 +237,8 @@ function withSessions(sessions: CodeSessionLink[]) {
         initialProjects={[PROJECT]}
         initialEpics={[EPIC]}
         initialStories={[STORY, ...NEIGHBOURS]}
+        initialFinished={['all']}
+        initialSpecs={specSeeds([STORY])}
         initialSessions={sessions}
       >
         <StoryComponent />
@@ -279,7 +293,6 @@ export const NeedsRefinement: Story = {
       ref: 'ALF-50',
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       title: 'Tweak the digest send time to 7am',
     },
@@ -300,7 +313,6 @@ export const ReadyForDevNoSpec: Story = {
       requires_refinement: false,
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
       title: 'Bump the wrangler compatibility date',
     },
@@ -323,7 +335,6 @@ export const SpikeNeedsRefinement: Story = {
       notes: 'Should a spike get its own phase, or is it a refinement with a different template?',
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
     },
   },
@@ -345,8 +356,22 @@ export const BugNeedsRefinement: Story = {
       notes: 'Only after a submit that errors — the draft survives into the next capture.',
       spec_path: null,
       spec_sha: null,
-      spec_markdown: null,
       refinement_pr_url: null,
+    },
+  },
+};
+
+/**
+ * The same bug as a Claude session filed it: the muted **Claude** badge beside its kind, and the
+ * filing session linked beside the launch button.
+ */
+export const FiledByClaude: Story = {
+  args: {
+    story: {
+      ...STORY,
+      ...BugNeedsRefinement.args.story,
+      created_by_agent: true,
+      source_session_id: 'session_01Filed',
     },
   },
 };
@@ -393,6 +418,12 @@ async function openBarMenu(trigger: string) {
 /** {@link NeedsRefinement} at 390×844: one short **Refine** in the action bar, with Skip to dev and the Needs refinement mark in ⋯. */
 export const MobileNeedsRefinement: Story = {
   args: NeedsRefinement.args,
+  parameters: PHONE,
+};
+
+/** {@link FiledByClaude} on a phone: ref, state, kind and Claude badges share the header with ×. */
+export const MobileFiledByClaude: Story = {
+  args: FiledByClaude.args,
   parameters: PHONE,
 };
 
@@ -493,6 +524,48 @@ export const MobileSpecFullScreen: Story = {
   },
 };
 
+/** The ticket open before (or without) its spec text. */
+function unreadSpec(outcome: 'pending' | 'failed') {
+  return function UnreadSpec(Story: React.ComponentType) {
+    stubFetch(outcome);
+    return (
+      <CodeProvider initialProjects={[PROJECT]} initialEpics={[EPIC]} initialStories={[STORY]}>
+        <Story />
+      </CodeProvider>
+    );
+  };
+}
+
+/** Everything the row holds is up at once; the spec section holds the frame's height. */
+export const SpecLoading: Story = {
+  args: { story: STORY },
+  decorators: [unreadSpec('pending')],
+};
+
+/** The read failed: the heading and its repo link stay, with "Try again" in place of the frame. */
+export const SpecFailed: Story = {
+  args: { story: STORY },
+  decorators: [unreadSpec('failed')],
+};
+
+/** On a phone the placeholder has the shape of the spec's document row. */
+export const MobileSpecLoading: Story = {
+  ...MobileReadyForDev,
+  decorators: [unreadSpec('pending')],
+};
+
+const DONE_SPIKE: WithSpec<CodeStory> = {
+  ...STORY,
+  factory_state: 'done',
+  ref: 'ALF-52',
+  title: 'Spike: outbound notifications via Telegram',
+  spec_path: 'docs/spikes/ALF-52-telegram.html',
+  spec_sha: 'f00dcafe',
+  spec_markdown: SPIKE_FINDINGS,
+  refinement_pr_url: null,
+  implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/64',
+};
+
 /**
  * The same spike once its PR merged: the findings render in the sandboxed frame the specs use,
  * the sha-pinned **View in repo** link points into `docs/spikes/`, and the recorded PR reads
@@ -512,17 +585,5 @@ export const SpikeDone: Story = {
     // `visualTest` would win and the capture would run anyway.
     visualTest: null,
   },
-  args: {
-    story: {
-      ...STORY,
-      factory_state: 'done',
-      ref: 'ALF-52',
-      title: 'Spike: outbound notifications via Telegram',
-      spec_path: 'docs/spikes/ALF-52-telegram.html',
-      spec_sha: 'f00dcafe',
-      spec_markdown: SPIKE_FINDINGS,
-      refinement_pr_url: null,
-      implementation_pr_url: 'https://github.com/ac3charland/alfred/pull/64',
-    },
-  },
+  args: { story: DONE_SPIKE },
 };

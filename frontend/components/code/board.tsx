@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import * as React from 'react';
 
 import { InlineNoteField } from '@/components/atoms/inline-note-field';
+import { LoadError } from '@/components/atoms/load-error';
 import { BoardDndProvider } from '@/components/code/board/board-dnd-provider';
 import { BoardToolbar } from '@/components/code/board/board-toolbar';
 import { EpicBlock, type OpenSessionHandler } from '@/components/code/board/epic-block';
@@ -20,6 +21,7 @@ import { useStatusFilter } from '@/lib/hooks/use-status-filter';
 import {
   HAPPY_PATH_STATES,
   useCodeActions,
+  useFinishedStories,
   useProjectBoard,
   useProjects,
 } from '@/lib/stores/code-store';
@@ -57,6 +59,8 @@ export interface BoardProperties {
  */
 export function Board({ projectId }: BoardProperties) {
   const { project, activeEpics, archivedEpics } = useProjectBoard(projectId);
+  // This project's done and abandoned stories, read on the first visit (none for an unknown id).
+  const history = useFinishedStories(project === undefined ? [] : [projectId]);
   const {
     openClaudeSession,
     createEpic,
@@ -90,6 +94,11 @@ export function Board({ projectId }: BoardProperties) {
   // The last `?story=` param we acted on, so the resolve-during-render below fires once per
   // param change instead of every render (the react-blessed alternative to a setState effect).
   const [seenStoryParam, setSeenStoryParam] = React.useState<string | null>(null);
+  // A `?story=` ref the board doesn't hold, waiting to see whether it is a finished story.
+  const [pendingStory, setPendingStory] = React.useState<{
+    projectId: string;
+    ref: string;
+  } | null>(null);
 
   const toggleCollapse = React.useCallback((epicId: string) => {
     setCollapsed((current) => {
@@ -115,6 +124,8 @@ export function Board({ projectId }: BoardProperties) {
   // the modal reflects live store updates rather than a stale snapshot.
   const handleOpenStory = React.useCallback((story: CodeStory) => {
     setOpenStoryId(story.item_id);
+    // A link still waiting on the history mustn't open over what the owner chose since.
+    setPendingStory(null);
   }, []);
 
   // The human launch: await the state write then open the prefilled tab (the store
@@ -138,13 +149,22 @@ export function Board({ projectId }: BoardProperties) {
   ]);
 
   // Deep-link seam (ALF-35): a `?story=<ref>` opens that story's modal. Resolve the ref against
-  // this board and open it; if the ref isn't in this project, ignore it. Adjusting state DURING
-  // render (keyed on the param) fires this once per param change, not every render.
+  // this board and open it. A ref the board doesn't hold may be a finished story, so it waits for
+  // that read to land before it is ignored. Adjusting state DURING render (keyed on the param)
+  // fires this once per param change, not every render.
+  const matchRef = (ref: string) => allStories.find((s) => s.ref === ref)?.item_id ?? null;
   if (storyParam !== seenStoryParam) {
     setSeenStoryParam(storyParam);
-    if (storyParam !== null) {
-      const match = allStories.find((s) => s.ref === storyParam);
-      if (match !== undefined && match.item_id !== null) setOpenStoryId(match.item_id);
+    const match = storyParam === null ? null : matchRef(storyParam);
+    if (match !== null) setOpenStoryId(match);
+    setPendingStory(storyParam === null || match !== null ? null : { projectId, ref: storyParam });
+  } else if (pendingStory !== null) {
+    const match = pendingStory.projectId === projectId ? matchRef(pendingStory.ref) : null;
+    if (match !== null) setOpenStoryId(match);
+    // Dropped once it opens, once the history is in, or on leaving for another board. A failed
+    // read keeps it: the retry may still bring the story.
+    if (match !== null || history.status === 'loaded' || pendingStory.projectId !== projectId) {
+      setPendingStory(null);
     }
   }
 
@@ -243,6 +263,15 @@ export function Board({ projectId }: BoardProperties) {
         </div>
       </div>
 
+      {history.status === 'loading' ? (
+        <span role="status" className="sr-only">
+          Loading finished stories
+        </span>
+      ) : null}
+      {hasAnyEpic && history.status === 'failed' ? (
+        <LoadError message="Couldn’t load finished stories." onRetry={history.retry} />
+      ) : null}
+
       {hasAnyEpic ? (
         // The board's own drag context: dragging a card between this epic's lanes moves the
         // story to that state (ALF-155). It nests inside the shell's task DndContext, which
@@ -262,6 +291,7 @@ export function Board({ projectId }: BoardProperties) {
                 showAbandoned={showAbandoned}
                 onOpenStory={handleOpenStory}
                 onOpenSession={handleOpenSession}
+                history={history.status}
               />
             ))}
           </div>

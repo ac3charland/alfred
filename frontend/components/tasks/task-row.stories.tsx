@@ -53,6 +53,8 @@ const BASE_NODE: ItemNode = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
   children: [],
 };
 
@@ -88,7 +90,12 @@ const meta = {
   // seeded CodeProvider, mirroring the shell layout that hosts the Tasks view.
   decorators: [
     (Story) => (
-      <CodeProvider initialProjects={[STORY_PROJECT]} initialEpics={[]} initialStories={[]}>
+      <CodeProvider
+        initialProjects={[STORY_PROJECT]}
+        initialEpics={[]}
+        initialStories={[]}
+        initialFinished={['all']}
+      >
         <Story />
       </CodeProvider>
     ),
@@ -666,7 +673,6 @@ const STORY_EPIC: Epic = {
   archived_at: null,
   spec_path: null,
   spec_sha: null,
-  spec_markdown: null,
   refinement_pr_url: null,
   created_at: '2025-01-01T00:00:00Z',
 };
@@ -734,6 +740,7 @@ export const MenuCodeStoryWithProject: Story = {
         initialProjects={[STORY_PROJECT]}
         initialEpics={[STORY_EPIC]}
         initialStories={[]}
+        initialFinished={['all']}
       >
         <Story />
       </CodeProvider>

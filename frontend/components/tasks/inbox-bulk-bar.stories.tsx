@@ -37,6 +37,8 @@ const BASE: Item = {
   classified_guess: null,
   classify_attempts: 0,
   weekly_plan_id: null,
+  created_by_agent: false,
+  source_session_id: null,
 };
 
 function makeItem(id: string, overrides: Partial<Item> = {}): Item {
@@ -75,7 +77,6 @@ const EPICS: Epic[] = [
     archived_at: null,
     spec_path: null,
     spec_sha: null,
-    spec_markdown: null,
     refinement_pr_url: null,
     created_at: '2025-01-01T00:00:00Z',
   },
@@ -83,7 +84,12 @@ const EPICS: Epic[] = [
 
 /** Dispatch routes code items through the code store's gate action, so the bar needs it seeded. */
 const withCodeProvider: Decorator = (Story) => (
-  <CodeProvider initialProjects={PROJECTS} initialEpics={EPICS} initialStories={[]}>
+  <CodeProvider
+    initialProjects={PROJECTS}
+    initialEpics={EPICS}
+    initialStories={[]}
+    initialFinished={['all']}
+  >
     <Story />
   </CodeProvider>
 );

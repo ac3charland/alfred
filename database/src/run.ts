@@ -3,6 +3,7 @@ import process from 'node:process';
 
 import pg from 'pg';
 
+import { runAgentItemAssertions } from './agent-items-assertions.ts';
 import { attempt, runAssertions } from './assertions.ts';
 import { startCluster } from './cluster.ts';
 import { runDeployAssertions } from './deploy-assertions.ts';
@@ -96,6 +97,7 @@ async function main(): Promise<number> {
       ...(await runNotificationAssertions(client)),
       ...(await runInstapaperTodoAssertions(client)),
       ...(await runProjectDocAssertions(client)),
+      ...(await runAgentItemAssertions(client)),
       typesResult,
       freshnessResult,
       ...(await runDeployAssertions(cluster)),

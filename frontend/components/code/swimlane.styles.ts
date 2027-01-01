@@ -8,3 +8,10 @@ export const laneBaseClass =
 
 /** The lane under the pointer, when the drag in flight can actually land there. */
 export const laneDropActiveClass = 'bg-accent-teal/15 ring-1 ring-inset ring-accent-teal/50';
+
+/** A card below the lane cap: hidden where a finger is the pointer, shown on desktop (ALF-391). */
+export const laneCappedCardClass = 'touch:hidden';
+
+/** The control that expands and folds a capped lane, which therefore only exists on touch. */
+export const laneCapToggleClass =
+  'hidden justify-center text-xs font-medium text-muted-foreground touch:inline-flex';
