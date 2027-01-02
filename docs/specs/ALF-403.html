@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALF-403 — Name the epic on Inbox code rows</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════════════
+   TEMPLATE · 1 · TOKENS — the ink budget. Paper, three printed inks (navy,
+   oxblood, brass) and one light (alfred's teal, the Lit glow); every other
+   value is a tint. Day is ink on cool paper, night is alfred's own dark
+   tokens. Sections 1–3 are the house stylesheet: keep them verbatim.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root{
+  color-scheme:light dark;
+  --paper:#edf0f1; --ink:#13203a; --muted:#4e5a6e;
+  --teal:#0b6b78;                          /* alfred teal, pressed dark enough for AA on paper */
+  --oxblood:#8e2a22; --brass:#7d5a0e;
+  --rule:color-mix(in srgb,var(--ink) 20%,transparent);
+  --wash:color-mix(in srgb,var(--ink) 5%,transparent);
+  --mount:color-mix(in srgb,var(--ink) 8%,var(--paper));
+  --shadow:0 0 0 1px rgb(11 107 120/.22),0 0 28px 4px rgb(11 107 120/.2);  /* Lit: alfred's glow, backlit on paper */
+  --lift:0 0 .3em rgb(11 107 120/.35);
+  /* Ink roles ("whose move"): colour says who holds the decision */
+  --c-open:var(--oxblood);                 /* open: waiting on you — ☞, the stamp */
+  --c-prop:var(--teal);                    /* proposed: alfred's call — → */
+  --c-set:var(--brass);                    /* settled: you decided — ✓ */
+  --f-display:Baskerville,"Libre Baskerville","Baskerville Old Face","Hoefler Text",Georgia,serif;
+  --f-label:"Gill Sans","Gill Sans MT",Seravek,"Avenir Next",Calibri,system-ui,sans-serif;
+  --f-body:Georgia,Gelasio,Cambria,"Noto Serif",serif;
+  --f-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --w-display:400; --side:8rem; --note:11rem; --gut:calc(var(--note) + 2rem);
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0f1626; --ink:#e8edf5; --muted:#8a96a8; --teal:#4fd1e0;
+  --oxblood:#f87171; --brass:#f0b429;      /* alfred's own accent-red and accent-amber */
+  --rule:#1e2a3f; --wash:rgb(232 237 245/.04); --mount:#131c2e;
+  --shadow:0 0 24px 2px rgb(79 209 224/.15);   /* alfred's glow-teal, widened */
+  --lift:0 0 .4em rgb(79 209 224/.45);
+}}
+
+/* ═══ TEMPLATE · 2 · PAGE + BRIEF (above the fold) — margin notes: each key point in
+   the text column, its "why" and each caption in the margin beside it ═══ */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.0625rem/1.6 var(--f-body)}
+.page{max-width:58rem;margin:0 auto;padding:clamp(1.25rem,5vw,3rem) 16px 5rem}
+a{color:var(--teal);text-underline-offset:2px}
+code{font:.86em var(--f-mono)}
+p,ol,ul,figure{margin:0}
+
+.mast-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.wordmark{font:1.25rem Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.stamp{margin-left:auto;border:1px solid var(--c-open);color:var(--c-open);border-radius:999px;padding:.1rem .7rem}
+.stamp::after{content:"Ready for review"}
+body:has(#decisions [data-state=open]) .stamp::after{content:"Your call needed"}
+.mast h1{display:grid;grid-template-columns:minmax(0,1fr) var(--note);gap:0 2rem;align-items:start;margin:1.75rem 0 1.25rem;font-weight:400;text-wrap:balance}
+.ref{grid-area:1/2;justify-self:end;text-align:right;font:var(--w-display) 5rem/.8 var(--f-display);letter-spacing:-.02em;white-space:nowrap;text-shadow:var(--lift)}
+.ref small{display:block;font:500 .8125rem var(--f-label);letter-spacing:.02em;color:var(--teal);text-shadow:none;margin-bottom:.4rem}
+.sep{display:none}
+.mast h1 .hy{font-size:0}
+.ttl{grid-area:1/1;font:italic var(--w-display) clamp(1.5rem,1.05rem + 1.6vw,2.125rem)/1.12 var(--f-display)}
+.change,.revised{padding-right:var(--gut);font-size:1.1875rem;line-height:1.5}
+.revised{margin-top:.6rem;font:italic .9375rem var(--f-body);color:var(--muted)}
+.mast::after{content:"";display:block;margin-top:1.75rem;border-top:1px solid var(--ink)}
+
+.sec{display:grid;grid-template-columns:var(--side) minmax(0,1fr);gap:0 1.5rem;margin-top:2.25rem}
+.side{margin:0;padding-top:.2rem;font:600 .8125rem/1.3 var(--f-label);color:var(--muted)}
+.sec>.side~*{grid-column:2}
+.sec>p,.sec>ul,.legend{padding-right:var(--gut)}
+.sec>ul{padding-left:1.1rem}
+.list{list-style:none;padding:0}
+.list>li{display:grid;grid-template-columns:minmax(0,1fr) var(--note);grid-template-rows:auto 1fr;column-gap:2rem;padding:.85rem 0;border-top:1px solid var(--rule)}
+.list>li:first-child{border-top:0;padding-top:0}
+.list h3{grid-area:1/1;margin:0 0 .2rem;font:500 .8125rem var(--f-label);color:var(--muted)}
+.list h3::after{font-weight:400}
+#decisions [data-state=open] h3::after{content:" · open — your pick";color:var(--c-open)}
+#decisions [data-state=proposed] h3::after{content:" · proposed";color:var(--c-prop)}
+#decisions [data-state=settled] h3::after{content:" · settled";color:var(--c-set)}
+.tag{font-weight:700;margin-right:.35rem;text-decoration:none;color:var(--c-prop)}
+#decisions [data-state=settled] .tag{color:var(--c-set)}
+#decisions [data-state=open] .tag{color:var(--c-open)}
+.pick{grid-area:2/1;align-self:start;position:relative;font-size:1.125rem;line-height:1.4}
+.pick::before{content:"\2192";position:absolute;left:-1.35em;color:var(--c-prop)}
+#decisions [data-state=open] .pick{color:var(--c-open)}
+#decisions [data-state=open] .pick::before{content:"\261E\FE0E";left:-1.5em;top:-.05em;color:var(--c-open)}
+#decisions [data-state=settled] .pick::before{content:"\2713\FE0E";color:var(--c-set)}
+.why{grid-area:1/2/3/3;padding-top:.1rem;font:italic .8125rem/1.45 var(--f-body);color:var(--muted)}
+.legend{margin-top:.9rem;font:.8125rem/1.5 var(--f-label);color:var(--muted)}
+.m-open{color:var(--c-open)} .m-prop{color:var(--c-prop)} .m-set{color:var(--c-set)}
+
+.plate,.fig{display:grid;grid-template-columns:minmax(0,1fr) var(--note);column-gap:2rem;align-items:end;margin-top:2.5rem}
+.plate .mount{position:relative;padding:14px;background:var(--mount);outline:1px solid var(--rule);outline-offset:-6px}
+.plate .app{position:relative;box-shadow:var(--shadow)}
+figcaption{font-size:.8125rem;color:var(--muted)}
+figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right:.3rem}
+.fig svg{display:block;width:100%;max-width:34rem;height:auto}
+.dg rect{fill:var(--wash);stroke:var(--rule);stroke-width:1.25}
+.dg .new rect{stroke:var(--teal);stroke-width:1.5}
+.dg text{font:600 12px var(--f-label);fill:var(--ink)}
+.dg .s{font-weight:400;font-size:11px;fill:var(--muted)}
+.dg .new .s{fill:var(--teal)}
+.dg path{fill:none;stroke:var(--muted);stroke-width:1.25}
+.dg .hot{stroke:var(--teal)}
+.dg .lb{font:italic 400 11px var(--f-body);fill:var(--muted)}
+.dg .rl{stroke:var(--ink)}
+.dg .knock{fill:var(--paper);stroke:none}
+
+/* Phones: one column. The margin notes and captions drop under what they explain. */
+@media (max-width:43.99rem){
+  :root{--side:0rem;--gut:0rem}
+  .mast h1{grid-template-columns:1fr;gap:.9rem}
+  .ref,.ttl{grid-area:auto}
+  .ref{justify-self:start;text-align:left;font-size:4.5rem}
+  .sec{grid-template-columns:1fr;gap:.6rem;margin-top:2rem}
+  .sec>.side~*{grid-column:auto}
+  .list{padding-left:1.5rem}
+  .list>li,.plate,.fig{display:block}
+  .why{margin-top:.25rem;font-size:.875rem}
+  figcaption{margin-top:.75rem;font-size:.9375rem}
+}
+
+/* ═══ TEMPLATE · 3 · DETAIL (below the fold) — calm, dense, no personality ═══ */
+.fold{margin:4rem 0 1.5rem;text-align:center}
+.fold::before{content:"";display:block;border-top:1px solid var(--ink)}
+.fold h2{margin:1.25rem 0 0;font:italic 400 1.5rem var(--f-display)}
+.fold p{font-size:.9375rem;color:var(--muted)}
+.detail{font-size:.9375rem;line-height:1.55;counter-reset:s}
+.detail>section{max-width:40rem}
+.detail>section>h2{margin:2.75rem 0 .6rem;font:600 1.0625rem var(--f-label)}
+.detail>section>h2::before{counter-increment:s;content:counter(s) ". "}
+.detail h3{margin:1.75rem 0 .45rem;font:600 .9375rem var(--f-label)}
+.detail h4{margin:1.25rem 0 .3rem;font:600 .875rem var(--f-label);color:var(--muted)}
+.detail p,.detail ul,.detail ol,.detail pre,.detail table,.detail blockquote{margin:0 0 .9rem}
+.detail ul,.detail ol{padding-left:1.25rem}
+.detail li{margin:.2rem 0}
+.detail blockquote{padding-left:1rem;border-left:3px solid var(--rule);color:var(--muted)}
+.detail pre{padding:.75rem 1rem;overflow-x:auto;white-space:pre-wrap;background:var(--wash);border-left:3px solid var(--rule);font:.8125rem/1.55 var(--f-mono)}
+.scroll{overflow-x:auto}
+.detail table{width:100%;border-collapse:collapse;font-size:.875rem}
+.detail th,.detail td{text-align:left;vertical-align:top;padding:.4rem .6rem .4rem 0;border-bottom:1px solid var(--rule)}
+.detail th{font:600 .8125rem var(--f-label);color:var(--muted)}
+.detail td code{word-break:break-word}
+.rec{padding-top:.1rem}
+.rec>h3 .tag{margin-right:.45rem}
+.checks{list-style:none;padding:0!important}
+.checks li{padding-left:1.5rem;position:relative;margin:.45rem 0}
+.checks li::before{content:"\2610";position:absolute;left:0;color:var(--teal)}
+.checks li[data-trace]::after{content:"  " attr(data-trace);font:.75rem var(--f-mono);color:var(--muted);white-space:nowrap}
+
+/* ═══ TEMPLATE · 4 · PLATE — the switcher, then the app's own tokens scoped to .app ═══ */
+.switch{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1.1rem;margin:0 0 .75rem;padding:0;border:0;font:500 .8125rem var(--f-label);color:var(--muted)}
+.switch legend{float:left;padding:0;color:var(--ink)}
+.switch input{margin:0 .3rem 0 0;accent-color:var(--ink)}
+#p1:not(:has([value=a]:checked)) [data-opt=a],#p1:not(:has([value=b]:checked)) [data-opt=b],#p1:not(:has([value=c]:checked)) [data-opt=c],#p1:not(:has([value=now]:checked)) [data-opt=now]{display:none}
+#p2:has([value=desk]:checked) [data-ph=name],#p2:has([value=both]:checked) [data-ph=ref]{display:none}
+/* Plate II's "phone too" cards follow Plate I's pick. */
+[data-d1]:not([data-d1=a]){display:none!important}
+body:has(#p1 [value=b]:checked) [data-d1=a],body:has(#p1 [value=c]:checked) [data-d1=a]{display:none!important}
+body:has(#p1 [value=b]:checked) [data-d1=b],body:has(#p1 [value=c]:checked) [data-d1=c]{display:flex!important}
+.plate{display:block}
+.plate figcaption{margin-top:.75rem}
+.wl{margin:0 0 .4rem;font:500 .75rem var(--f-label);color:var(--muted)}
+.app+.wl{margin-top:1.25rem}
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-sans.woff2) format("woff2")}
+@font-face{font-family:GeistMono;font-weight:100 900;font-display:swap;src:url(https://raw.githubusercontent.com/ac3charland/alfred/main/frontend/public/fonts/geist-mono.woff2) format("woff2")}
+.app{--bg:#0a0e17;--fg:#e8edf5;--surface:#0f1626;--line:#1e2a3f;--dim:#8a96a8;--blue:#60a5fa;--green:#34d399;
+  background:var(--bg);color:var(--fg);padding:12px;max-width:760px;margin:0 auto;
+  font:14px/20px Geist,system-ui,sans-serif;text-align:left}
+.app.narrow{max-width:553px}
+.plate .mount{overflow-x:auto}
+.plate .app:not(.phone){min-width:680px}
+.plate .app.narrow{min-width:553px}
+.app.phone{max-width:360px}
+.app svg{display:block;flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.app .tl{background:var(--surface);border:1px solid var(--line);border-radius:16px}
+.app .rw{display:flex;align-items:flex-start;gap:8px;padding:8px}
+.app .rw+.rw{border-top:1px solid rgb(30 42 63/.5)}
+.app .rw.hov{background:rgb(30 42 63/.3)}
+.app .cv{width:24px;flex:none}
+.app .gl{width:16px;height:20px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--dim)}
+.app .tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.app .mk{display:inline-block;width:11px;height:11px;border:1.5px dashed rgb(138 150 168/.45);border-radius:50%;vertical-align:-1px}
+.app .nt{font-size:12.5px;line-height:1.375;color:#6b7689;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app .pl{position:relative;flex:none;display:inline-flex;max-width:100%;border-radius:999px;background:rgb(96 165 250/.15);color:var(--blue);padding:2px 8px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.app .mono{font-family:GeistMono,ui-monospace,monospace}
+.app .nm{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:14rem}
+.app.narrow .nm{max-width:8rem}
+.app.phone .pl{flex:0 1 auto;min-width:0}
+.app.phone .nm{max-width:none}
+.app .under{display:flex;margin-top:4px;min-width:0}
+.app .under .pl{flex:0 1 auto;min-width:0}
+.app .under .nm,.app.narrow .under .nm{max-width:none}
+.app .join{padding:0;overflow:visible}
+.app .join>span{padding:2px 8px}
+.app .join>.nm{border-left:1px solid rgb(96 165 250/.35);box-sizing:content-box}
+.app .nb{white-space:nowrap}
+.app .pip{width:6px;height:6px;border-radius:50%;background:rgb(52 211 153/.8);align-self:center;flex:none}
+.app .ac{width:52px;flex:none;display:flex;justify-content:space-between;align-items:center;height:20px;color:var(--dim);visibility:hidden}
+.app .hov .ac{visibility:visible}
+.app .tip{position:absolute;right:0;top:calc(100% + 6px);z-index:2;padding:4px 8px;border-radius:4px;background:#e8edf5;color:#0a0e17;font:400 12px/16px system-ui,sans-serif;white-space:nowrap;box-shadow:0 4px 12px rgb(0 0 0/.5)}
+.app .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:4px}
+.app .card+.card{margin-top:8px}
+.app .card .rw{align-items:center}
+.app .card .tx{gap:6px;font-size:15px;line-height:1.375}
+.app .ft{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0}
+.app .ft.col{flex-direction:column;align-items:flex-start;gap:8px}
+.app .more{width:28px;flex:none;display:flex;justify-content:center;color:var(--dim)}
+</style>
+</head>
+<body data-kind="story">
+
+<main class="page">
+
+<section id="brief" data-fold="above">
+
+<header class="mast" id="head">
+  <div class="mast-bar">
+    <span class="wordmark">alfred</span>
+    <span>alfred · Refinement spec</span>
+    <span class="stamp"></span>
+  </div>
+  <h1><span class="ref"><small>ALF<span class="hy">-</span></small>403</span><span class="sep"> — </span><span class="ttl">Name the epic on Inbox code rows</span></h1>
+  <p class="change" id="change">An Inbox code row names its epic instead of numbering it: <code>ALF</code> · <code>Reader Module</code>, not <code>ALF</code> · <code>ALF-232</code>.</p>
+</header>
+
+<section class="sec" id="decisions">
+  <h2 class="side">Decisions</h2>
+  <ol class="list">
+    <li data-state="open"><h3><a class="tag" href="#d1">D1</a>Where does a long name go?</h3>
+      <p class="pick">A · Capped pill ★ · B · Line under title · C · Joined pill</p>
+      <p class="why">A keeps row height; names alike at the start truncate alike.</p></li>
+    <li data-state="open"><h3><a class="tag" href="#d2">D2</a>Phones too?</h3>
+      <p class="pick">A · Desktop only, as titled · B · Phone too ★</p>
+      <p class="why">Phones show the same number, and can’t hover to decode it.</p></li>
+    <li data-state="proposed"><h3><a class="tag" href="#d3">D3</a>Where does the epic’s number go?</h3>
+      <p class="pick">Off the row. Hovering shows name and number.</p>
+      <p class="why">Keeping it on the row keeps the repeated <code>ALF</code>.</p></li>
+  </ol>
+  <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
+</section>
+
+<section id="plates" aria-label="What you’ll see">
+  <figure class="plate" id="p1">
+    <fieldset class="switch"><legend>D1</legend>
+      <label><input type="radio" name="p1" value="a" checked>A · Capped pill ★</label>
+      <label><input type="radio" name="p1" value="b">B · Line under title</label>
+      <label><input type="radio" name="p1" value="c">C · Joined pill</label>
+      <label><input type="radio" name="p1" value="now">Today, to compare</label>
+    </fieldset>
+    <div class="mount">
+      <div data-opt="a">
+        <p class="wl">Wide window</p>
+        <div class="app" role="img" aria-label="Inbox rows with the epic name in its own capped pill; the third is hovered, in a wide window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader <span class="nb">list&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl"><span class="nm">Reader Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl"><span class="nm">Communication Firewall Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw hov"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl mono">ALF</span><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span><span class="tip">Inbox triage quality-of-life fixes and small desktop polish · ALF-300</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+        <p class="wl">Narrow window (800px)</p>
+        <div class="app narrow" role="img" aria-label="Inbox rows with the epic name in its own capped pill; the third is hovered, in an 800 pixel window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl"><span class="nm">Communication Firewall Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl mono">ALF</span><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+      </div>
+      <div data-opt="b">
+        <p class="wl">Wide window</p>
+        <div class="app" role="img" aria-label="Inbox rows with the epic name on its own line under the title, in a wide window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader <span class="nb">list&nbsp;<i class="mk"></i></span></span><span class="under"><span class="pl"><span class="nm">Reader Module</span></span></span></span><span class="pl mono">ALF</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span><span class="under"><span class="pl"><span class="nm">Communication Firewall Module</span></span></span></span><span class="pl mono">ALF</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw hov"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span><span class="under"><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span><span class="tip">Inbox triage quality-of-life fixes and small desktop polish · ALF-300</span></span></span></span><span class="pl mono">ALF</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+        <p class="wl">Narrow window (800px)</p>
+        <div class="app narrow" role="img" aria-label="Inbox rows with the epic name on its own line under the title, in an 800 pixel window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span><span class="under"><span class="pl"><span class="nm">Communication Firewall Module</span></span></span></span><span class="pl mono">ALF</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span><span class="under"><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span></span></span><span class="pl mono">ALF</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+      </div>
+      <div data-opt="c">
+        <p class="wl">Wide window</p>
+        <div class="app" role="img" aria-label="Inbox rows with project key and epic name joined in one pill, in a wide window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader <span class="nb">list&nbsp;<i class="mk"></i></span></span></span><span class="pl join"><span class="mono">ALF</span><span class="nm">Reader Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl join"><span class="mono">ALF</span><span class="nm">Communication Firewall Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw hov"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl join"><span class="mono">ALF</span><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span><span class="tip">Inbox triage quality-of-life fixes and small desktop polish · ALF-300</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+        <p class="wl">Narrow window (800px)</p>
+        <div class="app narrow" role="img" aria-label="Inbox rows with project key and epic name joined in one pill, in an 800 pixel window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl join"><span class="mono">ALF</span><span class="nm">Communication Firewall Module</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl join"><span class="mono">ALF</span><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+      </div>
+      <div data-opt="now">
+        <p class="wl">Wide window</p>
+        <div class="app" role="img" aria-label="Today’s Inbox rows, showing the project key and the epic number, in a wide window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader <span class="nb">list&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl mono">ALF-232</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl mono">ALF-7</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw hov"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl mono">ALF</span><span class="pl mono">ALF-300</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+        <p class="wl">Narrow window (800px)</p>
+        <div class="app narrow" role="img" aria-label="Today’s Inbox rows, showing the project key and the epic number, in an 800 pixel window"><div class="tl"><div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Show which rule muted a message in the <span class="nb">queue&nbsp;<i class="mk"></i></span></span></span><span class="pl mono">ALF</span><span class="pl mono">ALF-7</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div>
+<div class="rw"><span class="cv"></span><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message <span class="nb">itself&nbsp;<i class="mk"></i></span></span><span class="nt">Right-click would be enough. The settings screen is too far away.</span></span><span class="pl mono">ALF</span><span class="pl mono">ALF-300</span><span class="pip"></span><span class="ac"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div>
+      </div>
+    </div>
+    <figcaption><b>Plate I.</b>The third row is hovered. Each half of C’s joined pill still opens its own picker. Select mode shows the same pills.</figcaption>
+  </figure>
+
+  <figure class="plate" id="p2">
+    <fieldset class="switch"><legend>D2</legend>
+      <label><input type="radio" name="p2" value="desk">A · Desktop only</label>
+      <label><input type="radio" name="p2" value="both" checked>B · Phone too ★</label>
+    </fieldset>
+    <div class="mount">
+      <div data-ph="ref"><div class="app phone" role="img" aria-label="Phone cards keeping the epic number"><div class="card"><div class="rw"><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader list&nbsp;<i class="mk"></i></span><span class="ft"><span class="pl mono">ALF</span><span class="pl mono">ALF-232</span></span></span><span class="pip"></span><span class="more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div>
+<div class="card"><div class="rw"><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message itself&nbsp;<i class="mk"></i></span><span class="ft"><span class="pl mono">ALF</span><span class="pl mono">ALF-300</span></span></span><span class="pip"></span><span class="more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div></div>
+      <div data-ph="name"><div class="app phone" role="img" aria-label="Phone cards naming the epic"><div class="card"><div class="rw"><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Keep scroll position when returning to the reader list&nbsp;<i class="mk"></i></span><span class="ft" data-d1="a"><span class="pl mono">ALF</span><span class="pl"><span class="nm">Reader Module</span></span></span><span class="ft col" data-d1="b"><span class="pl mono">ALF</span><span class="pl"><span class="nm">Reader Module</span></span></span><span class="ft" data-d1="c"><span class="pl join"><span class="mono">ALF</span><span class="nm">Reader Module</span></span></span></span><span class="pip"></span><span class="more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div>
+<div class="card"><div class="rw"><span class="gl"><svg viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg></span><span class="tx"><span>Let a muted sender back in from the message itself&nbsp;<i class="mk"></i></span><span class="ft" data-d1="a"><span class="pl mono">ALF</span><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span></span><span class="ft col" data-d1="b"><span class="pl mono">ALF</span><span class="pl"><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span></span><span class="ft" data-d1="c"><span class="pl join"><span class="mono">ALF</span><span class="nm">Inbox triage quality-of-life fixes and small desktop polish</span></span></span></span><span class="pip"></span><span class="more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></span></div></div></div></div>
+    </div>
+    <figcaption><b>Plate II.</b>A phone. Option B follows your D1 pick in Plate I; tapping the name opens the epic list, which shows numbers.</figcaption>
+  </figure>
+</section>
+
+<section class="sec" id="not-doing">
+  <h2 class="side">Not doing</h2>
+  <p>No change to the Code Backlog, the board or the expanded row. No nickname field for epics.</p>
+</section>
+
+</section>
+
+<div class="fold" id="fold" role="separator" aria-label="The fold">
+  <h2>Working detail</h2>
+  <p>Everything below is for the implementing agent. Approving needs only what’s above.</p>
+</div>
+
+<section class="detail" id="detail" data-fold="below">
+
+<section id="context">
+  <h2>Context</h2>
+  <p>The ticket: the epic pill shows a ticket number, so the owner has to click it to learn which epic it is. It also repeats the project key the pill beside it already shows.</p>
+  <p>Today <code>IntendedEpicChip</code> (<code>frontend/components/tasks/task-row/detail-chips.tsx</code>) with <code>size="compact"</code> renders <code>epic.ref</code> in mono. <code>RowMetaCluster</code> draws it after <code>ProjectKeyChip</code> on every task row, ordinary and select mode. At <code>md</code>+ the cluster is <code>display:contents</code>, so each pill is a <code>shrink-0</code> flex child of the row and the title takes what is left.</p>
+  <p>Epic names have no length limit (<code>epics.name</code> is <code>text</code>, the schema asks only <code>min(1)</code>). Measured on the running app with an uncapped name of 59 characters: the title falls from 470px to 180px in a 1280px window, and to <strong>0px</strong> (a row 1,233px tall) in an 800px window. Truncation is required, not polish.</p>
+</section>
+
+<section id="decision-records">
+  <h2>Decision records</h2>
+  <section class="rec" id="d1">
+    <h3><span class="tag">D1</span>Where does a long name go? · open</h3>
+    <p><strong>A (recommended).</strong> The epic pill holds the name, capped at <code>8rem</code> of text from <code>md</code> and <code>14rem</code> from <code>lg</code> (the row reaches its full <code>max-w-3xl</code> width there), ellipsized. Row height is unchanged except where a long title now wraps a line. Both pickers stay as they are. Cost: two names sharing a long prefix look identical until hovered, and in an 800px window longer names truncate.</p>
+    <p><strong>B.</strong> The pill moves under the title and takes the title column’s width, so names are nearly always whole. Cost: every row with an epic grows by a line.</p>
+    <p><strong>C.</strong> One pill, two buttons: <code>ALF</code> and the name, same cap as A. Reads as one “where it goes” label and saves the gap. Cost: a new two-trigger pill that must fall back to the plain project pill when no epic is set.</p>
+    <p>Considered: a pill that expands on hover (the title re-wraps under the pointer); a two-line pill (ragged beside one-line pills); a short-name field on epics (schema plus upkeep); dropping the project pill and letting colour carry it (projects may share a colour, and its picker would go).</p>
+  </section>
+  <section class="rec" id="d2">
+    <h3><span class="tag">D2</span>Phones too? · open</h3>
+    <p><strong>B (recommended).</strong> Below <code>md</code> the pill names the epic too, shrinking to the footer line’s width. One rendering for every width. It departs from “on desktop” in the ticket’s title.</p>
+    <p><strong>A.</strong> Below <code>md</code> keep the ref in mono, from a second span toggled by CSS (<code>md:hidden</code> / <code>hidden md:block</code>), not by <code>useMediaQuery</code>, so the server render is right.</p>
+  </section>
+  <section class="rec" id="d3">
+    <h3><span class="tag">D3</span>Where does the epic’s number go? · proposed</h3>
+    <p>A native <code>title</code> of <code>&lt;name&gt; · &lt;ref&gt;</code>, set whether or not the name is truncated, so the full name and the ref share one gesture. The picker already lists each epic’s ref as its hint. Considered: the Backlog badge’s <code>name ref</code> pair, which keeps the repeated key; a Radix tooltip, which the app has no atom for.</p>
+  </section>
+  <h3>Implementation decisions</h3>
+  <section class="rec" id="d4">
+    <h4>D4 · The name is set in Geist, not Geist Mono</h4>
+    <p>Mono marks keys and refs. A name is prose, and sans fits more of it in the same cap. The project pill stays mono.</p>
+  </section>
+  <section class="rec" id="d5">
+    <h4>D5 · Truncate an inner span, never the button</h4>
+    <p>The clickable pill carries <code>tap-target</code>, whose 44px hit area is a <code>::before</code> outside the box. <code>overflow:hidden</code> (so <code>truncate</code>) on the button would clip it on touch devices, tablets at <code>md</code>+ included.</p>
+  </section>
+  <section class="rec" id="d6">
+    <h4>D6 · The accessible name follows the visible text</h4>
+    <p><code>aria-label="Epic: &lt;name&gt;"</code>, replacing <code>Epic: &lt;ref&gt;</code> (label-in-name).</p>
+  </section>
+</section>
+
+<section id="behavior" data-kind="story">
+  <h2>Behaviour</h2>
+  <ul>
+    <li>Applies wherever the shared row cluster draws the compact chip: the Inbox, its select mode, and any other task view showing a row with an epic hint. The comfortable (expanded-row) chip is untouched.</li>
+    <li>Clicking still opens the same picker with the same options, including today’s “No epic” rules for touch and archived epics.</li>
+    <li>Select mode’s inert span has the same text, cap and <code>title</code>.</li>
+    <li>No epic hint, or an epic missing from the store: no pill, as today.</li>
+    <li>The name comes from the code store, so a rename or a new pick updates the pill in place.</li>
+  </ul>
+</section>
+
+<section id="plan" data-kind="story">
+  <h2>Plan</h2>
+  <p>Written for D1 A and D2 B. Another pick is folded in here before merge.</p>
+  <ol>
+    <li><code>detail-chips.tsx</code>, compact branch only:
+<pre>const hint = `${epic.name} · ${epic.ref}`;
+const compactClasses = cn(
+  'font-medium max-md:flex max-md:min-w-0 max-md:max-w-full max-md:shrink',
+  projectBadgeClasses(color),
+);
+// D5: the ellipsis lives on the child, so the button's tap-target isn't clipped.
+const label = (
+  &lt;span className="block min-w-0 truncate md:max-w-32 lg:max-w-56"&gt;{epic.name}&lt;/span&gt;
+);
+// inert:  &lt;Badge variant="plain" title={hint} …&gt;{label}&lt;/Badge&gt;
+// button: aria-label={`Epic: ${epic.name}`} title={hint}</pre></li>
+    <li>Update the comments that say the row pill shows a ref: the <code>IntendedEpicChip</code> doc comment and <code>size</code> prop, and the epic-chip comment in <code>row-meta-cluster.tsx</code>.</li>
+    <li>Update the tests that find <code>Epic: ALF-…</code> (<code>detail-chips.test.tsx</code>, <code>task-row.test.tsx</code>).</li>
+    <li>Refresh the Storybook baselines that draw the row pill (<code>inbox-screen.stories.tsx</code> has one), and add a long-name row story.</li>
+  </ol>
+</section>
+
+<section id="ac" data-kind="story">
+  <h2>Acceptance criteria</h2>
+  <ul class="checks">
+    <li data-trace="D1 P1"><span class="tag">AC1</span>A code row with an epic hint shows the epic’s name, in sans, in a pill beside the <code>ALF</code> project pill. The epic’s ref is not on the row.</li>
+    <li data-trace="D1 P1"><span class="tag">AC2</span>The name is one line with an ellipsis past 8rem of text at <code>md</code>, 14rem at <code>lg</code>.</li>
+    <li data-trace="D3 P1"><span class="tag">AC3</span>The pill’s <code>title</code> is <code>&lt;name&gt; · &lt;ref&gt;</code>, on the button and on select mode’s span.</li>
+    <li data-trace="D2 P2"><span class="tag">AC4</span>Below <code>md</code> the pill shows the name, ellipsized within the footer line, with no sideways scroll.</li>
+    <li data-trace="P1"><span class="tag">AC5</span>The pill still opens the epic picker and saves a pick; select mode’s pill is not a control.</li>
+    <li data-trace="impl"><span class="tag">AC6</span>The button’s accessible name is <code>Epic: &lt;name&gt;</code>.</li>
+    <li data-trace="impl"><span class="tag">AC7</span>On a touch device the pill’s hit area is still at least 44px tall.</li>
+  </ul>
+  <h3>Review focus</h3>
+  <ul class="checks">
+    <li data-trace="D1 P1"><span class="tag">AC8</span>A 200-character name in an 800px window → the pill stays at its cap and the title keeps its room.</li>
+    <li data-trace="D1 P1"><span class="tag">AC9</span>A long name with no spaces → ellipsis, no overflow or sideways scroll.</li>
+    <li data-trace="P1"><span class="tag">AC10</span>An archived epic hint → the pill still names it, and “No epic” still clears it.</li>
+    <li data-trace="D3"><span class="tag">AC11</span>Two epics with the same name → their pills’ titles differ by ref.</li>
+  </ul>
+</section>
+
+<section id="tests" data-kind="story">
+  <h2>Tests</h2>
+  <ul>
+    <li><strong>Jest</strong> (<code>detail-chips.test.tsx</code>): AC1, AC3, AC5, AC6, AC10, AC11, both the button and the inert form.</li>
+    <li><strong>Storybook snapshot</strong> (<code>task-row.stories.tsx</code>): AC1, AC2 with a short and a long name.</li>
+    <li><strong>Playwright</strong> (<code>inbox-labels.spec.ts</code>): AC2, AC8, AC9 by measuring the pill and title boxes at 800px and 1280px; AC4 at a phone viewport; AC7 by clicking above the pill’s visible box on a touch device and seeing the picker open.</li>
+  </ul>
+</section>
+
+<section id="demo" data-kind="story">
+  <h2>Demo evidence</h2>
+  <p>Follow the <code>create-demo</code> skill. Seed three epics: a short name, one about 30 characters, and one long one with no spaces; shoot at 1280px, 800px and a phone. A native <code>title</code> tooltip does not appear in screenshots, so evidence AC3 and AC11 with the attribute’s value read from the page.</p>
+</section>
+
+<section id="out">
+  <h2>Out of scope, risks &amp; unknowns</h2>
+  <ul>
+    <li>The Code Backlog badge already shows the name, beside the project’s full name rather than its key, so it has neither problem.</li>
+    <li>The board groups by epic, and the expanded row’s chip already reads <code>ref · name</code>.</li>
+    <li>A nickname field would need a migration and a habit of filling it in. Worth a ticket only if truncation annoys in practice.</li>
+  </ul>
+</section>
+
+</section>
+</main>
+
+</body>
+</html>
