@@ -211,7 +211,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <span class="stamp"></span>
   </div>
   <h1><span class="ref"><small>ALF<span class="hy">-</span></small>211</span><span class="sep"> — </span><span class="ttl">Inbox LLM triages code items for refinement</span></h1>
-  <p class="change" id="change">A second small model call guesses whether a code capture needs a spec; a “Skip refinement” guess shows as an editable badge, and Dispatch sends that story straight to Ready for Dev.</p>
+  <p class="change" id="change">A second model call guesses whether a code capture needs a spec; “Skip refinement” shows as an editable badge, and Dispatch sends that story to Ready for Dev.</p>
   <p class="revised" id="revised">Revised 2027-01-02 from <a href="../spikes/ALF-399-refinement-triage-codebase.html">ALF-399</a>: D1, D12, D13.</p>
 </header>
 
@@ -234,11 +234,9 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
       <p class="pick">Yes: every built or refined story counts, whether or not you touched the guess.</p>
       <p class="why">ALF-399 suggested preferring hand-made choices; that risks a stale history.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d1">D1</a>Which answers wear a badge?</h3>
-      <p class="pick">Only “Skip refinement”.</p>
-      <p class="why">Both would badge nearly every code row.</p></li>
+      <p class="pick">Only “Skip refinement”.</p></li>
     <li data-state="settled"><h3><a class="tag" href="#d12">D12</a>How does the model judge?</h3>
-      <p class="pick">A call of its own, shown your last 40 refine-or-skip decisions in that project.</p>
-      <p class="why">Caught 56% of skippable tickets, against 28% inside the classifier call.</p></li>
+      <p class="pick">A call of its own, shown up to 40 of your recent refine-or-skip decisions in that project. Tested on alfred only.</p></li>
   </ol>
   <p class="legend"><span class="m-open">☞ open</span>: your pick · <span class="m-prop">→ proposed</span>: my call · <span class="m-set">✓ settled</span>: yours. Merging accepts every proposed row.</p>
 </section>
@@ -246,7 +244,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 <section id="plates" aria-label="What you’ll see">
   <figure class="plate" id="p1">
     <div class="mount">
-      <div class="app" role="img" aria-label="Four code rows in the Inbox: a skip-refinement badge, then three rows with none: judged to need a spec, a bug, and an abstained row">
+      <div class="app" role="img" aria-label="Four code rows in the Inbox: a skip-refinement badge, then three rows with none: judged to need a spec, a bug, and a vague capture">
         <div class="ah">Inbox <span>4 items</span></div>
         <div class="lst">
           <div class="row"><span class="cb"></span>
@@ -265,7 +263,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
         </div>
       </div>
     </div>
-    <figcaption><b>Plate I.</b>The Inbox. Only row 1, judged small, wears the badge. Below: needs a spec, a <code>Bug:</code> title, abstained.</figcaption>
+    <figcaption><b>Plate I.</b>The Inbox. Only row 1, judged small, wears the badge. Below: needs a spec, a <code>Bug:</code> title, and a vague one (also needs a spec).</figcaption>
   </figure>
 
   <figure class="plate" id="p2">
@@ -306,7 +304,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
         </div>
       </div>
     </div>
-    <figcaption><b>Plate II.</b>The badge opens a picker; rows without one are changed from the panel, whose chip is teal when set, slate when unset.</figcaption>
+    <figcaption><b>Plate II.</b>The badge opens a picker. Picking “Needs” removes the badge; undo from the panel, whose chip is teal when set, slate when unset.</figcaption>
   </figure>
 </section>
 
@@ -327,7 +325,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
 <section id="context">
   <h2>Context</h2>
   <p>ALF-211 sits in epic <a href="epics/ALF-158.html">ALF-158 (LLM processing)</a>, which is largely built: a scheduled Worker sweep (<code>workers/src/sweep.ts</code>) asks Haiku for a structured verdict per Inbox item (<code>prompt.ts</code> builds the request and the per-sweep enum schema; <code>verdict.ts</code> parses, validates and gap-fill-merges it) and writes it straight onto the item’s real fields (epic D4). Provenance, the claim trigger and the dispatch-time correction log live in migrations 0029, 0032 and 0053. Dispatch (<code>lib/tasks/dispatch.ts</code>, <code>tasks-store.tsx</code>’s bulk dispatch) admits a ready code row through <code>sendToCode</code> → <code>code-store.tsx</code> → <code>enter_code_module</code>.</p>
-  <p>The refinement judgement already exists on the factory side: <code>code_items.requires_refinement</code> (ALF-137, 0025) and <code>enter_code_module(…, p_requires_refinement)</code> (ALF-215, 0033). Today the Inbox path always passes <code>requiresRefinementFor(item.title, true)</code> (<code>code-store.tsx</code> ≈ line 1003) — so every dispatched code item lands in Needs Refinement unless its title starts <code>Bug:</code>/<code>Spike:</code>. The only way to skip refinement for an Inbox capture is the board card’s Skip chip or modal toggle after dispatch.</p>
+  <p>The refinement judgement already exists on the factory side: <code>code_items.requires_refinement</code> (ALF-137, 0025) and <code>enter_code_module(…, p_requires_refinement)</code> (ALF-215, 0033). Today the Inbox path always passes <code>requiresRefinementFor(item.title, true)</code> (<code>admitToFactory</code> in <code>code-store.tsx</code>) — so every dispatched code item lands in Needs Refinement unless its title starts <code>Bug:</code>/<code>Spike:</code>. The only way to skip refinement for an Inbox capture is the board card’s Skip chip or modal toggle after dispatch.</p>
   <p>The ticket: triage the binary needs/doesn’t-need refinement, show it as a badge, and lay groundwork for richer SDLC triage later. This spec adds one more guess, made by a second call after the verdict (D12) and stored following the pattern <code>intended_epic_id</code> set (migration 0027 / epic D11): a pre-factory hint on <code>items</code>, code-only, written by the classifier, editable on the row, consumed at dispatch.</p>
 </section>
 
@@ -339,7 +337,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d2">
     <h3><span class="tag">D2</span>Does Dispatch act on it? · proposed</h3>
-    <p>Every Inbox → factory admission (bulk Dispatch, row Dispatch, the gate dialog) funnels through <code>code-store</code>’s <code>enterCodeModule</code>, which today requests <code>true</code>. It will request <code>item.intended_requires_refinement ?? true</code>, still passed through <code>requiresRefinementFor(title, requested)</code> so a <code>Bug:</code>/<code>Spike:</code> title still forces <code>false</code>. Unset keeps today’s behaviour exactly. Considered: badge-only, applied by hand on the board — rejected, it adds the per-item tax the epic exists to remove.</p>
+    <p>Every Inbox → factory admission (bulk Dispatch, row Dispatch, the gate dialog) ends in <code>admitToFactory</code> (<code>code-store.tsx</code>), which today calls <code>requiresRefinementFor(item.title, true)</code>. It will pass <code>item.intended_requires_refinement ?? true</code> as the request, so a <code>Bug:</code>/<code>Spike:</code> title still forces <code>false</code>. It takes a <code>FactoryCandidate</code> (<code>lib/types.ts</code>): add the field there as required, so the compiler finds the hand-built callers, including bulk dispatch in <code>tasks-store.tsx</code> and <code>gateItems</code> in <code>inbox-bulk-bar.tsx</code>. Optional, it would silently dispatch every skip as “needs”. Unset keeps today’s behaviour. Considered: badge-only, applied by hand on the board — rejected, it adds the per-item tax the epic exists to remove.</p>
   </section>
   <section class="rec" id="d3">
     <h3><span class="tag">D3</span>Persisted shape · proposed</h3>
@@ -360,7 +358,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d7">
     <h4>D7 · The picker has two options and no clear</h4>
-    <p>Null only ever means “nobody judged it”; a human choosing has a real answer. Re-opening a row to “unjudged” would gain nothing because the default equals “needs”.</p>
+    <p>Picking “Needs refinement” from the row unmounts the badge and its picker (D1); focus moves to the row, and the way back is the panel chip. Null only ever means “nobody judged it”; a human choosing has a real answer. Re-opening a row to “unjudged” would gain nothing because the default equals “needs”.</p>
   </section>
   <section class="rec" id="d8">
     <h4>D8 · The Worker carries its own Bug:/Spike: prefix check</h4>
@@ -368,11 +366,11 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d9">
     <h4>D9 · Prompt version bumps; the classifier’s examples skip this field</h4>
-    <p><code>PROMPT_VERSION</code> → next integer, and it now covers both prompts: bump it when either changes. The classifier never answers this field, so <code>fetchRecentCorrections</code> filters it out (<code>field=neq.intended_requires_refinement</code>): such rows would be unreadable examples and would use up the 60-row window. The log still records them, as the override rate.</p>
+    <p><code>PROMPT_VERSION</code> → next integer, and it now covers both prompts: bump it when either changes. The classifier never answers this field, so <code>fetchRecentCorrections</code> filters it out (<code>field=neq.intended_requires_refinement</code>): such rows would be unreadable examples and would use up the 60-row window. The log still records them, as a partial override count.</p>
   </section>
   <section class="rec" id="d10">
     <h4>D10 · Retyping away from code clears the hint in the same PATCH</h4>
-    <p>The retype patch in <code>tasks-store.tsx</code> (≈ line 124–132) already nulls both project and epic hints; add this one, or the new CHECK refuses the write (epic D7).</p>
+    <p><code>classifyPatch</code> in <code>tasks-store.tsx</code> has two clearing branches: <code>LABEL_FREE_TYPES</code> (knowledge, research, article) and code → task. Both null the hint, or the new CHECK refuses the write (epic D7).</p>
   </section>
   <section class="rec" id="d11">
     <h4>D11 · Not a readiness input</h4>
@@ -380,19 +378,20 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
   </section>
   <section class="rec" id="d12">
     <h4>D12 · A second call, after the verdict and before the write · settled</h4>
-    <p>When an item will end as <code>code</code>, has a refinable title and holds no value, <code>sweep.ts</code> makes a second <code>classifyJson</code> call (same <code>CLASSIFIER_MODEL</code>, thinking off) between <code>mergeIntoItem</code> and <code>patchItem</code>. One PATCH carries both results, and the answer is added to <code>classified_guess</code> so the dispatch diff sees it. The prompt holds only the D4 rule and the D14 examples — none of the classifier’s “a wrong answer costs more than a blank” framing. The user message is the classifier’s lines for the item (title, notes, captured text, source) plus the merged epic’s name, or “none”. Schema: one required key, <code>requires_refinement: boolean | null</code>. The prompt and parser live in a new <code>workers/src/refinement.ts</code>.</p>
+    <p>This departs from the epic’s D18 cost promise of one call per item per attempt: a code item now costs two. When an item will end as <code>code</code>, has a refinable title and holds no value, <code>sweep.ts</code> makes a second <code>classifyJson</code> call (same <code>CLASSIFIER_MODEL</code>, thinking off) between <code>mergeIntoItem</code> and <code>patchItem</code>. One PATCH carries both results, and the answer is added to <code>classified_guess</code> so the dispatch diff sees it. The prompt holds only the D4 rule and the D14 examples — none of the classifier’s “a wrong answer costs more than a blank” framing. The user message is the classifier’s lines for the item (title, notes, captured text, source) plus the merged epic’s name, or “none”. Schema: one required key, <code>requires_refinement: boolean | null</code>. The prompt and parser live in a new <code>workers/src/refinement.ts</code>.</p>
   </section>
   <section class="rec" id="d13">
     <h4>D13 · Every decision counts · proposed</h4>
-    <p>A skip guess that Dispatch acts on can come back as an example. It is visible on the row first, and the label is read from the PR that followed, not from the guess. Considered: preferring decisions set by hand — the model nearly always answers, so excluding untouched guesses would freeze the history at pre-launch tickets. Revisit if the correction log shows wrong skips climbing.</p>
+    <p>A skip guess that Dispatch acts on can come back as an example. It is visible on the row first, and the owner can overrule it there. Limit: Dispatch sends a skip to Ready for Dev, where an implementation PR follows, so an unchallenged label mostly echoes the guess. Considered: preferring decisions set by hand — the model nearly always answers, so excluding untouched guesses would freeze the history at pre-launch tickets. The correction log sees only overrides made by the first dispatch. Watch for wrong skips as rows whose <code>classified_guess</code> said skip and that later gained a <code>refinement_pr_url</code>.</p>
   </section>
   <section class="rec" id="d14">
     <h4>D14 · What counts as a past decision</h4>
-    <p>No new column: one read per tick (only if a second call is due) of <code>v_code_stories</code> where <code>refinement_pr_url</code> or <code>implementation_pr_url</code> is set, newest <code>code_created_at</code> first, limit 200. A refinement PR means <b>refine</b>; an implementation PR without one means <b>skip</b>. Drop <code>Bug:</code>/<code>Spike:</code> titles, and drop skips whose implementation PR is shared by several stories (an epic one-shot build, not a per-story choice). Take the first 40 in the item’s merged <code>intended_project_id</code>, or across all projects when it has none. Each entry is epic, title and notes, cut to 500 characters per entry, plus the decision. <code>code_created_at</code> stands in for decision time, which no column records (<code>code_updated_at</code> moves on every reorder).</p>
+    <p>No new column: one read per tick (only if a second call is due; a failed read is not retried that tick) of <code>v_code_stories</code>, selecting only <code>project_id, epic_name, title, notes, refinement_pr_url, implementation_pr_url</code> (never <code>*</code>: it carries whole specs), where <code>refinement_pr_url</code> or <code>implementation_pr_url</code> is set, newest <code>code_created_at</code> first, limit 200. A refinement PR means <b>refine</b>; an implementation PR without one means <b>skip</b>. Drop <code>Bug:</code>/<code>Spike:</code> titles. Epic one-shot builds record no PR on their stories, so they never appear. Take the first 40 in the item’s merged <code>intended_project_id</code>, or across all projects when it has none (the 200 limit comes first, so a quiet project may get fewer). Each entry is epic, title and notes, cut to 500 characters per entry, plus the decision. <code>code_created_at</code> stands in for decision time, which no column records (<code>code_updated_at</code> moves on every reorder).</p>
   </section>
   <section class="rec" id="d15">
     <h4>D15 · The second call is best-effort and capped</h4>
-    <p>At most <code>REFINEMENT_LIMIT = 3</code> calls a tick, no SDK retry (<code>classifyJson</code> gains a retry option), same 10 s timeout. Any failure — including the decisions read, a refusal or a 400 — logs one line and writes the verdict without the hint: no attempt counted, no abort, no later retry. Items over the cap also get no hint. Null dispatches as “needs”, today’s behaviour.</p>
+    <p>At most <code>REFINEMENT_LIMIT = 3</code> calls a tick, no SDK retry (<code>classifyJson</code> gains a retry option), same 10 s timeout. Any failure — including the decisions read, a refusal or a 400 — logs one line and writes the verdict without the hint: no attempt counted, no abort, no later retry. Null dispatches as “needs”, today’s behaviour.</p>
+    <p><b>Over the cap</b>, a code-bound item due a second call is not written at all and counts no attempt: it stays unclassified for the next tick, like items over <code>SWEEP_LIMIT</code>. It pays the classifier call again, and its other labels arrive a tick late.</p>
     <p><b>Why capped:</b> the sweep shares one invocation with the Comms judge pass and the Free plan’s 50 subrequests; this adds at most 4. Worst-case wall time stays under two cadences (10 × 10 s × 2 + 3 × 10 s = 230 s). The shared budget is <b>already</b> over in a worst case without this story: <code>comms/sweep.test.ts</code> counts only the Inbox sweep’s idle query. This story does not fix that.</p>
   </section>
 </section>
@@ -408,7 +407,7 @@ figcaption b{font:italic 400 1rem var(--f-display);color:var(--ink);margin-right
     <tr><td>task / knowledge / research / unclassified</td><td><code>null</code> (CHECK)</td><td>none</td><td>none</td><td>—</td></tr>
   </table></div>
   <ul>
-    <li><b>Refinement call</b> (D12, D14, D15). Runs only when the final type is <code>code</code>, the row’s value is null (a held <code>false</code> is a value) and the title is refinable (D5/D8). An <code>ALF:</code>-prefixed capture (already code) is eligible. A null or non-boolean answer writes nothing. The classifier’s own request is unchanged.</li>
+    <li><b>Refinement call</b> (D12, D14, D15). Runs only when the final type is <code>code</code>, the row’s value is null (a held <code>false</code> is a value) and the title is refinable (D5/D8). An <code>ALF:</code>-prefixed capture (already code) is eligible. The held-value check is defensive: a human pick claims the row (D6). A null or non-boolean answer writes nothing. The classifier’s own request is unchanged.</li>
     <li><b>Row.</b> Badge sits after the epic chip in the meta cluster (before due/priority, which never co-occur on code rows), inert in select mode like the other chips. Shown only for <code>false</code> (D1). Clicking opens the two-option picker (P2), writing through a new store action <code>setIntendedRefinement(id, boolean)</code> with the usual optimistic/rollback.</li>
     <li><b>Detail panel.</b> A third chip after Project · Epic on code rows with a refinable title (P2).</li>
     <li><b>Live verdicts.</b> <code>classifierVerdictPatch</code> / <code>ClassifiedRow</code> carry the field so a sweep landing while the Inbox is open shows the badge without reload.</li>
@@ -453,48 +452,48 @@ intended_requires_refinement: z.boolean().nullable().optional()</pre>
   <h2>Plan</h2>
   <ol>
     <li><b>Migration</b> per Contracts; rebuild both functions from whatever migration last defines them at build time (grep, don’t assume 0053). Regenerate <code>frontend/lib/database.types.ts</code> with the generator; add the column to <code>frontend/scripts/mock-supabase.mjs</code> rows; extend <code>database/src/assertions.ts</code>.</li>
-    <li><b>Worker</b>: <code>refinement.ts</code> (D12); <code>fetchPastDecisions</code> and the new column in the sweep’s select list (<code>supabase.ts</code>); <code>sweep.ts</code> makes the call, cap and PATCH (D15); <code>classifier.ts</code> retry option; <code>PROMPT_VERSION</code> bump and the corrections filter (D9).</li>
-    <li><b>Frontend data</b>: <code>Item</code> type flows from generated types; <code>ClassifiedRow</code> + <code>classifierVerdictPatch</code>; schemas PATCH; store action <code>setIntendedRefinement</code>; retype clear (D10); <code>enterCodeModule</code> requests the hint (D2) — the optimistic card’s lane follows it.</li>
+    <li><b>Worker</b>: <code>refinement.ts</code> (D12); <code>fetchPastDecisions</code> and the new column in the sweep’s select list (<code>supabase.ts</code>); <code>sweep.ts</code> makes the call, cap and PATCH (D15); <code>classifier.ts</code> retry option; <code>PROMPT_VERSION</code> bump and the corrections filter (D9); correct the “seven fields” comment on <code>VERDICT_FIELDS</code>.</li>
+    <li><b>Frontend data</b>: <code>Item</code> type flows from generated types; <code>ClassifiedRow</code> + <code>classifierVerdictPatch</code>; schemas PATCH <b>and the field list in <code>app/api/items/[id]/route.ts</code></b> (a field missing there validates and is silently dropped); store action <code>setIntendedRefinement</code>; retype clear (D10); <code>FactoryCandidate</code> and <code>admitToFactory</code> carry the hint (D2) — the optimistic card’s lane follows it.</li>
     <li><b>Frontend UI</b>: <code>RefinementHintChip</code> in <code>task-row/detail-chips.tsx</code> with <code>compact</code> (row Badge muted + PickerChip) and <code>comfortable</code> (Chip, teal/neutral) sizes, mirroring <code>FolderChip</code>; mount in <code>row-meta-cluster.tsx</code> (add to <code>hasMeta</code>) and <code>task-detail-panel.tsx</code>. Labels as constants in a small <code>lib/code/refinement-hint.ts</code> (shared by row, panel, tests).</li>
-    <li><b>Sample check</b> before merge: ALF-399 ran with thinking on, the Worker runs it off. Replay the new prompt through the API over recent decided stories (story text from <code>GET /api/code/ledger-inputs</code>; never commit it) and report skips caught and wrong skips in the PR. Without an API key, say in the PR that it was not run.</li>
+    <li><b>Sample check</b> before merge: ALF-399 ran with thinking on, the Worker runs it off. Replay the new prompt through the API over recent decided stories (story text from <code>GET /api/code/ledger-inputs</code>; never commit it) and report skips caught and wrong skips in the PR. Pass mark: at least 95% of skip calls match your choice (ALF-399: 98%). Below it, or without an API key to run it, ask the owner before merging.</li>
   </ol>
 </section>
 
 <section id="ac" data-kind="story">
   <h2>Acceptance criteria</h2>
   <ul class="checks">
-    <li data-trace="D3">The migration adds the nullable column with a code-only CHECK and recreates <code>task_items</code>; a non-code row with a non-null hint is refused.</li>
-    <li data-trace="D4 D12">A code-bound item gets a second request whose schema requires <code>requires_refinement</code> (boolean or null) and whose prompt states the D4 rule and carries the past decisions; the classifier’s request is unchanged; <code>PROMPT_VERSION</code> is bumped.</li>
-    <li data-trace="D5 D8">No second call for a non-code result, a <code>Bug:</code>/<code>Spike:</code> title or a held value.</li>
-    <li data-trace="D12">One PATCH carries the verdict and the hint, and <code>classified_guess</code> includes the hint.</li>
-    <li data-trace="D12 D13">The decisions are at most 40, newest first, from the item’s project (all projects when it has none), labelled and filtered per D14, each cut to 500 characters.</li>
-    <li data-trace="impl">A failed second call or decisions read still writes the verdict, counts no attempt and aborts nothing; a tick makes at most 3 second calls, without retry.</li>
-    <li data-trace="D1 P1">Inbox rows render the “Skip refinement” badge only when the hint is <code>false</code>, after the epic chip, inert in select mode.</li>
-    <li data-trace="P2 D7">Clicking the row badge opens a two-option picker; a pick saves optimistically and rolls back on failure.</li>
-    <li data-trace="P2">The detail panel shows the refinement chip on refinable code rows: teal when set, slate “Needs refinement” when null.</li>
-    <li data-trace="D2">Dispatching a code row whose hint is <code>false</code> calls <code>enter_code_module</code> with <code>p_requires_refinement=false</code> and the card lands in Ready for Dev; <code>true</code>/null land in Needs Refinement; a <code>Bug:</code> title lands in Ready for Dev whatever the hint.</li>
-    <li data-trace="D6">A human pick stamps <code>classified_at</code> on an unclaimed row; clearing to null does not.</li>
-    <li data-trace="impl">At dispatch, a disagreement between the guessed and final hint appends one <code>classification_corrections</code> row with the right direction.</li>
-    <li data-trace="impl">A live verdict carrying the hint updates an open Inbox without reload.</li>
+    <li data-trace="D3"><span class="tag">AC1</span> The migration adds the nullable column with a code-only CHECK and recreates <code>task_items</code>; a non-code row with a non-null hint is refused.</li>
+    <li data-trace="D4 D12"><span class="tag">AC2</span> A code-bound item gets a second request whose schema requires <code>requires_refinement</code> (boolean or null) and whose prompt states the D4 rule and carries the past decisions; the classifier’s request is unchanged; <code>PROMPT_VERSION</code> is bumped.</li>
+    <li data-trace="D5 D8"><span class="tag">AC3</span> No second call for a non-code result, a <code>Bug:</code>/<code>Spike:</code> title or a held value (a seeded <code>false</code> is kept).</li>
+    <li data-trace="D12"><span class="tag">AC4</span> One PATCH carries the verdict and the hint, and <code>classified_guess</code> includes the hint.</li>
+    <li data-trace="D12 D13"><span class="tag">AC5</span> The decisions are at most 40, newest first, from the item’s project (all projects when it has none), labelled and filtered per D14, each cut to 500 characters.</li>
+    <li data-trace="impl"><span class="tag">AC6</span> A failed second call or decisions read still writes the verdict, counts no attempt and aborts nothing; no second call is retried.</li>
+    <li data-trace="impl"><span class="tag">AC7</span> A tick makes at most 3 second calls; a further code-bound item is left unwritten and unmarked, and is classified on a later tick.</li>
+    <li data-trace="D1 P1"><span class="tag">AC8</span> Inbox rows render the “Skip refinement” badge only when the hint is <code>false</code>, after the epic chip, inert in select mode.</li>
+    <li data-trace="P2 D7"><span class="tag">AC9</span> Clicking the row badge opens a two-option picker; a pick saves through the item PATCH route (it persists on reload) and rolls back on failure. Picking “Needs refinement” removes the badge and leaves focus on the row.</li>
+    <li data-trace="P2"><span class="tag">AC10</span> The detail panel shows the refinement chip on refinable code rows: teal when set, slate “Needs refinement” when null.</li>
+    <li data-trace="D2"><span class="tag">AC11</span> Dispatching a code row whose hint is <code>false</code>, singly, in bulk or through the gate dialog, calls <code>enter_code_module</code> with <code>p_requires_refinement=false</code> and the card lands in Ready for Dev; <code>true</code>/null land in Needs Refinement; a <code>Bug:</code> title lands in Ready for Dev whatever the hint.</li>
+    <li data-trace="D6"><span class="tag">AC12</span> A human pick stamps <code>classified_at</code> on an unclaimed row; clearing to null does not.</li>
+    <li data-trace="impl"><span class="tag">AC13</span> At dispatch, a disagreement between the guessed and final hint appends one <code>classification_corrections</code> row with the right direction.</li>
+    <li data-trace="impl"><span class="tag">AC14</span> A live verdict carrying the hint updates an open Inbox without reload.</li>
+    <li data-trace="impl"><span class="tag">AC15</span> Any server-side path that sets <code>item_type</code> away from <code>code</code> (grep SQL functions and routes) clears the hint or can’t meet a hinted row.</li>
   </ul>
   <h3>Review focus</h3>
   <ul class="checks">
-    <li data-trace="D10">Retyping a code row holding a hint to task → one PATCH clears it; no CHECK violation, no toast.</li>
-    <li data-trace="D5">Renaming a row to <code>Bug: …</code> after a “Skip/Needs” guess landed → badge and chip disappear immediately.</li>
-    <li data-trace="impl">A held <code>false</code> → no second call and the value kept (falsy-value trap).</li>
-    <li data-trace="impl">No past decisions (new project, empty board) → the call still runs, with no example block.</li>
-    <li data-trace="impl">Huge notes on the item or on a past story → examples stay within 500 characters each.</li>
-    <li data-trace="impl">Any server-side path that sets <code>item_type</code> away from <code>code</code> (grep SQL functions and routes) → clears the hint or can’t meet a hinted row.</li>
-    <li data-trace="impl">A logged correction for this field never reaches the classifier’s few-shot block or uses a slot in its window.</li>
+    <li data-trace="D10"><span class="tag">AC16</span> Retyping a hinted code row to task, knowledge, research or article → one PATCH clears it; no CHECK violation, no toast.</li>
+    <li data-trace="D5"><span class="tag">AC17</span> Renaming a row to <code>Bug: …</code> after a skip guess landed → badge and chip disappear immediately.</li>
+    <li data-trace="impl"><span class="tag">AC18</span> No past decisions (new project, empty board) → the call still runs, with no example block.</li>
+    <li data-trace="impl"><span class="tag">AC19</span> Huge notes on the item or on a past story → examples stay within 500 characters each.</li>
+    <li data-trace="impl"><span class="tag">AC20</span> A logged correction for this field never reaches the classifier’s few-shot block or uses a slot in its window.</li>
   </ul>
 </section>
 
 <section id="tests" data-kind="story">
   <h2>Tests</h2>
   <ul>
-    <li><b>Database</b> (<code>database/src/assertions.ts</code>): CHECK, view column, claim direction, diff row — red first.</li>
-    <li><b>Worker Jest</b>: <code>refinement.test.ts</code> (prompt text, schema, parse, title rule table), <code>supabase.test.ts</code> (decision labels, filters, select list), <code>sweep.test.ts</code> (when the call runs, one PATCH, cap, every failure; extend the cadence-arithmetic test with the second call), <code>classifier.test.ts</code> (retry option). No live model call (epic D12).</li>
-    <li><b>Frontend unit/RTL</b>: <code>row-meta-cluster.test.tsx</code> (each Behaviour row), detail-chips/panel tests, <code>classification.test.ts</code>, <code>tasks-store.test.tsx</code> (retype clear, pick + rollback, dispatch lane via <code>enterCodeModule</code> args), <code>code-store</code> dispatch lane.</li>
+    <li><b>Database</b> (<code>database/src/assertions.ts</code>): CHECK, view column, claim direction, diff row, type-changing paths (AC1, AC12, AC13, AC15) — red first.</li>
+    <li><b>Worker Jest</b>: <code>refinement.test.ts</code> (prompt text, schema, parse, title rule table), <code>supabase.test.ts</code> (decision labels, filters, select list), <code>sweep.test.ts</code> (when the call runs, one PATCH, cap, every failure; extend the cadence-arithmetic test with the second call), <code>classifier.test.ts</code> (retry option). Covers AC2–AC7 and AC18–AC20. No live model call (epic D12).</li>
+    <li><b>Frontend unit/RTL</b> (AC8–AC11, AC14, AC16, AC17): the item route test (the field persists), <code>row-meta-cluster.test.tsx</code> (each Behaviour row), detail-chips/panel tests, <code>classification.test.ts</code>, <code>tasks-store.test.tsx</code> (retype clear, pick + rollback, dispatch lane via <code>enter_code_module</code> args), <code>code-store</code> dispatch lane.</li>
     <li><b>Storybook</b>: add the badge states to <code>task-row.stories.tsx</code> and the chip to <code>task-detail-panel.stories.tsx</code>; approve the moved snapshots.</li>
     <li><b>E2E</b>: extend <code>e2e/inbox-live-classify.spec.ts</code> (mock sweep write carries <code>false</code> → badge appears → dispatch → story in Ready for Dev).</li>
   </ul>
@@ -513,7 +512,7 @@ intended_requires_refinement: z.boolean().nullable().optional()</pre>
     <li><b>Re-sweeping existing items</b> — rows already stamped keep <code>classified_at</code>; they get no guess (epic: no retro-classification).</li>
     <li><b>Gate-dialog copy</b> says “enter the factory at Needs Refinement”, already untrue for <code>Bug:</code> titles; this makes it untrue for skip-hinted rows too. Fixing the sentence is a one-liner worth doing if it stays tiny; otherwise file it.</li>
     <li><b>Epic-shaped code rows</b> (<code>convert_to_code_epic</code>) ignore the hint — that path mints its own stories.</li>
-    <li><b>Accuracy</b> (ALF-399, dedicated Haiku call with 40 past decisions): 56% of skipped tickets caught, 240 of 245 skip calls right. Measured on alfred only, with thinking on and the true epic; production has thinking off and a guessed epic, so expect some drift. Other projects start near the ticket-only 32%. The correction log shows the live override rate.</li>
+    <li><b>Accuracy</b> (ALF-399, dedicated Haiku call with 40 past decisions): 56% of skipped tickets caught, 240 of 245 skip calls right. Measured on alfred only, with thinking on and the true epic; production has thinking off and a guessed epic, so expect some drift. Other projects start near the ticket-only 32%. The correction log undercounts errors (D13): it sees only overrides made by the first dispatch.</li>
     <li><b>Repo access for the model</b> — rejected by ALF-399: no accuracy gain.</li>
   </ul>
 </section>
